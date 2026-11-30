@@ -1,5 +1,6 @@
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { SessionStatus } from "../../../src/protocol/commands.ts";
+import { cornerPath } from "@/lib/squircle.ts";
 import { cn } from "@/lib/utils.ts";
 
 /** Native status hues shared by dots, rail edges and selected rail flow.
@@ -53,13 +54,34 @@ export function StatusDot({
 }
 
 export function ComposerActivity({ status }: { status: SessionStatus }) {
+  if (status !== "running" && status !== "awaiting") return null;
+  return <ComposerActivityOutline status={status} />;
+}
+
+function ComposerActivityOutline({ status }: { status: SessionStatus }) {
   const id = useId();
   const maskId = `${id}-mask`;
   const glowId = `${id}-glow`;
-  if (status !== "running" && status !== "awaiting") return null;
+  const svg = useRef<SVGSVGElement>(null);
+  const [paths, setPaths] = useState({ cutout: "", shape: "" });
+
+  useLayoutEffect(() => {
+    const element = svg.current!;
+    const exponent = CSS.supports("corner-shape", "squircle") ? 4 : 2;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      const radius = parseFloat(getComputedStyle(element.parentElement!).borderTopLeftRadius);
+      setPaths({
+        cutout: cornerPath(0, 0, width, height, radius, exponent),
+        shape: cornerPath(1, 1, width - 2, height - 2, radius, exponent),
+      });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <svg className="composer-activity" data-status={status} aria-hidden>
+    <svg ref={svg} className="composer-activity" data-status={status} aria-hidden>
       <defs>
         {/* WebKit can skip CSS blur() on SVG. Use an SVG filter with room for the soft edge. */}
         <filter id={glowId} filterUnits="userSpaceOnUse" x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
@@ -67,14 +89,14 @@ export function ComposerActivity({ status }: { status: SessionStatus }) {
         </filter>
         <mask id={maskId} maskUnits="userSpaceOnUse" x="-50%" y="-50%" width="200%" height="200%">
           <rect x="-50%" y="-50%" width="200%" height="200%" fill="white" />
-          <rect className="composer-activity-cutout" width="100%" height="100%" fill="black" />
+          <path d={paths.cutout} fill="black" />
         </mask>
       </defs>
       {/* Keep filter and mask on the same shape: an ancestor mask clips the blur's overflow in
           WebKit. The mask still removes all glow from inside the Composer. */}
-      <rect className="composer-activity-shape composer-activity-glow" x="1" y="1" pathLength="100"
+      <path className="composer-activity-shape composer-activity-glow" d={paths.shape} pathLength="100"
         filter={`url(#${glowId})`} mask={`url(#${maskId})`} />
-      <rect className="composer-activity-shape composer-activity-outline" x="1" y="1" pathLength="100" />
+      <path className="composer-activity-shape composer-activity-outline" d={paths.shape} pathLength="100" />
     </svg>
   );
 }
