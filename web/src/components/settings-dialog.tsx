@@ -43,7 +43,7 @@ export function SettingsDialog({
   if (section !== undefined && section !== shown) setShown(section);
   return (
     <Dialog open={section !== undefined} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[80vh] sm:w-[80vw] sm:max-w-none sm:flex-row sm:rounded-[min(var(--radius-4xl),24px)]">
+      <DialogContent className="flex h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[80vh] sm:w-[80vw] sm:max-w-none sm:flex-row sm:rounded-[min(var(--radius-4xl),calc(24px*var(--radius-scale)))]">
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <nav
           aria-label="Settings sections"
