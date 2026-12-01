@@ -1137,7 +1137,7 @@ function AbortButton({ onAbort, disabled = false, label }: { onAbort: () => void
             size="icon"
             aria-label={label ?? "Abort the current turn"}
             disabled={disabled}
-            className="text-destructive hover:text-destructive"
+            className="corner-round rounded-full text-destructive hover:text-destructive"
             onClick={onAbort}
           />
         }
@@ -1173,6 +1173,7 @@ function SendButton({
         render={
           <Button
             size="icon"
+            className="corner-round rounded-full"
             aria-label={label}
             disabled={sending || disabled}
             onClick={() => void onSend()}

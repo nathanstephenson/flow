@@ -247,6 +247,22 @@
   }
 }
 
+@supports (corner-shape: squircle) {
+  :root {
+    --radius: 1.5rem;
+  }
+
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+
+  .corner-round {
+    corner-shape: round;
+  }
+}
+
 .composer-activity {
   position: absolute;
   inset: -1px;
@@ -257,14 +273,7 @@
   color: var(--status-active);
 }
 
-.composer-activity-cutout,
 .composer-activity-shape {
-  rx: calc(var(--radius) + 4px);
-}
-
-.composer-activity-shape {
-  width: calc(100% - 2px);
-  height: calc(100% - 2px);
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
