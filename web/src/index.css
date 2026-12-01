@@ -249,7 +249,7 @@
 
 @supports (corner-shape: squircle) {
   :root {
-    --radius: 0.875rem;
+    --radius: 1rem;
   }
 
   *,
