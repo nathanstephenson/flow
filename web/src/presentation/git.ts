@@ -51,11 +51,6 @@ export function diffNotice(diff: GitDiff, path: string): string {
   return "No text changes.";
 }
 
-export function diffHunks(text: string): string | undefined {
-  const start = text.search(/^@@ /m);
-  return start < 0 ? undefined : text.slice(start);
-}
-
 export function noChanges(view: ChangesView): string {
   return view === "branch" ? "No changes on this branch." : "No uncommitted changes.";
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { editDiff, textDiff } from "../src/client/diff.ts";
+import { editDiff, excerptHunks, hunksUnchanged, numberedDiff, textDiff } from "../src/client/diff.ts";
 
 describe("text diffs", () => {
   const unified = "diff --git a/a.txt b/a.txt\nindex 123..456 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n context\n-old\n+new\n\\ No newline at end of file\n";
@@ -91,5 +91,50 @@ describe("edit diffs", () => {
     assert.equal(editDiff({ file_path: "a.txt" }), undefined);
     assert.equal(editDiff("ls -la"), undefined);
     assert.equal(editDiff(undefined), undefined);
+  });
+});
+
+describe("numbered diffs", () => {
+  const modified = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n@@ -10,2 +10,0 @@\n-ten\n-eleven\n\\ No newline at end of file\n";
+
+  it("numbers old and new lines in each hunk", () => {
+    const { deleted, hunks } = numberedDiff(modified);
+    assert.equal(deleted, false);
+    assert.deepEqual(hunks[0]!.lines, [
+      { kind: "context", text: "@@ -1,3 +1,3 @@" },
+      { kind: "context", text: " one", old: 1, new: 1 },
+      { kind: "removed", text: "-two", old: 2 },
+      { kind: "added", text: "+TWO", new: 2 },
+      { kind: "context", text: " three", old: 3, new: 3 },
+    ]);
+    assert.deepEqual(hunks[1]!.lines.slice(1), [
+      { kind: "removed", text: "-ten", old: 10 },
+      { kind: "removed", text: "-eleven", old: 11 },
+      { kind: "context", text: "\\ No newline at end of file" },
+    ]);
+  });
+
+  it("numbers added and deleted files", () => {
+    assert.deepEqual(numberedDiff("--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n").hunks[0]!.lines.map(line => line.new), [undefined, 1, 2]);
+    const gone = numberedDiff("--- a/g.txt\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n");
+    assert.equal(gone.deleted, true);
+    assert.deepEqual(gone.hunks[0]!.lines.map(line => line.old), [undefined, 1, 2]);
+  });
+
+  it("selects every whole hunk that overlaps the range", () => {
+    const { hunks } = numberedDiff(modified);
+    assert.deepEqual(excerptHunks(hunks, false), hunks);
+    assert.deepEqual(excerptHunks(hunks, false, { from: 3, to: 9 }), [hunks[0]]);
+    assert.deepEqual(excerptHunks(hunks, false, { from: 10, to: 10 }), [hunks[1]]);
+    assert.deepEqual(excerptHunks(hunks, false, { from: 4, to: 9 }), []);
+    const gone = numberedDiff("--- a/g.txt\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n");
+    assert.deepEqual(excerptHunks(gone.hunks, true, { from: 2, to: 2 }), gone.hunks);
+  });
+
+  it("finds excerpt hunks that are no longer in the current diff", () => {
+    const { hunks } = numberedDiff(modified);
+    assert.equal(hunksUnchanged([hunks[0]!], hunks), true);
+    assert.equal(hunksUnchanged([hunks[0]!], numberedDiff(modified.replace("+TWO", "+Two")).hunks), false);
+    assert.equal(hunksUnchanged([hunks[0]!], []), false);
   });
 });

@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { GitChanges, GitDiff } from "../../../src/protocol/git.ts";
+import type { DiffExcerpt, GitChanges, GitDiff } from "../../../src/protocol/git.ts";
 import type { PullRequestDetails, PullRequestListItem } from "../../../src/protocol/pull-request.ts";
 import { useAgentSessions } from "@/agent-sessions.tsx";
 import type { DraftStash } from "@/drafts.ts";
@@ -142,6 +142,7 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating }: {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [view, setView] = useState<"diff" | "tour">("diff");
+  const [target, setTarget] = useState<DiffExcerpt>();
   const ref = pr ? { repo: pr.repo, number: pr.number, id: pr.id } : undefined;
   const fork = Boolean(pr && pr.headRepository?.toLowerCase() !== pr.repo.toLowerCase());
 
@@ -190,14 +191,14 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating }: {
       {ref ? (
         <section aria-label="Changed files" className="space-y-3">
           <h2 className="font-medium">Changed files</h2>
-          <Tabs value={view} onValueChange={(value: "diff" | "tour") => setView(value)}>
+          <Tabs value={view} onValueChange={(value: "diff" | "tour") => { setTarget(undefined); setView(value); }}>
             <TabsList aria-label="Change views">
               <TabsTrigger value="diff">Diff</TabsTrigger>
               <TabsTrigger value="tour">Tour</TabsTrigger>
             </TabsList>
           </Tabs>
-          {view === "tour" ? <TourPane key={`${project}:${ref.number}`} target={{ project, pr: ref }} /> : changesError ? <p role="status" className="text-muted-foreground">{changesError}</p> : !changes ? <p>Reading changes…</p> : changes.files.length === 0 ? <p>No changed files.</p> : (
-            <ChangedFiles files={changes.files} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", project, pr: ref, path })} />
+          {view === "tour" ? <TourPane key={`${project}:${ref.number}`} target={{ project, pr: ref }} onOpenDiff={(excerpt) => { setTarget(excerpt); setView("diff"); }} /> : changesError ? <p role="status" className="text-muted-foreground">{changesError}</p> : !changes ? <p>Reading changes…</p> : changes.files.length === 0 ? <p>No changed files.</p> : (
+            <ChangedFiles files={changes.files} target={target} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", project, pr: ref, path })} />
           )}
         </section>
       ) : null}

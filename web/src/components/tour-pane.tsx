@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { TourView } from "../../../src/protocol/git.ts";
+import type { DiffExcerpt, TourView } from "../../../src/protocol/git.ts";
 import type { PullRequestRef } from "../../../src/protocol/pull-request.ts";
 import { useHost } from "@/host.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { PullRequestMarkdown } from "@/components/pull-request-markdown.tsx";
+import { TourExcerptsProvider } from "@/components/tour-excerpts.tsx";
 
 export type TourTarget = { sessionId: string } | { project: string; pr: PullRequestRef };
 
-export function TourPane({ target }: { target: TourTarget }) {
+export function TourPane({ target, onOpenDiff }: { target: TourTarget; onOpenDiff?: (excerpt: DiffExcerpt) => void }) {
   const { connection } = useHost();
   const [view, setView] = useState<TourView>();
   const [error, setError] = useState("");
@@ -45,7 +46,7 @@ export function TourPane({ target }: { target: TourTarget }) {
     {view === undefined ? <p>Reading tour…</p>
       : view.state === "idle" ? <p className="text-muted-foreground">A tour describes the committed changes on this branch.</p>
       : running ? <p role="status">Writing the tour…</p>
-      : view.state === "done" ? <PullRequestMarkdown body={view.text} repo={view.repo} headRefName={view.head} />
+      : view.state === "done" ? <TourExcerptsProvider value={{ excerpts: view.excerpts, openDiff: onOpenDiff }}><PullRequestMarkdown body={view.text} repo={view.repo} headRefName={view.head} /></TourExcerptsProvider>
       : null}
   </section>;
 }

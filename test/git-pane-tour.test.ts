@@ -129,6 +129,35 @@ it("polls while running and renders the done tour with its sha", async () => {
   find(view, "Button", node => textContent(node) === "Run tour again");
 });
 
+it("gives the tour's Diff Excerpts and the diff opener to its markdown", async () => {
+  const excerpts = { "flow-diff path=a.ts": { problem: "No change to a.ts." } };
+  const pane = component("tour-pane", async () => ({ state: "done", text: "# Walk", excerpts, branch: "feature", head: "0123456789abcdef", repo: "owner/repo" }));
+  const onOpenDiff = () => {};
+  pane.render("TourPane", { target: { sessionId: "session" }, onOpenDiff });
+  pane.effects[0]!();
+  await settle();
+  const { value } = find(pane.render("TourPane", { target: { sessionId: "session" }, onOpenDiff }), "TourExcerptsProvider").props;
+  assert.equal(value.excerpts, excerpts);
+  assert.equal(value.openDiff, onOpenDiff);
+});
+
+it("opens a Diff Excerpt in the Branch diff", async () => {
+  const pane = component("git-changes", async () => ({ files: [{ path: "a.ts", status: "M" }], commits: [] }));
+  const render = () => pane.render("GitChanges", { sessionId: "session", revision: "r", view: "branch", onViewChange() {}, onCommitted() {} });
+  render();
+  for (const effect of pane.effects) effect();
+  await settle();
+  find(render(), "Tabs", node => find(node, "TabsList").props["aria-label"] === "Branch views").props.onValueChange("tour");
+  const excerpt = { path: "a.ts", line: 4, deleted: false, head: "0123", hunks: [] };
+  find(render(), "TourPane").props.onOpenDiff(excerpt);
+  assert.equal(find(render(), "ChangedFiles").props.target, excerpt);
+  assert.equal(storage.get("flow.git-branch-view"), "diff");
+  find(render(), "Tabs", node => find(node, "TabsList").props["aria-label"] === "Branch views").props.onValueChange("tour");
+  find(render(), "Tabs", node => find(node, "TabsList").props["aria-label"] === "Branch views").props.onValueChange("diff");
+  assert.equal(find(render(), "ChangedFiles").props.target, undefined);
+  storage.clear();
+});
+
 it("shows a failed tour as an alert", async () => {
   const { pane, render } = tour([{ state: "failed", problem: "No remote.", branch: "feature", head: "0123456789abcdef" }]);
   render();

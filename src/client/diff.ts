@@ -5,6 +5,8 @@
  * ESM. Kept out of the DOM so it can be tested directly.
  */
 
+import type { DiffHunk } from "../protocol/git.ts";
+
 export type EditDiff = {
   path?: string;
   removed: string[];
@@ -74,6 +76,42 @@ export function textDiff(text: string, lang?: string): TextDiffLine[] | undefine
     }
     return { text: line, kind };
   });
+}
+
+export function numberedDiff(text: string): { deleted: boolean; hunks: DiffHunk[] } {
+  const hunks: DiffHunk[] = [];
+  let hunk: DiffHunk | undefined;
+  let old = 0;
+  let next = 0;
+  for (const line of text.split("\n")) {
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (header) {
+      hunk = { oldStart: Number(header[1]), oldCount: Number(header[2] ?? 1), newStart: Number(header[3]), newCount: Number(header[4] ?? 1), lines: [{ kind: "context", text: line }] };
+      hunks.push(hunk);
+      old = hunk.oldStart;
+      next = hunk.newStart;
+    } else if (!hunk) continue;
+    else if (line.startsWith("-")) hunk.lines.push({ kind: "removed", text: line, old: old++ });
+    else if (line.startsWith("+")) hunk.lines.push({ kind: "added", text: line, new: next++ });
+    else if (line.startsWith(" ")) hunk.lines.push({ kind: "context", text: line, old: old++, new: next++ });
+    else if (line.startsWith("\\")) hunk.lines.push({ kind: "context", text: line });
+  }
+  return { deleted: /^\+\+\+ \/dev\/null$/m.test(text), hunks };
+}
+
+export function excerptHunks(hunks: DiffHunk[], deleted: boolean, range?: { from: number; to: number }): DiffHunk[] {
+  if (!range) return hunks;
+  return hunks.filter(hunk => {
+    const start = deleted ? hunk.oldStart : hunk.newStart;
+    const end = start + Math.max(deleted ? hunk.oldCount : hunk.newCount, 1) - 1;
+    return start <= range.to && end >= range.from;
+  });
+}
+
+export function hunksUnchanged(excerpt: DiffHunk[], current: DiffHunk[]): boolean {
+  const text = (hunk: DiffHunk) => hunk.lines.map(line => line.text).join("\n");
+  const now = new Set(current.map(text));
+  return excerpt.every(hunk => now.has(text(hunk)));
 }
 
 function lines(text: string | undefined): string[] {
