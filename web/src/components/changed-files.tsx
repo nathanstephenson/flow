@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { GitDiff, GitFile } from "../../../src/protocol/git.ts";
+import type { DiffExcerpt, GitDiff, GitFile } from "../../../src/protocol/git.ts";
+import { hunksUnchanged, numberedDiff } from "@client/diff.ts";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
-import { DiffText } from "@/components/diff-text.tsx";
-import { diffHunks, diffNotice, failureText } from "@/presentation/git.ts";
+import { NumberedDiff } from "@/components/numbered-diff.tsx";
+import { diffNotice, failureText } from "@/presentation/git.ts";
 
 type Diffs = Record<string, GitDiff | { error: string }>;
 
@@ -10,13 +11,32 @@ type Props = {
   files: GitFile[];
   readDiff: (path: string) => Promise<GitDiff>;
   leading?: (file: GitFile) => ReactNode;
+  target?: DiffExcerpt | undefined;
 };
 
-export function ChangedFiles({ files, readDiff, leading }: Props) {
+export function ChangedFiles({ files, readDiff, leading, target }: Props) {
   const [open, setOpen] = useState<string[]>([]);
   const [diffs, setDiffs] = useState<Diffs>({});
   const requests = useRef<Record<string, number>>({});
   const seen = useRef(files);
+  const list = useRef<HTMLDivElement>(null);
+  const scrolled = useRef<DiffExcerpt>(undefined);
+  const targetListed = Boolean(target && files.some(file => file.path === target.path));
+  const targetDiff = target && diffs[target.path];
+  const outdated = target && (!targetListed || (targetDiff && "text" in targetDiff && !hunksUnchanged(target.hunks, numberedDiff(targetDiff.text).hunks)));
+
+  useEffect(() => {
+    if (!target || !targetListed) return;
+    if (!open.includes(target.path)) read(target.path);
+    setOpen(current => current.includes(target.path) ? current : [...current, target.path]);
+  }, [target, targetListed]);
+
+  useEffect(() => {
+    if (!target || !targetDiff || scrolled.current === target) return;
+    scrolled.current = target;
+    const item = [...list.current?.querySelectorAll<HTMLElement>("[data-path]") ?? []].find(element => element.dataset["path"] === target.path);
+    (item?.querySelector(`[data-line="${target.line}"]`) ?? item)?.scrollIntoView({ block: "center" });
+  }, [target, targetDiff]);
 
   function read(path: string) {
     const request = (requests.current[path] ?? 0) + 1;
@@ -34,6 +54,8 @@ export function ChangedFiles({ files, readDiff, leading }: Props) {
   }, [files]);
 
   return (
+    <div ref={list}>
+    {outdated ? <p role="status" className="pb-2 text-xs text-muted-foreground">The branch changed after this tour (made at <span className="font-mono">{target.head.slice(0, 8)}</span>). This change is outdated or missing.</p> : null}
     <Accordion
       multiple
       value={open}
@@ -43,7 +65,7 @@ export function ChangedFiles({ files, readDiff, leading }: Props) {
       }}
     >
       {files.map(file => (
-        <AccordionItem key={file.path} value={file.path} className="border-b last:border-b-0">
+        <AccordionItem key={file.path} value={file.path} data-path={file.path} className="border-b last:border-b-0">
           <div className="flex min-w-0 items-center gap-2">
             {leading?.(file)}
             <div className="min-w-0 flex-1">
@@ -59,17 +81,18 @@ export function ChangedFiles({ files, readDiff, leading }: Props) {
         </AccordionItem>
       ))}
     </Accordion>
+    </div>
   );
 }
 
 function FileDiff({ path, diff }: { path: string; diff: GitDiff | { error: string } | undefined }) {
   if (!diff) return <p className="text-xs text-muted-foreground">Reading diff…</p>;
   if ("error" in diff) return <p role="status" className="text-xs text-muted-foreground">{diff.error}</p>;
-  const hunks = "text" in diff ? diffHunks(diff.text) : undefined;
-  if (!hunks) return <p className="text-xs text-muted-foreground">{diffNotice(diff, path)}</p>;
+  const numbered = "text" in diff ? numberedDiff(diff.text) : undefined;
+  if (!numbered?.hunks.length) return <p className="text-xs text-muted-foreground">{diffNotice(diff, path)}</p>;
   return (
     <pre className="m-0 max-h-[32rem] overflow-auto rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre text-foreground">
-      <DiffText text={hunks} lang="diff" query="" />
+      <NumberedDiff hunks={numbered.hunks} deleted={numbered.deleted} />
     </pre>
   );
 }

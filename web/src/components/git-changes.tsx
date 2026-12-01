@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ChangesView, GitChanges as Changes, GitDiff, TourView } from "../../../src/protocol/git.ts";
+import type { ChangesView, DiffExcerpt, GitChanges as Changes, GitDiff, TourView } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
 import { Checkbox } from "@/components/ui/checkbox.tsx";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
@@ -29,6 +29,13 @@ export function GitChanges({ sessionId, revision, view, onViewChange, onCommitte
   const [branchName, setBranchName] = useState("");
   const [error, setError] = useState("");
   const [branchView, setBranchView] = useState<BranchView>("diff");
+  const [target, setTarget] = useState<DiffExcerpt>();
+
+  function showBranchView(value: BranchView, excerpt?: DiffExcerpt) {
+    setTarget(excerpt);
+    setBranchView(value);
+    writeBranchView(value);
+  }
 
   useEffect(() => {
     if (readBranchView() !== "tour") return;
@@ -70,19 +77,20 @@ export function GitChanges({ sessionId, revision, view, onViewChange, onCommitte
         </TabsList>
       </Tabs>
       {view === "branch" ? (
-        <Tabs value={branchView} onValueChange={(value: BranchView) => { setBranchView(value); writeBranchView(value); }}>
+        <Tabs value={branchView} onValueChange={(value: BranchView) => showBranchView(value)}>
           <TabsList aria-label="Branch views">
             <TabsTrigger value="diff">Diff</TabsTrigger>
             <TabsTrigger value="tour">Tour</TabsTrigger>
           </TabsList>
         </Tabs>
       ) : null}
-      {view === "branch" && branchView === "tour" ? <TourPane key={sessionId} target={{ sessionId }} /> : error ? <p role="status" className="text-muted-foreground">{error}</p> : !changes ? <p>Reading changes…</p> : <>
+      {view === "branch" && branchView === "tour" ? <TourPane key={sessionId} target={{ sessionId }} onOpenDiff={(excerpt) => showBranchView("diff", excerpt)} /> : error ? <p role="status" className="text-muted-foreground">{error}</p> : !changes ? <p>Reading changes…</p> : <>
         {changes.base ? <p className="text-xs text-muted-foreground">Changes since {changes.base}.</p> : null}
         {changes.commits.length > 0 ? <ul aria-label="Branch commits" className="space-y-0.5 font-mono text-xs">{changes.commits.map(commit => <li key={commit} className="truncate">{commit}</li>)}</ul> : null}
         {changes.files.length === 0 ? <p>{noChanges(view)}</p> : (
           <ChangedFiles
             files={changes.files}
+            target={view === "branch" ? target : undefined}
             readDiff={(path) => connection.command<GitDiff>({ type: "git_diff", sessionId, view, path })}
             leading={view === "uncommitted" ? (file) => (
               <Checkbox

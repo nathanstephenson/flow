@@ -47,6 +47,10 @@ describe("lexing markdown into a renderable tree", () => {
     assert.deepEqual(block, { kind: "code", text: "const x = 1;", lang: "ts" });
   });
 
+  it("keeps a fence's whole info string, so a tour's diff reference stays intact", () => {
+    assert.deepEqual(only("```flow-diff path=src/a.ts lines=4-9\n```"), { kind: "code", text: "", lang: "flow-diff path=src/a.ts lines=4-9" });
+  });
+
   it("omits lang entirely when a fence declares none, rather than setting it undefined", () => {
     // exactOptionalPropertyTypes: the key must be absent, not present-and-undefined.
     const block = only("```\nbare\n```");

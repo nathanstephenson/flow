@@ -51,6 +51,10 @@ export type GitFile = { path: string; status: string };
 export type ChangesView = "uncommitted" | "branch";
 export type GitChanges = { files: GitFile[]; commits: string[]; base?: string; fingerprint?: string; branch?: string; defaultBranch?: string; canRename?: boolean };
 export type GitDiff = { text: string } | { binary: true } | { tooLarge: true };
+export type DiffLine = { kind: "added" | "removed" | "context"; text: string; old?: number; new?: number };
+export type DiffHunk = { oldStart: number; oldCount: number; newStart: number; newCount: number; lines: DiffLine[] };
+export type DiffExcerpt = { path: string; line: number; deleted: boolean; head: string; hunks: DiffHunk[] };
+export type TourExcerpt = DiffExcerpt | { problem: string };
 
 export type CheckStatus = "passing" | "failing" | "pending" | "none";
 
@@ -88,5 +92,5 @@ export type GitText = { message?: string; title?: string; body?: string; branch?
 export type TourView =
   | { state: "idle" }
   | { state: "running"; branch?: string; head?: string }
-  | { state: "done"; text: string; branch: string; head: string; repo: string }
+  | { state: "done"; text: string; branch: string; head: string; repo: string; excerpts: Record<string, TourExcerpt> }
   | { state: "failed"; problem: string; branch?: string; head?: string };

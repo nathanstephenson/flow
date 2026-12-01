@@ -83,6 +83,9 @@ _Avoid_: command, prompt template, macro
 **Tour**: A read-only, markdown walk through a branch's committed changes, started from the Git pane or the Pull Requests page. From the Git pane, a Subagent writes it on the Agent Session's Backend Session, and its Spend counts on the Agent Session. From the Pull Requests page, there is no Agent Session: a Backend Session of the Session Host writes it from a read-only copy of the Pull Request head, and its Spend is a Pull Request Tour. Unlike a Command, it does not occupy the Agent Session and does not enter the Presentation Transcript. The Session Host keeps only the latest Tour per Agent Session and per Pull Request, in memory.
 _Avoid_: review, summary, walkthrough
 
+**Diff Excerpt**: The hunks a Tour shows for one file and line range that the Tour names. The Session Host reads them from git at the Tour's head; the model does not write diff text. A Diff Excerpt is outdated when the current diff no longer contains its hunks unchanged.
+_Avoid_: snippet, diff block
+
 **Enquiry**: A tool call asking the human one to four Questions, answered once as a whole within its turn. It requests input, not authorisation. Only an Enquiry from the parent turn occupies the Agent Session.
 _Avoid_: prompt, dialog, poll, permission
 

@@ -4,6 +4,7 @@ import type { MdAlign, MdBlock, MdInline } from "@client/markdown.ts";
 import { Highlighted } from "@/components/highlighted.tsx";
 import { useOpenPullRequest } from "@/components/pull-request-open.tsx";
 import { DiffText } from "@/components/diff-text.tsx";
+import { TourDiff, useTourExcerpt } from "@/components/tour-excerpts.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { cn } from "@/lib/utils.ts";
 import { githubLinkLabel } from "@/presentation/github-link.ts";
@@ -79,19 +80,7 @@ function Block({ block, query, trailing }: { block: MdBlock; query: string; trai
     }
 
     case "code":
-      return (
-        <div className="overflow-hidden rounded-lg border bg-muted">
-          {block.lang === undefined ? null : (
-            <div className="border-b px-3 py-1 font-mono text-xs text-muted-foreground">{block.lang}</div>
-          )}
-          {/* Scrolls rather than wraps: breaking a line mid-identifier is worse than a scrollbar. */}
-          <pre className="overflow-x-auto p-3">
-            <code className="font-mono text-sm">
-              <DiffText text={block.text} lang={block.lang} query={query} trailing={trailing} />
-            </code>
-          </pre>
-        </div>
-      );
+      return <CodeBlock block={block} query={query} trailing={trailing} />;
 
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
@@ -134,6 +123,25 @@ function Block({ block, query, trailing }: { block: MdBlock; query: string; trai
         </>
       );
   }
+}
+
+function CodeBlock({ block, query, trailing }: { block: Extract<MdBlock, { kind: "code" }>; query: string; trailing: ReactNode }) {
+  const tour = useTourExcerpt(block.lang);
+  if (tour && "hunks" in tour.excerpt) return <TourDiff excerpt={tour.excerpt} openDiff={tour.openDiff} />;
+  return (
+    <div className="overflow-hidden rounded-lg border bg-muted">
+      {block.lang === undefined ? null : (
+        <div className="border-b px-3 py-1 font-mono text-xs text-muted-foreground">{block.lang}</div>
+      )}
+      {/* Scrolls rather than wraps: breaking a line mid-identifier is worse than a scrollbar. */}
+      <pre className="overflow-x-auto p-3">
+        <code className="font-mono text-sm">
+          <DiffText text={block.text} lang={block.lang} query={query} trailing={trailing} />
+        </code>
+      </pre>
+      {tour && "problem" in tour.excerpt ? <p role="status" className="border-t px-3 py-1 text-xs text-muted-foreground">{tour.excerpt.problem}</p> : null}
+    </div>
+  );
 }
 
 const ALIGN: Record<string, string> = { left: "text-left", center: "text-center", right: "text-right" };

@@ -17,7 +17,7 @@ import type { PullRequestRef, PullRequestTarget } from "../protocol/pull-request
 import { commit } from "./commit.ts";
 import { push, pushState } from "./push.ts";
 import { GitStates, readStatus } from "./git-state.ts";
-import { TOUR_INSTRUCTIONS, TOUR_READ_TOOLS, pullRequestTourInput, tourInput, tourText } from "./tour.ts";
+import { TOUR_INSTRUCTIONS, TOUR_READ_TOOLS, pullRequestTourInput, tourExcerpts, tourInput, tourText } from "./tour.ts";
 import { resolveDefaultBackend, type AutoCompaction } from "../protocol/settings.ts";
 
 import type { AgentBackend, BackendSession, ImportedConversation, PromptAttachment, ReadOnlyScope, WorkflowSubagentHandle } from "../backend/types.ts";
@@ -601,7 +601,7 @@ export class SessionHost {
     const current = () => this.tours.get(record.id) === tour;
     let made: { branch: string; head: string; repo: string } | undefined;
     try {
-      const { input, ...found } = await tourInput(record.scope);
+      const { input, base, ...found } = await tourInput(record.scope);
       made = found;
       if (!current()) return;
       tour.view = { state: "running", branch: made.branch, head: made.head };
@@ -617,7 +617,8 @@ export class SessionHost {
       if (!modelId) throw new Error("The Agent Session's model is unknown. Choose a Tour Model in Settings.");
       const text = await this.writeTour(session, tour, input, modelId, chosen?.effort ?? (effort?.type === "effort_changed" ? effort.effort : record.effort) ?? "off",
         spend => this.workflowSpend(record.id, `tour:${tour.id}`, spend));
-      if (current()) tour.view = { state: "done", text, ...made };
+      const excerpts = await tourExcerpts(text, found.head, path => fileDiff(record.scope, path, base, found.head));
+      if (current()) tour.view = { state: "done", text, excerpts, ...made };
     } catch (error) {
       if (current()) tour.view = { state: "failed", problem: error instanceof Error ? error.message : String(error), ...(made ? { branch: made.branch, head: made.head } : {}) };
     }
@@ -702,7 +703,8 @@ export class SessionHost {
       if (!modelId) throw new Error("The Default Backend reported no model. Choose a Tour Model in Settings.");
       const text = await this.writeTour(session, tour, input, modelId, chosen?.effort ?? this.defaultEffort?.(backendName) ?? "off",
         spend => this.recordSpend("tour", tour.id, scopeKey(project), spend));
-      if (current()) tour.view = { state: "done", text, ...made };
+      const excerpts = await tourExcerpts(text, range.head, path => fileDiff(project, path, range.base, range.head));
+      if (current()) tour.view = { state: "done", text, excerpts, ...made };
     } catch (error) {
       if (current()) tour.view = { state: "failed", problem: error instanceof Error ? error.message : String(error), ...(made ? { branch: made.branch, head: made.head } : {}) };
     } finally {

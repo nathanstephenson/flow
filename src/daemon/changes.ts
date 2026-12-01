@@ -122,8 +122,11 @@ export async function rangeText(scope: string, base: string, to: string): Promis
 async function textOf(listed: GitChanges, paths: string[] | undefined, read: (path: string) => Promise<GitDiff>): Promise<string> {
   let text = listed.commits.length > 0 ? `Commits:\n${listed.commits.join("\n")}\n` : "";
   for (const file of listed.files) {
-    if (text.length > 24_000) break;
     if (paths && !paths.includes(file.path)) continue;
+    if (text.length > 24_000) {
+      text += `${file.status} ${file.path}: diff left out, read the file\n`;
+      continue;
+    }
     const shown = await read(file.path);
     text += "text" in shown ? shown.text : `${file.status} ${file.path}: no text diff\n`;
   }

@@ -74,6 +74,34 @@ describe("Tour", () => {
     assert.match(made.input, /\+search/);
   });
 
+  it("lists the files whose diffs do not fit in the input", async () => {
+    writeFileSync(join(repo, "big.txt"), "x".repeat(30_000) + "\n");
+    writeFileSync(join(repo, "z.txt"), "z\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "--quiet", "-m", "Add big");
+    const { input } = await tourInput(repo, github);
+    assert.match(input, /\nA search.txt: diff left out, read the file\nA z.txt: diff left out, read the file\n$/);
+  });
+
+  it("changes diff references into numbered hunks read at the tour head", async () => {
+    const id = await host.create({ scope: repo });
+    host.startTour(id);
+    const text = "```flow-diff path=search.txt lines=1-1\n```\n```flow-diff path=search.txt lines=5-9\n```\n```flow-diff path=missing.txt\n```\n```flow-diff lines=1\n```\n";
+    (await subagent()).complete({ tour: text });
+    const view = await settled(id);
+    assert.equal(view.state, "done");
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    assert.deepEqual(view.state === "done" ? view.excerpts : undefined, {
+      "flow-diff path=search.txt lines=1-1": { path: "search.txt", line: 1, deleted: false, head, hunks: [{
+        oldStart: 0, oldCount: 0, newStart: 1, newCount: 1,
+        lines: [{ kind: "context", text: "@@ -0,0 +1 @@" }, { kind: "added", text: "+search", new: 1 }],
+      }] },
+      "flow-diff path=search.txt lines=5-9": { problem: "No change to search.txt at lines 5-9." },
+      "flow-diff path=missing.txt": { problem: "Cannot show missing.txt: This file is not in the list of changes. Read the list again." },
+      "flow-diff lines=1": { problem: "This reference names no path." },
+    });
+  });
+
   it("reads the tour from JSON and falls back to raw text", () => {
     assert.equal(tourText(JSON.stringify({ tour: "# Tour" })), "# Tour");
     assert.equal(tourText("# Raw"), "# Raw");
@@ -97,7 +125,7 @@ describe("Tour", () => {
     assert.deepEqual(tour.answers, [{ askId: ask, answers: [["No human is available. Continue without an answer."]] }]);
     assert.ok(host.logFor(id).since(0).some(({ event }) => event.type === "workflow_spend" && event.executionId.startsWith("tour:")));
     tour.complete({ tour: "# Tour" });
-    assert.deepEqual(await settled(id), { state: "done", text: "# Tour", branch: "feature/tour", head: git(repo, "rev-parse", "HEAD").trim(), repo: "test/repo" });
+    assert.deepEqual(await settled(id), { state: "done", text: "# Tour", excerpts: {}, branch: "feature/tour", head: git(repo, "rev-parse", "HEAD").trim(), repo: "test/repo" });
   });
 
   it("uses the Tour Model when one is chosen", async () => {
@@ -207,9 +235,19 @@ describe("Pull Request Tour", () => {
     assert.equal(spent[0]![2], repo);
     tour.complete({ tour: "# Tour" });
     const view = await until(() => { const value = prHost.pullRequestTour(repo, ref); return value.state === "running" ? undefined : value; });
-    assert.deepEqual(view, { state: "done", text: "# Tour", branch: "feature/tour", head: git(repo, "rev-parse", "feature/tour").trim(), repo: "test/repo" });
+    assert.deepEqual(view, { state: "done", text: "# Tour", excerpts: {}, branch: "feature/tour", head: git(repo, "rev-parse", "feature/tour").trim(), repo: "test/repo" });
     await until(() => !existsSync(session.scope) && session.disposed ? true : undefined);
     assert.equal(checkouts(), 1);
+  });
+
+  it("changes diff references into hunks from the Pull Request range", async () => {
+    prHost.startPullRequestTour(repo, ref);
+    (await prSubagent()).complete({ tour: "```flow-diff path=search.txt\n```" });
+    const view = await until(() => { const value = prHost.pullRequestTour(repo, ref); return value.state === "running" ? undefined : value; });
+    const excerpt = view.state === "done" ? view.excerpts["flow-diff path=search.txt"] : undefined;
+    assert.ok(excerpt && "hunks" in excerpt);
+    assert.equal(excerpt.head, git(repo, "rev-parse", "feature/tour").trim());
+    assert.deepEqual(excerpt.hunks[0]!.lines[1], { kind: "added", text: "+search", new: 1 });
   });
 
   it("removes the checkout when the Tour is cancelled", async () => {
