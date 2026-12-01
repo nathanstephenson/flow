@@ -3235,7 +3235,7 @@ export class SessionHost {
       },
       create: (input, signal) => owned(async () => {
         check(signal);
-        const { text, scope = source.scope, backend: name = source.backendName, modelId, effort, worktree } = sessionCreateInput.parse(input);
+        const { text, worktree, scope = worktree ? source.worktree?.repo ?? source.scope : source.scope, backend: name = source.backendName, modelId, effort } = sessionCreateInput.parse(input);
         if (!isAbsolute(scope)) throw new CommandRefused('Scope must be an absolute directory');
         const readOnly = source.readOnly && !(this.projectPaths?.() ?? []).some(path => scopeKey(path) === scopeKey(scope));
         if (readOnly && scopeKey(scope) !== scopeKey(this.projectRoot?.() ?? scope)) throw new CommandRefused('A read-only Agent Session can create Agent Sessions only in a Project or at the Project Root');

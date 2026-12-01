@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { FakeBackend } from "../src/backend/fake/index.ts";
+import type { BackendCreateOptions } from "../src/backend/types.ts";
 import { localBranches } from "../src/daemon/git.ts";
 import { SessionHost } from "../src/daemon/host.ts";
 import { TranscriptStore } from "../src/daemon/store.ts";
@@ -54,6 +55,28 @@ describe("worktrees", () => {
     assert.equal(summary.scope.startsWith(join(store.worktreesRoot(), "api")), true);
     assert.equal(summary.worktree, true);
     assert.equal(existsSync(join(summary.scope, "README.md")), true);
+  });
+
+  it("cuts an agent-created Worktree from the caller's repository, not from the caller's Worktree", async () => {
+    const host = new SessionHost({ store, retention: DAY, updateSourceBranch: () => false });
+    const backend = new (class extends FakeBackend {
+      tools: BackendCreateOptions["sessionTools"][] = [];
+      override async create(options: BackendCreateOptions) {
+        this.tools.push(options.sessionTools);
+        return super.create(options);
+      }
+    })();
+    host.registerBackend(backend);
+    await host.load();
+    const repo = repository(work, "api");
+    const caller = await host.create({ scope: repo, backend: "fake", worktree: { from: "main", branch: "caller" } });
+
+    const { sessionId } = await backend.tools[0]!.create({ text: "go", worktree: { from: "main", branch: "child" } }) as { sessionId: string };
+    const plain = await backend.tools[0]!.create({ text: "go" }) as { sessionId: string };
+
+    const scopes = new Map(host.list().map((entry) => [entry.id, entry.scope]));
+    assert.equal(scopes.get(sessionId), join(store.worktreesRoot(), "api", "child"));
+    assert.equal(scopes.get(plain.sessionId), scopes.get(caller));
   });
 
   describe("updating the Source Branch", () => {
