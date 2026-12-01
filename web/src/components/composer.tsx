@@ -1173,6 +1173,7 @@ function SendButton({
         render={
           <Button
             size="icon"
+            className="corner-round rounded-full"
             aria-label={label}
             disabled={sending || disabled}
             onClick={() => void onSend()}

@@ -257,6 +257,10 @@
   *::after {
     corner-shape: squircle;
   }
+
+  .corner-round {
+    corner-shape: round;
+  }
 }
 
 .composer-activity {
