@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import "./index.css";
 import { App } from "./app.tsx";
+import { installSquircleFallback } from "./lib/squircle-fallback.ts";
 
 /**
  * The mount, and nothing else.
@@ -15,6 +16,8 @@ import { App } from "./app.tsx";
  */
 const mount = document.getElementById("root");
 if (!mount) throw new Error("index.html is missing #root");
+
+if (!CSS.supports("corner-shape", "squircle")) installSquircleFallback(document.body);
 
 createRoot(mount).render(
   <StrictMode>
