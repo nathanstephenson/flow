@@ -1,4 +1,4 @@
-const ROUNDED = '[class*="rounded"]';
+const ROUNDED = '[class*="rounded"]:not(.corner-round)';
 
 export function clampRadii(radii: number[], width: number, height: number, scale: number) {
   const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] = radii;
