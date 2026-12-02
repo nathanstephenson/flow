@@ -187,6 +187,7 @@ export function NewAgentSessionPage({
       activeBackgroundCalls: 0,
       asking: undefined,
       authorising: undefined,
+      todoList: undefined,
       compacting: false,
       spoken: false,
       link: "live",

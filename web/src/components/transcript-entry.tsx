@@ -21,6 +21,8 @@ import { ToolName } from "@/components/tool-name.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import { toolOutcome } from "@/presentation/tool-display.ts";
+import { todoPrecis } from "@/presentation/todo-list.ts";
+import { TodoChecklist } from "@/components/todo-list.tsx";
 import { messageTime } from "@/presentation/message-time.ts";
 import { MessageActionButtons, useOpenDiff, useOpenSession } from "@/components/message-actions.tsx";
 import { TourExcerptsProvider } from "@/components/tour-excerpts.tsx";
@@ -279,7 +281,8 @@ function ToolCallEntryView({
   // Explicit intent wins; otherwise the status decides, and it decides again if the call fails
   // *after* it was rendered — which is the usual order of events.
   const open = toggled ?? entry.status === "error";
-  const precis = toolSummary(entry.input);
+  // A todo call that produced a Todo List snapshot says what it left rather than its raw input.
+  const precis = entry.todos ? todoPrecis(entry.todos) : toolSummary(entry.input);
   // Only where somebody was asked. Absent is the common case — pre-approved, or already carrying a
   // Standing Authorisation — and a badge on every row would imply a judgement nobody made.
   const authorised = authorisationLabel(entry.authorisation);
@@ -343,8 +346,16 @@ function ToolCallEntryView({
       </summary>
 
       <div className="my-1 ml-6 rounded-lg border p-3">
-        <EditDiffView input={entry.input} query={query} />
-        <ToolPayloadView entry={entry} query={query} />
+        {entry.todos ? (
+          entry.todos.length === 0
+            ? <p className="text-xs text-muted-foreground">The Todo List was cleared.</p>
+            : <TodoChecklist items={entry.todos} query={query} />
+        ) : (
+          <>
+            <EditDiffView input={entry.input} query={query} />
+            <ToolPayloadView entry={entry} query={query} />
+          </>
+        )}
       </div>
     </details>
   );

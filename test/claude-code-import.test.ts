@@ -230,6 +230,33 @@ describe("Claude Code import translation", () => {
     ]);
   });
 
+  it("reconstructs the Todo List a TodoWrite conversation kept", () => {
+    const write = (id: string, items: [string, string][]) =>
+      reply(id, [{ type: "tool_use", id: `t-${id}`, name: "TodoWrite", input: {
+        todos: items.map(([content, status]) => ({ content, status, activeForm: content })),
+      } }]);
+    writeConversation(config, scope, CONVERSATION, [
+      prompt("u1", "Work through it"),
+      write("a1", [["Read", "in_progress"], ["Fix", "pending"]]),
+      prompt("u2", [{ type: "tool_result", tool_use_id: "t-a1", content: "ok" }]),
+      write("a2", [["Read", "completed"], ["Fix", "in_progress"]]),
+      prompt("u3", [{ type: "tool_result", tool_use_id: "t-a2", content: "denied", is_error: true }]),
+      write("a3", [["Read", "completed"], ["Fix", "completed"]]),
+      prompt("u4", [{ type: "tool_result", tool_use_id: "t-a3", content: "ok" }]),
+      // A Subagent's own list, in its sidechain, is not the conversation's.
+      reply("s1", [{ type: "tool_use", id: "t-s1", name: "TodoWrite", input: { todos: [{ content: "Sub", status: "pending", activeForm: "Sub" }] } }], { isSidechain: true }),
+      prompt("s2", [{ type: "tool_result", tool_use_id: "t-s1", content: "ok" }], { isSidechain: true }),
+    ]);
+    const translated = events();
+    const plans = translated.flatMap((event) => event.type === "plan" ? [[event.callId, event.entries.map((item) => `${item.content}:${item.status}`)]] : []);
+    assert.deepEqual(plans, [
+      ["t-a1", ["Read:in_progress", "Fix:pending"]],
+      ["t-a3", ["Read:completed", "Fix:completed"]],
+    ]);
+    const types = translated.map((event) => event.type);
+    assert.equal(types[types.indexOf("plan") - 1], "tool_ended", "each snapshot follows its call's result");
+  });
+
   it("ends an interrupted turn as aborted without showing the marker as typed", () => {
     writeConversation(config, scope, CONVERSATION, [
       prompt("u1", "Refactor everything"),

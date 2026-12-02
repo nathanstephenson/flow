@@ -124,6 +124,26 @@ describe("Rewind and Fork", () => {
     assert.equal(store.readMeta(forkId)?.title.endsWith("(fork)"), true);
   });
 
+  it("restores the Todo List on a conversation Rewind and carries it into a Fork", async () => {
+    await host.send(sessionId, "first", "now");
+    backend.latest.writeTodos([{ content: "Plan", status: "in_progress" }]);
+    backend.latest.completeTurn();
+    await host.send(sessionId, "second", "now");
+    backend.latest.writeTodos([{ content: "Plan", status: "completed" }, { content: "Build", status: "in_progress" }]);
+    backend.latest.completeTurn();
+    const second = events(sessionId).findLast((event) => event.type === "user_message");
+    const secondId = second?.type === "user_message" ? second.id : "";
+    await turn("third");
+
+    const forkId = await host.fork(sessionId, secondId);
+    assert.deepEqual(reduceAll(host.logFor(forkId).since(0)).todoList, [{ content: "Plan", status: "in_progress" }]);
+
+    await host.rewind(sessionId, secondId, "files");
+    assert.equal(reduceAll(host.logFor(sessionId).since(0)).todoList?.length, 2, "a files-only Rewind leaves it");
+    await host.rewind(sessionId, secondId, "conversation");
+    assert.deepEqual(reduceAll(host.logFor(sessionId).since(0)).todoList, [{ content: "Plan", status: "in_progress" }]);
+  });
+
   it("starts a Fork from the first message as a new conversation", async () => {
     const first = await turn("first");
 

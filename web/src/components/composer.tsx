@@ -32,11 +32,12 @@ import {
 } from "../../../src/client/enquiry.ts";
 import { completed, matching, menuQuery, triggerables, triggeredBy } from "@/presentation/composer-menu.ts";
 import { answerCurrentEnquiry } from "@/presentation/enquiry-commit.ts";
-import type { ModelInfo, PermissionDecision, Skill } from "../../../src/protocol/events.ts";
+import type { ModelInfo, PermissionDecision, Skill, TodoItem } from "../../../src/protocol/events.ts";
 import { TurnStrip, type TurnStripControls } from "@/components/turn-strip.tsx";
 import { TurnOptionsButton, TurnSummary } from "@/components/composer-turn-options.tsx";
 import { useIsMobile } from "@/lib/use-mobile.ts";
 import { ComposerActivity } from "@/components/status-indicator.tsx";
+import { TodoListCard } from "@/components/todo-list.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -782,7 +783,7 @@ export function Composer({
       ) : null}
       {/* Measured as one: the cards stand above the panel, and the transcript has to clear both. */}
       <div ref={panel} className="pane-measure">
-      <WorkStack running={work} models={chrome.capabilities?.models ?? []} onOpen={onOpenWork} />
+      <WorkStack running={work} todoList={chrome.todoList} models={chrome.capabilities?.models ?? []} onOpen={onOpenWork} />
       <div
         className={cn(
           "relative z-10 rounded-xl border shadow-lg",
@@ -1045,15 +1046,18 @@ function useCardTransitions(running: readonly RunningWork[]): { card: Card; leav
  * A card slides up from behind the one in front as it appears, and back behind it as it finishes:
  * its height grows from the part that is always tucked away, so everything above it moves with it
  * rather than jumping.
+ *
+ * The Todo List is the card at the back, so it moves and narrows with the rest of the stack.
  */
-function WorkStack({ running, models, onOpen }: {
+function WorkStack({ running, todoList, models, onOpen }: {
   running: readonly RunningWork[];
+  todoList: readonly TodoItem[] | undefined;
   models: readonly ModelInfo[];
   onOpen: ((work: RunningWork) => void) | undefined;
 }) {
   const cards = useCardTransitions(running);
   const [open, setOpen] = useState<{ key: string; extra: number }>();
-  if (cards.length === 0) return null;
+  if (cards.length === 0 && !todoList) return null;
   const depthOf = (index: number) => cards.slice(index).filter(({ leaving }) => !leaving).length;
   const openIndex = cards.findIndex(({ card, leaving }) => !leaving && card.key === open?.key);
   const track = (key: string) => (event: SyntheticEvent<HTMLElement>) => {
@@ -1064,6 +1068,17 @@ function WorkStack({ running, models, onOpen }: {
 
   return (
     <ul aria-label="Running beside this turn" className="flex flex-col">
+      {todoList ? (
+        <li
+          className="pointer-events-auto relative -mb-3 transition-[margin,translate] duration-200 ease-out motion-reduce:transition-none"
+          style={{
+            marginInline: `${(depthOf(0) + 1) * 0.5}rem`,
+            ...(openIndex >= 0 && open ? { translate: `0 -${open.extra}px` } : {}),
+          }}
+        >
+          <TodoListCard items={todoList} />
+        </li>
+      ) : null}
       {cards.map(({ card, leaving }, index) => (
         <li
           key={card.key}

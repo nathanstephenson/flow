@@ -9,6 +9,7 @@ import type {
   Question,
   Spend,
   SubagentWait,
+  TodoItem,
 } from "../protocol/events.ts";
 import type { SessionLifecycle, SessionStatus } from "../protocol/commands.ts";
 import type { Branch, TourExcerpt } from "../protocol/git.ts";
@@ -105,6 +106,12 @@ export type Entry = ({ rewound?: true }) & (
       allowAlways?: boolean;
       authorizationScope?: string;
       producer?: Producer;
+      /**
+       * The Todo List as this call left it, where this call was the one that produced a `plan`
+       * snapshot. Lets the row show a checklist rather than the raw input, and is what a Rewind
+       * reads the list back from.
+       */
+      todos?: TodoItem[];
     }
   /**
    * One Subagent (ADR 0015). `id` is the spawning tool call's id, so this Entry and the `tool`
@@ -326,6 +333,17 @@ export type ViewState = {
    * something that comes back as a refusal.
    */
   spoken?: true;
+  /**
+   * The Agent Session's Todo List, or absent when there is none.
+   *
+   * It reaches the web client's Chrome, so it keeps its identity while it says the same thing: a
+   * repeated snapshot does not mint a fresh array. `| undefined` explicitly, as `asking` is, because
+   * it is cleared on more than one path.
+   *
+   * It outlives turns and Revives — only a new snapshot, a conversation Rewind, or a `user_message`
+   * after every item is done changes it.
+   */
+  todoList?: TodoItem[] | undefined;
   endedReason?: string;
   lastSeq: number;
 };
@@ -424,6 +442,8 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
       return {
         ...state,
         spoken: true,
+        // A finished list has said what it had to; it goes when the human moves on.
+        ...(state.todoList?.every((item) => item.status === "completed") ? { todoList: undefined } : {}),
         entries: upsert(state.entries, {
           kind: "user",
           id: event.id,
@@ -632,6 +652,20 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
       };
     }
 
+    case "plan": {
+      const todoList = event.entries.length === 0 ? undefined
+        : state.todoList !== undefined && sameTodos(state.todoList, event.entries) ? state.todoList : event.entries;
+      const callId = event.callId;
+      const tool = callId === undefined ? undefined
+        : state.entries.find((entry) => entry.kind === "tool" && entry.id === callId);
+      const stale = tool?.kind === "tool" && !(tool.todos !== undefined && sameTodos(tool.todos, event.entries));
+      const entries = stale && callId !== undefined
+        ? patchTool(state.entries, callId, (row) => ({ ...row, todos: todoList ?? [] }))
+        : state.entries;
+      if (todoList === state.todoList && entries === state.entries) return state;
+      return { ...state, todoList, entries };
+    }
+
     case "turn_ended":
       return {
         ...state,
@@ -749,13 +783,15 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
     case "rewound": {
       const from = state.entries.findIndex((entry) => entry.kind === "user" && entry.id === event.userMessageId);
       const text = event.restore === "files" ? "Files rewound" : event.restore === "both" ? "Rewound conversation and files" : "Rewound conversation";
+      const conversation = from >= 0 && event.restore !== "files";
+      const entries = conversation
+        ? state.entries.map((entry, index) => index < from || entry.rewound ? entry : { ...entry, rewound: true as const })
+        : state.entries;
       return {
         ...state,
-        entries: [
-          ...(from < 0 || event.restore === "files" ? state.entries
-            : state.entries.map((entry, index) => index < from || entry.rewound ? entry : { ...entry, rewound: true as const })),
-          { kind: "marker", id: `rewound-${state.entries.length}`, marker: "rewound", text },
-        ],
+        // The list as the Conversation Context now remembers it: what the last call it still holds left.
+        ...(conversation ? { todoList: todoListBefore(entries, state.todoList) } : {}),
+        entries: [...entries, { kind: "marker", id: `rewound-${state.entries.length}`, marker: "rewound", text }],
       };
     }
 
@@ -857,6 +893,28 @@ function nextAwaiting(entries: Entry[], except: string): OpenPermission | undefi
     ...(next.authorizationScope === undefined ? {} : { authorizationScope: next.authorizationScope }),
     ...(next.producer === undefined ? {} : { producer: next.producer }),
   } : undefined;
+}
+
+function sameTodos(left: TodoItem[], right: TodoItem[]): boolean {
+  return left === right || (left.length === right.length && left.every((item, index) => {
+    const other = right[index]!;
+    return item.content === other.content && item.status === other.status && item.priority === other.priority;
+  }));
+}
+
+/**
+ * The Todo List as the last call a Rewind left in the Conversation Context reported it.
+ *
+ * `current` is returned when that is still the list, so an unchanged chrome is not republished.
+ */
+function todoListBefore(entries: Entry[], current: TodoItem[] | undefined): TodoItem[] | undefined {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]!;
+    if (entry.kind !== "tool" || entry.rewound || entry.todos === undefined) continue;
+    if (entry.todos.length === 0) return undefined;
+    return current !== undefined && sameTodos(current, entry.todos) ? current : entry.todos;
+  }
+  return undefined;
 }
 
 /** Spread onto an Entry, so an unattributed event does not carry an explicit `producer: undefined`. */

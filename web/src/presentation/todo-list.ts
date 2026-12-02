@@ -1,0 +1,35 @@
+import type { TodoItem } from "../../../src/protocol/events.ts";
+
+/**
+ * What a Todo List comes to, in the few words a collapsed card or a tool row has room for.
+ *
+ * Kept out of the components so the wording is tested once and both surfaces say the same thing.
+ */
+export type TodoProgress = {
+  done: number;
+  total: number;
+  /** The item being worked on, or the next one waiting when nothing is in progress. */
+  current: TodoItem | undefined;
+  finished: boolean;
+};
+
+export function todoProgress(items: readonly TodoItem[]): TodoProgress {
+  const done = items.filter((item) => item.status === "completed").length;
+  return {
+    done,
+    total: items.length,
+    current: items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status === "pending"),
+    finished: items.length > 0 && done === items.length,
+  };
+}
+
+/** `3/7`, the count every Todo List surface leads with. */
+export function todoCount(items: readonly TodoItem[]): string {
+  const { done, total } = todoProgress(items);
+  return `${done}/${total}`;
+}
+
+/** The précis on a todo tool row: what the call did to the list, and where that left it. */
+export function todoPrecis(items: readonly TodoItem[]): string {
+  return items.length === 0 ? "Cleared todos" : `Updated todos · ${todoCount(items)}`;
+}

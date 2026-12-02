@@ -7,6 +7,7 @@ import { projectKey } from "../worker/claude-state.ts";
 import type { AgentEvent } from "../../protocol/events.ts";
 import type { ImportableConversation } from "../../protocol/imports.ts";
 import type { ImportedConversation, StoreImage } from "../types.ts";
+import { TODO_TOOLS, TodoList } from "./todo-list.ts";
 
 /**
  * Reading Claude Code's own conversation records, for Import (ADR 0047).
@@ -228,6 +229,9 @@ function translate(records: ClaudeCodeRecord[], fallbackAt: string, storeImage: 
   const openSubagents = new Map<string, { name: string; description?: string }>();
   /** Prompts already shown from a `queued_command`, so the `user` record that delivers one later is not shown twice. */
   const queued = new Set<string>();
+  /** The Todo List, rebuilt by the class the live adapter uses, from the todo calls still waiting on a result. */
+  const todoList = new TodoList();
+  const todoCalls = new Map<string, { name: string; input: unknown }>();
   let turnId: string | undefined;
   let interrupted = false;
   let at = fallbackAt;
@@ -324,6 +328,12 @@ function translate(records: ClaudeCodeRecord[], fallbackAt: string, storeImage: 
         openCalls.delete(block.tool_use_id);
         const isError = block.is_error === true;
         push({ type: "tool_ended", callId: block.tool_use_id, result: block.content ?? "", isError });
+        const todo = todoCalls.get(block.tool_use_id);
+        if (todo) {
+          todoCalls.delete(block.tool_use_id);
+          const entries = todoList.settle(todo.name, todo.input, record.toolUseResult, isError);
+          if (entries) push({ type: "plan", entries, callId: block.tool_use_id });
+        }
         // A backgrounded Subagent answers at once with a launch receipt; its card stays running
         // until the task notification that reports how it ended.
         if (!isAsyncLaunch(record.toolUseResult)) settleSubagent(block.tool_use_id, isError ? "error" : "complete");
@@ -389,6 +399,8 @@ function translate(records: ClaudeCodeRecord[], fallbackAt: string, storeImage: 
       } else if (block.type === "tool_use" && block.id && block.name) {
         openCalls.add(block.id);
         push({ type: "tool_started", callId: block.id, name: block.name, input: block.input ?? {} });
+        // Sidechain records are skipped above, so every call here is the conversation's own model's.
+        if (TODO_TOOLS.has(block.name)) todoCalls.set(block.id, { name: block.name, input: block.input ?? {} });
         // The card a live Revive would show for the same call, so an imported Subagent does not
         // look different from one spawned after the import.
         if (SUBAGENT_TOOLS.has(block.name)) {

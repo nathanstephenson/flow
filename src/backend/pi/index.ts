@@ -36,6 +36,7 @@ import { createWorkerPiModelRuntime } from "./model-auth.ts";
 import { streamingCacheWarming } from "./cache-warming.ts";
 import { compactionExtensionError, compactionModelExtension } from "./compaction-model.ts";
 import { ASK_TOOL, PiEnquiries } from "./enquiries.ts";
+import { TODO_TOOL, piTodoTool } from "./todo-list.ts";
 import { backgroundTools } from "./background-calls.ts";
 import { SUBAGENT_TOOL, subagentTool, type SubagentInput } from "./subagents.ts";
 import { PiAgentPermissions } from "./agent-permissions.ts";
@@ -602,7 +603,7 @@ export class PiBackend implements AgentBackend {
     const defaults = settingsManager.getDefaultTools() ?? ["read", "bash", "edit", "write"];
     const builderTools = builder ? piWorkflowBuilderTools(builder) : [];
     const tools = builder ? builderTools.map(tool => tool.name) : options.tools === "none" ? [] : [...(this.options.tools ?? [
-      ...defaults, ASK_TOOL, SUBAGENT_TOOL, ...(defaults.includes("bash") ? ["bash_output", "kill_shell"] : []),
+      ...defaults, ASK_TOOL, TODO_TOOL, SUBAGENT_TOOL, ...(defaults.includes("bash") ? ["bash_output", "kill_shell"] : []),
     ])].filter((name) => !readOnlyDeniedTools(options.readOnly).includes(name));
     const mcp = builder || options.tools === "none" ? undefined : options.mcp;
     const workflowTools = workflowParentTools(builder || options.tools === "none" ? undefined : options.workflow);
@@ -617,6 +618,7 @@ export class PiBackend implements AgentBackend {
       ...sessionTools,
       ...backgroundTools(options.scope, settingsManager, work).filter((tool) => enabled(tool.name)),
       ...(enquiries ? [enquiries.tool] : []),
+      ...(enabled(TODO_TOOL) ? [piTodoTool(options.emit)] : []),
       ...(subagents ? [subagentTool(work, (id, input, signal) =>
         runSubagent(session, options.scope, agentDir, work, id, input, signal, options.emit, mcp, options.compactionModelId, agentPermissions))] : []),
     ];
@@ -698,7 +700,7 @@ async function runSubagent(parent: AgentSession, scope: string, agentDir: string
   const model = input.model ? findPiModel(available, input.model) : parent.model;
   if (!model) throw new Error(`${piModelUnavailable(input.model ?? "(inherited)")} Available: ${available.map((model) => describeModel(model).id).join(", ")}`);
   const effort = (input.effort ?? parent.thinkingLevel) as EffortLevel;
-  const tools = [...new Set([...parent.getActiveToolNames(), ...piMcpTools(mcp).map((tool) => tool.name)])].filter((name) => name !== ASK_TOOL && name !== SUBAGENT_TOOL && !name.startsWith("workflow_") && !name.startsWith("session_"));
+  const tools = [...new Set([...parent.getActiveToolNames(), ...piMcpTools(mcp).map((tool) => tool.name)])].filter((name) => name !== ASK_TOOL && name !== TODO_TOOL && name !== SUBAGENT_TOOL && !name.startsWith("workflow_") && !name.startsWith("session_"));
   const settingsManager = SettingsManager.create(scope, agentDir);
   const producer = { subagentId: id };
   const resourceLoader = new DefaultResourceLoader({ cwd: scope, agentDir, settingsManager, noExtensions: true,

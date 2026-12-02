@@ -20,6 +20,7 @@ const chrome = (over: Partial<Chrome>): Chrome => ({
   activeBackgroundCalls: 0,
   asking: undefined,
   authorising: undefined,
+  todoList: undefined,
   compacting: false,
   spoken: false,
   link: "live",

@@ -88,6 +88,13 @@ export type Chrome = {
    * looking, because the row is already on screen above the composer.
    */
   authorising: ViewState["authorising"];
+  /**
+   * The Agent Session's Todo List, or undefined when there is none.
+   *
+   * An array on a shallow-compared snapshot, safe for the reason `asking` is: `reduce` keeps the same
+   * reference while a snapshot repeats what it already holds, so it changes only when the list does.
+   */
+  todoList: ViewState["todoList"];
   /** Set while the backend is summarising the Conversation Context. A boolean, so it compares. */
   compacting: boolean;
   /**

@@ -285,6 +285,18 @@ export type PermissionState =
 
 export type NoticeLevel = "info" | "warn" | "error";
 
+/**
+ * One item of a Todo List: the agent's own words for a step of its work, and how far it has got.
+ *
+ * `priority` is ACP's field and Claude's tools have no such thing, so it is optional rather than
+ * invented: a Claude snapshot leaves it unset.
+ */
+export type TodoItem = {
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+  priority?: "high" | "medium" | "low";
+};
+
 export type AgentEvent =
   /**
    * `worktree` is set when the Scope is one the Session Host cut, rather than a directory its owner
@@ -431,6 +443,24 @@ export type AgentEvent =
       /** Exact boundary of the decision, shown beside relayed Workflow Permission Prompts. */
       authorizationScope?: string;
     } & PermissionState)
+  /**
+   * The Agent Session's Todo List, wholly — the agent's own checklist for its work.
+   *
+   * A snapshot, latest-wins, never a delta: the rule `subagent`, `enquiry`, `permission` and
+   * `background_call` follow, so a client joining at `since: N` holds the whole list from the last
+   * one it sees. **An empty `entries` means the list was removed**; there is no separate event for it.
+   *
+   * `callId` is the todo tool call that produced this snapshot, so a front-end can show the snapshot
+   * on the `tool` row it came from. Optional because not every backend's list arrives through a tool
+   * call — ACP reports its plan with no call id at all.
+   *
+   * Only the Agent Session's own model feeds it, which is why there is no `producer`: a Subagent's
+   * todo calls stay ordinary tool rows.
+   *
+   * Named `plan` on the wire because that is ACP's name for it. In the domain it is the Todo List,
+   * since "plan" already means a Plan Limit and Claude's plan mode.
+   */
+  | { type: "plan"; entries: TodoItem[]; callId?: string }
   | { type: "turn_ended"; turnId: string; reason: TurnEndReason }
   | { type: "queue_changed"; pending: string[]; ids?: string[]; attachments?: string[][] }
   /**
