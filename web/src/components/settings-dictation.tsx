@@ -52,7 +52,7 @@ export function DictationSettings() {
   return (
     <SettingsGroup
       title="Dictation"
-      description="Speak into the Composer. The browser engine uses the browser's own speech recognition; Chrome sends the audio to Google. The whisper engine sends the audio to this Session Host, which needs ffmpeg and whisper-server. English only."
+      description="Speak into the Composer. The browser engine uses the browser's own speech recognition; Chrome sends the audio to Google. The whisper engine sends the audio to this Session Host, which needs whisper-server. English only."
     >
       <Select value={engine} disabled={saving} onValueChange={(next) => setEngine(next as DictationEngine)}>
         <SelectTrigger className="w-full sm:max-w-sm" aria-label="Dictation engine">

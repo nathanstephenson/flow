@@ -23,8 +23,9 @@ createServer((request, response) => {
   request.on("data", (chunk) => chunks.push(chunk));
   request.on("end", () => {
     const body = Buffer.concat(chunks).toString("latin1");
+    const prompt = /name="prompt"\\r\\n\\r\\n([^\\r]*)/.exec(body);
     response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ text: " " + model + " heard " + (body.includes("spoken words") ? "speech" : "nothing") + "\\n" }));
+    response.end(JSON.stringify({ text: " " + model + " heard " + (body.includes("spoken words") ? "speech" : "nothing") + (prompt ? " after " + prompt[1] : "") + "\\n" }));
   });
 }).listen(Number(option("--port")), option("--host"));
 `;
@@ -41,7 +42,6 @@ describe("whisper dictation", () => {
     bin = join(root, "bin");
     mkdirSync(bin, { recursive: true });
     executable(join(bin, "whisper-server"), fakeWhisperServer);
-    executable(join(bin, "ffmpeg"), "#!/bin/sh\n");
     models = createServer((request, response) => {
       if (request.url === "/base") response.end("base-model");
       else { response.statusCode = 404; response.end(); }
@@ -61,18 +61,19 @@ describe("whisper dictation", () => {
     await service.restart({ engine: "whisper" });
     assert.deepEqual(service.status(), { state: "ready" });
     assert.equal(readFileSync(join(root, "whisper", "ggml-base.en.bin"), "utf8"), "base-model");
-    assert.equal(await service.transcribe(Buffer.from("spoken words"), "audio/webm"), "base-model heard speech");
+    assert.equal(await service.transcribe(Buffer.from("spoken words"), "audio/wav"), "base-model heard speech");
+    assert.equal(await service.transcribe(Buffer.from("spoken words"), "audio/wav", "earlier text"), "base-model heard speech after earlier text");
     service.stop();
     assert.deepEqual(service.status(), { state: "stopped" });
-    await assert.rejects(service.transcribe(Buffer.from("x"), "audio/webm"), /not ready/);
+    await assert.rejects(service.transcribe(Buffer.from("x"), "audio/wav"), /not ready/);
   });
 
   it("fails with a reason when a binary or the model is missing", async () => {
-    rmSync(join(bin, "ffmpeg"));
+    rmSync(join(bin, "whisper-server"));
     await service.restart({ engine: "whisper" });
-    assert.deepEqual(service.status(), { state: "failed", reason: "ffmpeg was not found on PATH" });
+    assert.deepEqual(service.status(), { state: "failed", reason: "whisper-server was not found on PATH" });
 
-    executable(join(bin, "ffmpeg"), "#!/bin/sh\n");
+    executable(join(bin, "whisper-server"), fakeWhisperServer);
     await service.restart({ engine: "whisper", model: "tiny" });
     assert.deepEqual(service.status(), { state: "failed", reason: "Model download failed (404)" });
     assert.equal(existsSync(join(root, "whisper", "ggml-tiny.en.bin")), false);
@@ -101,8 +102,8 @@ describe("whisper dictation", () => {
 
     afterEach(() => running.close());
 
-    const dictate = (body: string, headers: Record<string, string> = { authorization: `Bearer ${token}` }) =>
-      fetch(`${running.url}/api/dictation`, { method: "POST", headers: { ...headers, "content-type": "audio/webm" }, body });
+    const dictate = (body: string, headers: Record<string, string> = { authorization: `Bearer ${token}` }, query = "") =>
+      fetch(`${running.url}/api/dictation${query}`, { method: "POST", headers: { ...headers, "content-type": "audio/wav" }, body });
 
     it("refuses without a token, refuses while not ready, and transcribes once whisper is selected", async () => {
       assert.equal((await dictate("spoken words", {})).status, 401);
@@ -126,6 +127,8 @@ describe("whisper dictation", () => {
       const heard = await dictate("spoken words");
       assert.equal(heard.status, 200);
       assert.deepEqual(await heard.json(), { text: "base-model heard speech" });
+      const prompted = await dictate("spoken words", undefined, "?prompt=earlier%20text");
+      assert.deepEqual(await prompted.json(), { text: "base-model heard speech after earlier text" });
     });
 
     it("refuses a recording over the limit", async () => {

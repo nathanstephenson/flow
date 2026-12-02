@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DictationEngine } from "../../src/protocol/settings.ts";
 import { authenticatedFetch } from "@/authentication.ts";
 import { toast } from "@/components/ui/toaster.tsx";
+import { DictationWindow, wav, type Taken } from "@/dictation-window.ts";
 
 export type DictationState = "idle" | "recording" | "transcribing";
 
@@ -20,13 +21,20 @@ type Recognition = {
 
 type RecognitionGlobals = { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
 
+const WORKLET = `registerProcessor("dictation", class extends AudioWorkletProcessor {
+  process([input]) {
+    if (input[0]) this.port.postMessage(input[0].slice());
+    return true;
+  }
+});`;
+
 const Recognition = typeof window === "undefined"
   ? undefined
   : (window as RecognitionGlobals).SpeechRecognition ?? (window as RecognitionGlobals).webkitSpeechRecognition;
 
 export function dictationAvailable(engine: DictationEngine): boolean {
   if (engine === "browser") return Recognition !== undefined;
-  if (engine === "whisper") return typeof MediaRecorder !== "undefined" && navigator.mediaDevices !== undefined;
+  if (engine === "whisper") return typeof AudioWorkletNode !== "undefined" && navigator.mediaDevices !== undefined;
   return false;
 }
 
@@ -64,40 +72,66 @@ export function useDictation(engine: DictationEngine, onText: (text: string) => 
       toast.error("The browser refused access to the microphone");
       return;
     }
-    const recorder = new MediaRecorder(stream);
-    const chunks: Blob[] = [];
-    const release = () => stream.getTracks().forEach((track) => track.stop());
-    recorder.ondataavailable = (event) => chunks.push(event.data);
-    recorder.onstop = () => {
-      release();
-      void transcribe(new Blob(chunks, { type: recorder.mimeType }));
+    const context = new AudioContext();
+    const module = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    await context.audioWorklet.addModule(module);
+    URL.revokeObjectURL(module);
+    const node = new AudioWorkletNode(context, "dictation");
+    const heard = new DictationWindow(context.sampleRate);
+    node.port.onmessage = (event: MessageEvent<Float32Array>) => heard.push(event.data);
+    context.createMediaStreamSource(stream).connect(node);
+
+    let stopping = false;
+    let cancelled = false;
+    let wake = () => {};
+    const release = () => {
+      node.port.onmessage = null;
+      stream.getTracks().forEach((track) => track.stop());
     };
-    stop.current = () => recorder.stop();
+    const send = async (taken: Taken): Promise<void> => {
+      const text = await transcribe(wav(taken.audio), heard.prompt());
+      if (!cancelled) latest.current(heard.settle(text, taken));
+    };
+    const end = () => {
+      stopping = true;
+      release();
+      wake();
+    };
+    stop.current = end;
     cancel.current = () => {
-      recorder.onstop = null;
-      if (recorder.state !== "inactive") recorder.stop();
-      release();
+      cancelled = true;
+      end();
     };
-    recorder.start();
     setState("recording");
+    try {
+      while (!stopping) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          setTimeout(resolve, 500);
+        });
+        const taken = stopping ? undefined : heard.take();
+        if (taken) await send(taken);
+      }
+      if (!cancelled) setState("transcribing");
+      for (let taken = heard.take(true); taken && !cancelled; taken = heard.take(true)) await send(taken);
+    } catch (error) {
+      if (!cancelled) toast.error(error instanceof Error ? error.message : "Dictation failed");
+    } finally {
+      release();
+      void context.close();
+      if (!cancelled) setState("idle");
+    }
   };
 
-  const transcribe = async (audio: Blob): Promise<void> => {
-    setState("transcribing");
-    try {
-      const response = await authenticatedFetch("/api/dictation", {
-        method: "POST",
-        headers: { "content-type": audio.type || "application/octet-stream" },
-        body: audio,
-      });
-      const body = (await response.json()) as { text?: string; error?: string };
-      if (!response.ok) throw new Error(body.error ?? `Dictation failed (${response.status})`);
-      if (body.text) latest.current(body.text);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Dictation failed");
-    } finally {
-      setState("idle");
-    }
+  const transcribe = async (audio: Blob, prompt: string): Promise<string> => {
+    const response = await authenticatedFetch(`/api/dictation?prompt=${encodeURIComponent(prompt)}`, {
+      method: "POST",
+      headers: { "content-type": audio.type },
+      body: audio,
+    });
+    const body = (await response.json()) as { text?: string; error?: string };
+    if (!response.ok) throw new Error(body.error ?? `Dictation failed (${response.status})`);
+    return body.text ?? "";
   };
 
   const toggle = (): void => {
