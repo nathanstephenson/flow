@@ -15,6 +15,7 @@ import { includedProjects } from './projects.ts';
 import { McpAuth } from './mcp-auth.ts';
 import { serve, type RunningServer } from './server.ts';
 import { ShellRegistry } from './shell.ts';
+import { WhisperService } from './whisper.ts';
 import { TranscriptStore } from './store.ts';
 import { acquireHost, readHost, oidcFingerprint, type HostIdentity } from './ownership.ts';
 import type { AssetManifest } from '../web/assets.ts';
@@ -67,6 +68,8 @@ export async function startRuntime(options: {
       defaultEffort: config.defaultEffort, defaultPermissionMode: config.defaultPermissionMode, autoCompaction: config.autoCompaction, compactionModel: config.compactionModel, summaryModel: config.summaryModel, tourModel: config.tourModel,
     });
     const shells = new ShellRegistry();
+    const dictation = new WhisperService({ stateRoot: root });
+    void dictation.restart(config.dictation());
     let workflowSchedules: WorkflowScheduleService | undefined;
     let workflowExecutions: WorkflowExecutionService | undefined;
     let workflowBuilders: WorkflowBuilderService | undefined;
@@ -81,6 +84,7 @@ export async function startRuntime(options: {
     const stop = (): Promise<void> => stopping ??= (async () => {
       clearInterval(sweep);
       clearInterval(gitPoll);
+      dictation.stop();
       const scheduledErrors: unknown[] = [];
       try { await workflowSchedules?.stopAdmission(); } catch (error) { scheduledErrors.push(error); }
       try { await workflowExecutions?.stopScheduled(); } catch (error) { scheduledErrors.push(error); }
@@ -160,7 +164,7 @@ export async function startRuntime(options: {
     running = await serve({
       control: { identity, stop, hasActiveWork },
       updates,
-      host, token, shells, config, mcpAuth, store, workflows, secrets, workflowExecutions, workflowBuilders, workflowMcpAuthoring,
+      host, token, shells, config, dictation, mcpAuth, store, workflows, secrets, workflowExecutions, workflowBuilders, workflowMcpAuthoring,
       ...(workflowSchedules === undefined ? {} : { workflowSchedules }),
       assets: options.assets(), scope: process.cwd(),
       ...(oidc === undefined ? {} : { oidc }),

@@ -12,6 +12,7 @@ import { ToolIcon } from "@/components/tool-icon.tsx";
 import type { Chrome } from "@/store/contract.ts";
 import { AttachmentTray } from "@/components/attachment-tray.tsx";
 import { ComposerInput, type ComposerInputHandle } from "@/components/composer-input.tsx";
+import { DictationButton } from "@/components/dictation-button.tsx";
 import { ComposerEnquiry } from "@/components/composer-enquiry.tsx";
 import { ComposerPermission } from "@/components/composer-permission.tsx";
 import { permissionChoices } from "@client/permission.ts";
@@ -697,6 +698,23 @@ export function Composer({
     [blocked, question, skillsEnabled, text],
   );
 
+  const dictation = useRef<{ before: string; after: string } | undefined>(undefined);
+  const startDictation = (): void => {
+    dictation.current = undefined;
+  };
+  const dictate = (spoken: string): void => {
+    if (spoken === "") return;
+    if (!dictation.current) {
+      const caret = input.current?.caret() ?? text.length;
+      dictation.current = { before: text.slice(0, caret), after: text.slice(caret) };
+    }
+    const { before, after } = dictation.current;
+    const head = `${before}${before === "" || /\s$/.test(before) ? "" : " "}${spoken}`;
+    const next = `${head}${after === "" || /^\s/.test(after) ? "" : " "}${after}`;
+    if (input.current) input.current.replace(next, head.length);
+    else setText(next);
+  };
+
   /*
    * `active` is the *rendered* list rather than the query, which is what makes an unrecognised name
    * fall back to being text. Type `/zzz` and nothing matches, so the menu is not open, so Enter is
@@ -950,6 +968,7 @@ export function Composer({
           />
 
           <div className="flex shrink-0 items-center pr-2">
+            {ended ? null : <DictationButton disabled={locked} onStart={startDictation} onText={dictate} />}
             {ended ? null : running ? (
               <AbortButton onAbort={abort} disabled={abortDisabled} label={abortLabel} />
             ) : (

@@ -15,7 +15,8 @@ import { workflowScheduleRoutes } from './workflow-schedule-routes.ts';
 import { workflowBuilderRoutes } from './workflow-builder-routes.ts';
 import { workflowMcpAuthoringRoutes } from './workflow-mcp-authoring-routes.ts';
 import { hostControlRoute, type HostControl } from './host-control-routes.ts';
-import { readBody, send } from './http.ts';
+import { readBody, readBytes, send } from './http.ts';
+import { WhisperNotReady, type WhisperService } from './whisper.ts';
 import { workflowExecutionRoutes } from './workflow-execution-routes.ts';
 import type { WorkflowExecutionService } from './workflow-executions.ts';
 import type { WorkflowStore } from '../workflows/store.ts';
@@ -64,6 +65,8 @@ const ICON_LINKS = `<link rel="icon" href="/favicon.svg" type="image/svg+xml">
  * strict Origin check — because an upgrade request is an ordinary HTTP request until it is not.
  */
 
+const MAX_DICTATION_BYTES = 10_000_000;
+
 export type ServeOptions = {
   host: SessionHost;
   control?: HostControl;
@@ -87,6 +90,8 @@ export type ServeOptions = {
    * so the clients fall back to the defaults in src/protocol/fonts.ts.
    */
   config?: ConfigStore;
+  /** Omitted means this deployment has no whisper engine, and /api/dictation answers 409. */
+  dictation?: WhisperService;
   mcpAuth?: import("./mcp-auth.ts").McpAuth;
   /**
    * Optional external browser gate. The daemon bearer token remains valid for explicit CLI
@@ -490,12 +495,13 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
       // Spread rather than nested so `fonts` stays where it was on the wire.
       ...(options.config?.view() ?? {}),
       ...(options.config ? { filesystemIsolationStatus: options.config.filesystemIsolationStatus() } : {}),
+      ...(options.dictation ? { dictationStatus: options.dictation.status() } : {}),
     });
     return;
   }
 
   if (request.method === "PUT" && url.pathname === "/api/config") {
-    await handleSettingsUpdate(request, response, options.config);
+    await handleSettingsUpdate(request, response, options.config, options.dictation);
     options.workflowExecutions?.refresh();
     return;
   }
@@ -695,6 +701,20 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     return;
   }
 
+  if (request.method === "POST" && url.pathname === "/api/dictation") {
+    let audio: Buffer;
+    try { audio = await readBytes(request, MAX_DICTATION_BYTES); }
+    catch { send(response, 413, { error: "The recording is too long" }); return; }
+    try {
+      if (!options.dictation) throw new WhisperNotReady("Whisper dictation is not configured");
+      send(response, 200, { text: await options.dictation.transcribe(audio, request.headers["content-type"] ?? "application/octet-stream") });
+    } catch (error) {
+      if (!(error instanceof WhisperNotReady)) throw error;
+      send(response, 409, { error: error.message });
+    }
+    return;
+  }
+
   if (request.method === "POST" && url.pathname === "/api/command") {
     const command = JSON.parse(await readBody(request)) as Command;
     try {
@@ -796,6 +816,7 @@ async function handleSettingsUpdate(
   request: IncomingMessage,
   response: ServerResponse,
   config: ConfigStore | undefined,
+  dictation: WhisperService | undefined,
 ): Promise<void> {
   if (!config) {
     send(response, 404, { error: "This Session Host serves no Settings" });
@@ -812,7 +833,12 @@ async function handleSettingsUpdate(
 
   try {
     const settings = config.update(patch);
-    send(response, 200, { ...settings, filesystemIsolationStatus: config.filesystemIsolationStatus() });
+    if (dictation && patch.dictation !== undefined) void dictation.restart(config.dictation());
+    send(response, 200, {
+      ...settings,
+      filesystemIsolationStatus: config.filesystemIsolationStatus(),
+      ...(dictation ? { dictationStatus: dictation.status() } : {}),
+    });
   } catch (error) {
     // A rejected value is the client's fault and its message names the field, so it is safe and
     // useful to pass back. Anything else is ours, and `handle`'s caller turns it into a 500.

@@ -10,7 +10,7 @@ import {
   type SettingsPatch,
   type SummaryModel,
 } from "./config.ts";
-import { DEFAULT_WORKFLOW_RUNTIME, type FilesystemIsolationMode, type FilesystemIsolationStatus, type SandboxSharing } from '../protocol/settings.ts';
+import { DEFAULT_WORKFLOW_RUNTIME, type DictationSettings, type FilesystemIsolationMode, type FilesystemIsolationStatus, type SandboxSharing } from '../protocol/settings.ts';
 import {
   detectFilesystemIsolationSupport,
   type FilesystemIsolationSupport,
@@ -93,6 +93,8 @@ export class ConfigStore {
   readonly updateSourceBranch = (): boolean => this.config.worktrees?.updateSource === true;
 
   readonly updateChannel = (): UpdateChannel => this.config.updateChannel ?? "stable";
+
+  readonly dictation = (): DictationSettings => this.config.dictation ?? {};
 
   /** The current Config, in the file's own units. Cheap: held in memory, not re-read. */
   current(): Config {
@@ -263,6 +265,7 @@ function settingsOf(config: Config): Settings {
     ...(config.sandboxSharing === undefined ? {} : { sandboxSharing: config.sandboxSharing }),
     ...(config.updateChannel === undefined ? {} : { updateChannel: config.updateChannel }),
     ...(config.worktrees === undefined ? {} : { worktrees: config.worktrees }),
+    ...(config.dictation === undefined ? {} : { dictation: config.dictation }),
     // Omitted rather than defaulted when there is no Project Root, which is what
     // `Settings["projects"]` being optional means — see src/protocol/settings.ts.
     ...(config.projects === undefined ? {} : { projects: config.projects }),

@@ -71,6 +71,9 @@ _Avoid_: upload, blob, paste, image
 **Draft**: Unsent message text and Attachments held only in the browser, per Agent Session or for one not yet created. Not a Steering Queue entry or a selected Scope.
 _Avoid_: composer state, buffer, autosave, pending message
 
+**Dictation**: Speech that becomes Draft text before it is sent, by the browser or by the Session Host. It is not an Attachment and is not stored.
+_Avoid_: voice input, speech mode, transcription
+
 **Steering Queue**: Sent messages held by the Session Host until the current turn ends.
 _Avoid_: inbox, buffer, backlog
 
