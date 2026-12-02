@@ -324,6 +324,7 @@ describe("the Chrome shallow compare", () => {
     activeBackgroundCalls: 0,
     asking: undefined,
     authorising: undefined,
+    todoList: undefined,
     compacting: false,
     spoken: false,
     link: "live" as const,
@@ -343,6 +344,10 @@ describe("the Chrome shallow compare", () => {
     assert.equal(sameChrome(chrome, { ...chrome, activeBackgroundCalls: 1 }), false);
     assert.equal(sameChrome(chrome, { ...chrome, activeBackgroundCalls: 0 }), true);
     assert.equal(sameChrome(chrome, { ...chrome, link: "gone" }), false);
+    // Held by reference while it says the same thing, so only a real change moves it.
+    const todoList = [{ content: "Write the test", status: "in_progress" as const }];
+    assert.equal(sameChrome({ ...chrome, todoList }, { ...chrome, todoList }), true);
+    assert.equal(sameChrome(chrome, { ...chrome, todoList }), false);
   });
 
   it("compares nested chrome objects by identity, so an equal-valued rebuild counts as a change", () => {

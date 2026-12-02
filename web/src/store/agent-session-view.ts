@@ -367,6 +367,7 @@ function chromeOf(view: ViewState, link: LinkState): Chrome {
     activeBackgroundCalls: view.activeBackgroundCalls,
     asking: view.asking,
     authorising: view.authorising,
+    todoList: view.todoList,
     link,
   };
 }

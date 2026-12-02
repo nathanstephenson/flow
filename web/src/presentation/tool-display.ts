@@ -13,7 +13,7 @@ const KINDS: [RegExp, ToolKind][] = [
   [/^(glob|ls|list|find|list_?directory)$/, "list"],
   [/^(web_?fetch|web_?search|fetch)$/, "web"],
   [/^(task|agent)$/, "agent"],
-  [/^todo_?write$/, "todo"],
+  [/^(todo_?write|task_?(create|update|list))$/, "todo"],
 ];
 
 export function toolKind(name: string): ToolKind {

@@ -45,6 +45,7 @@ import { PendingPermissions } from "./permissions.ts";
 import { StreamedMessages } from "./streamed-message.ts";
 import { Subagents, type SubagentBrief } from "./subagents.ts";
 import { BackgroundCalls } from "./background-calls.ts";
+import { TODO_TOOLS, TodoList } from "./todo-list.ts";
 import { prepareClaudeState, projectKey } from "../worker/claude-state.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -230,6 +231,12 @@ const DEFAULT_ALLOWED_TOOLS = [
   "WebFetch",
   "WebSearch",
   "TodoWrite",
+  // TodoWrite's successors, behind CLAUDE_CODE_ENABLE_TASKS. Like it, they keep the agent's own
+  // checklist and touch nothing outside the session, so asking about one would be noise.
+  "TaskCreate",
+  "TaskUpdate",
+  "TaskList",
+  "TaskGet",
   "NotebookEdit",
   // How a backgrounded Bash is read and stopped. Refused until Permission Prompts existed, which
   // was a latent bug — the tool that *started* the job was allowed. They belong here rather than
@@ -291,6 +298,9 @@ class ClaudeSession implements BackendSession {
   private readonly calls = new BackgroundCalls();
   /** Each Subagent's brief, reported from its `Agent` call, so the same text echoed into its stream is not reported twice. */
   private readonly briefs = new Map<string, string>();
+  /** The Agent Session's own Todo List, and the inputs of its todo calls still waiting on a result. */
+  private readonly todoList = new TodoList();
+  private readonly todoCalls = new Map<string, { name: string; input: unknown }>();
   private readonly enquiries = new PendingEnquiries();
   private readonly permissions = new PendingPermissions();
   /** Spawning call id for each parked ordinary-Subagent permission, through its terminal event. */
@@ -860,6 +870,7 @@ class ClaudeSession implements BackendSession {
     // Session Host records that from the transcript, the way it does a torn turn.
     this.subagents.abandon();
     this.briefs.clear();
+    this.todoCalls.clear();
     // Background Calls are children of that process too, and go the same way for the same reason.
     this.calls.abandon();
     this.inbox.close();
@@ -991,6 +1002,8 @@ class ClaudeSession implements BackendSession {
           // guessed from that name. Recording only the names we expect to background would be the
           // tool-name allowlist ADR 0021 refuses.
           this.calls.called(block.id, { tool: block.name, ...attribution(producer) });
+          // A Subagent's checklist is its own, and stays an ordinary tool row.
+          if (producer === "" && TODO_TOOLS.has(block.name)) this.todoCalls.set(block.id, { name: block.name, input: block.input });
           if (block.name !== SUBAGENT_TOOL) continue;
           const brief = briefOf(block.input, this.subagents.describe(producer) ?? {
             ...(this.modelId === undefined ? {} : { model: this.modelId }),
@@ -1020,6 +1033,7 @@ class ClaudeSession implements BackendSession {
               isError,
               ...attribution(producerOf(sdkMessage)),
             });
+            this.settleTodo(block.tool_use_id, sdkMessage.tool_use_result, isError);
             // A launch receipt, not an answer: the Subagent is only now starting work, so it gets
             // no terminal snapshot and its card stays running. What it does give up is its hold on
             // the turn, which is what keeps the Steering Queue live while it runs (ADR 0016).
@@ -1122,6 +1136,15 @@ class ClaudeSession implements BackendSession {
   private finishTurn(reason: TurnEndReason): void {
     if (this.subagents.hold(reason)) return;
     this.endTurn(reason);
+  }
+
+  /** Report the Todo List after a todo call of the Agent Session's own model settles, if it changed. */
+  private settleTodo(callId: string, result: unknown, isError: boolean): void {
+    const call = this.todoCalls.get(callId);
+    if (call === undefined) return;
+    this.todoCalls.delete(callId);
+    const entries = this.todoList.settle(call.name, call.input, result, isError);
+    if (entries) this.emit({ type: "plan", entries, callId });
   }
 
   private closeSubagent(callId: string): void {

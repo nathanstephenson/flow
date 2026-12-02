@@ -36,6 +36,9 @@ _Avoid_: child session, task, sidechain, agent
 **Background Call**: A tool call continuing past its turn, owned by its Backend Session and identified by the call. Unlike a Subagent, it has no conversation; it does not occupy the Agent Session.
 _Avoid_: background task, async tool, Subagent
 
+**Todo List**: The agent's own checklist for an Agent Session's work, as reported by the Backend Adapter. Each item is pending, in progress or completed. Each report replaces the whole list. Subagents' lists are not included. Not a Plan Limit or plan mode.
+_Avoid_: plan, tasks, todos
+
 **Session Host**: The daemon owning Agent Sessions, scheduled work and the Steering Queue.
 _Avoid_: server, manager, supervisor
 

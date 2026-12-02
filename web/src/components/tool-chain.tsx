@@ -7,6 +7,7 @@ import { useEntry } from "@/agent-session-view.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import type { AgentSessionView } from "@/store/contract.ts";
 import { backgroundKeyOf } from "@/presentation/background-rows.ts";
+import { todoPrecis } from "@/presentation/todo-list.ts";
 
 /**
  * A Tool Chain: two or more adjacent tool calls, as one line.
@@ -44,7 +45,7 @@ export function ToolChain({
   const latest = useEntry(view, toolKeys[toolKeys.length - 1] ?? "");
   const failed = useChainFailures(view, keys);
   const inBackground = useChainBackgroundRunning(view, toolKeys);
-  const precis = latest?.kind === "tool" ? toolSummary(latest.input) : undefined;
+  const precis = latest?.kind !== "tool" ? undefined : latest.todos ? todoPrecis(latest.todos) : toolSummary(latest.input);
 
   return (
     <details className="text-foreground">

@@ -14,6 +14,7 @@ import type {
   Spend,
   SubagentState,
   SubagentWait,
+  TodoItem,
 } from "../../protocol/events.ts";
 import { clampEffort } from "../effort.ts";
 
@@ -298,6 +299,13 @@ export class FakeSession implements BackendSession {
     const callId = randomUUID();
     this.emit({ type: "tool_started", callId, name, input });
     this.emit({ type: "tool_ended", callId, result, isError });
+    return callId;
+  }
+
+  /** Test affordance: a todo call and the Todo List snapshot it produced, as the Claude adapter reports one. */
+  writeTodos(entries: TodoItem[]): string {
+    const callId = this.useTool("TodoWrite", { todos: entries }, "ok");
+    this.emit({ type: "plan", entries, callId });
     return callId;
   }
 

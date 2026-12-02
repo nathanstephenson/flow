@@ -36,6 +36,7 @@ import { TurnStrip, type TurnStripControls } from "@/components/turn-strip.tsx";
 import { TurnOptionsButton, TurnSummary } from "@/components/composer-turn-options.tsx";
 import { useIsMobile } from "@/lib/use-mobile.ts";
 import { ComposerActivity } from "@/components/status-indicator.tsx";
+import { TodoListCard } from "@/components/todo-list.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -764,6 +765,7 @@ export function Composer({
       ) : null}
       {/* Measured as one: the cards stand above the panel, and the transcript has to clear both. */}
       <div ref={panel} className="pane-measure">
+      {chrome.todoList ? <TodoListCard items={chrome.todoList} /> : null}
       <WorkStack running={work} models={chrome.capabilities?.models ?? []} onOpen={onOpenWork} />
       <div
         className={cn(

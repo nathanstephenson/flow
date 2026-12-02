@@ -941,3 +941,77 @@ describe("a Permission Prompt", () => {
     assert.deepEqual(state.entries.map((entry) => entry.kind === "assistant" ? entry.excerpts : "other"), [undefined, excerpts]);
   });
 });
+
+describe("the Todo List", () => {
+  const items = (...statuses: ("pending" | "in_progress" | "completed")[]) =>
+    statuses.map((status, index) => ({ content: `step ${index + 1}`, status }));
+  const at = (state: ViewState, ...events: AgentEvent[]) => {
+    let next = state;
+    for (const [index, event] of events.entries()) {
+      next = reduce(next, { seq: next.lastSeq + index + 1, sessionId: "s1", at: "2026-01-01T00:00:00.000Z", event });
+    }
+    return next;
+  };
+  const todo = (callId: string): AgentEvent => ({ type: "tool_started", callId, name: "TodoWrite", input: {} });
+  const done = (callId: string): AgentEvent => ({ type: "tool_ended", callId, result: "ok", isError: false });
+  const toolTodos = (state: ViewState, callId: string) => {
+    const entry = state.entries.find((candidate) => candidate.kind === "tool" && candidate.id === callId);
+    return entry?.kind === "tool" ? entry.todos : undefined;
+  };
+
+  it("takes a snapshot as the list and patches the call that produced it", () => {
+    const list = items("in_progress", "pending");
+    const state = at(initialState(), todo("c1"), done("c1"), { type: "plan", entries: list, callId: "c1" });
+    assert.deepEqual(state.todoList, list);
+    assert.deepEqual(toolTodos(state, "c1"), list);
+  });
+
+  it("clears the list on an empty snapshot", () => {
+    const state = at(initialState(), { type: "plan", entries: items("pending") }, { type: "plan", entries: [] });
+    assert.equal(state.todoList, undefined);
+  });
+
+  it("keeps the same list when a snapshot repeats it, so the chrome does not republish", () => {
+    const first = at(initialState(), todo("c1"), done("c1"), { type: "plan", entries: items("pending"), callId: "c1" });
+    const second = at(first, { type: "plan", entries: items("pending"), callId: "c1" });
+    assert.equal(second.todoList, first.todoList);
+    assert.equal(second.entries, first.entries);
+  });
+
+  it("drops a finished list at the next user message, and keeps an unfinished one", () => {
+    const unfinished = at(initialState(), { type: "plan", entries: items("completed", "pending") }, { type: "user_message", id: "u1", text: "go on" });
+    assert.deepEqual(unfinished.todoList, items("completed", "pending"));
+
+    const finished = at(initialState(), { type: "plan", entries: items("completed", "completed") });
+    assert.deepEqual(finished.todoList, items("completed", "completed"), "shown as done until the human moves on");
+    assert.equal(at(finished, { type: "user_message", id: "u1", text: "thanks" }).todoList, undefined);
+  });
+
+  it("outlives the end of a turn, going Dormant, Settling, Reviving and ending", () => {
+    const list = items("in_progress");
+    const state = at(initialState(),
+      { type: "turn_started", turnId: "t1" },
+      { type: "plan", entries: list },
+      { type: "turn_ended", turnId: "t1", reason: "complete" },
+      { type: "session_dormant", reason: "idle" },
+      { type: "revived", fromSeq: 4 },
+      { type: "session_settled" },
+      { type: "session_ended", reason: "done" });
+    assert.deepEqual(state.todoList, list);
+  });
+
+  it("goes back to the list the Conversation Context still holds on a conversation Rewind", () => {
+    const before = items("in_progress", "pending");
+    const after = items("completed", "in_progress");
+    const base = at(initialState(),
+      { type: "user_message", id: "u1", text: "start" },
+      todo("c1"), done("c1"), { type: "plan", entries: before, callId: "c1" },
+      { type: "user_message", id: "u2", text: "more" },
+      todo("c2"), done("c2"), { type: "plan", entries: after, callId: "c2" });
+
+    assert.deepEqual(at(base, { type: "rewound", userMessageId: "u2", restore: "conversation" }).todoList, before);
+    assert.deepEqual(at(base, { type: "rewound", userMessageId: "u2", restore: "both" }).todoList, before);
+    assert.equal(at(base, { type: "rewound", userMessageId: "u1", restore: "conversation" }).todoList, undefined);
+    assert.deepEqual(at(base, { type: "rewound", userMessageId: "u2", restore: "files" }).todoList, after);
+  });
+});
