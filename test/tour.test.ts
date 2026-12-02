@@ -8,6 +8,7 @@ import { FakeBackend, type FakeWorkflowSubagent } from "../src/backend/fake/inde
 import { SessionHost } from "../src/daemon/host.ts";
 import { TranscriptStore } from "../src/daemon/store.ts";
 import { tourInput, tourText } from "../src/daemon/tour.ts";
+import { messageExcerpts } from "../src/daemon/diff-excerpts.ts";
 import type { Gh } from "../src/daemon/github.ts";
 import type { TourView } from "../src/protocol/git.ts";
 
@@ -92,7 +93,7 @@ describe("Tour", () => {
     assert.equal(view.state, "done");
     const head = git(repo, "rev-parse", "HEAD").trim();
     assert.deepEqual(view.state === "done" ? view.excerpts : undefined, {
-      "flow-diff path=search.txt lines=1-1": { path: "search.txt", line: 1, deleted: false, head, hunks: [{
+      "flow-diff path=search.txt lines=1-1": { path: "search.txt", view: "branch", line: 1, deleted: false, head, hunks: [{
         oldStart: 0, oldCount: 0, newStart: 1, newCount: 1,
         lines: [{ kind: "context", text: "@@ -0,0 +1 @@" }, { kind: "added", text: "+search", new: 1 }],
       }] },
@@ -191,6 +192,34 @@ describe("Tour", () => {
       assert.deepEqual(host.tour(id), { state: "idle" });
     });
   }
+});
+
+describe("Diff Excerpts in messages", () => {
+  it("reads uncommitted changes when the file has them, else the branch, unless view= says which", async () => {
+    writeFileSync(join(repo, "README.md"), "# test\nmore\n");
+    const found = await messageExcerpts("```flow-diff path=README.md\n```\n```flow-diff path=search.txt\n```\n```flow-diff path=README.md view=branch\n```\n", repo);
+    const shown = (info: string) => { const excerpt = found[info]; return excerpt && "hunks" in excerpt ? `${excerpt.view} ${excerpt.line} ${excerpt.head}` : excerpt; };
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    assert.equal(shown("flow-diff path=README.md"), `uncommitted 1 ${head}`);
+    assert.equal(shown("flow-diff path=search.txt"), `branch 1 ${head}`);
+    assert.deepEqual(shown("flow-diff path=README.md view=branch"), { problem: "Cannot show README.md: This file is not in the list of changes. Read the list again." });
+  });
+
+  it("appends the excerpts of a final message, from the session or a Subagent, and nothing for other messages", async () => {
+    const id = await host.create({ scope: repo });
+    const session = backend.sessions[0]!;
+    session.say("```flow-diff path=search.txt\n```", false);
+    session.say("No reference.");
+    session.say("```flow-diff path=search.txt\n```");
+    const helper = session.beginSubagent("helper");
+    helper.say("```flow-diff path=search.txt lines=1\n```");
+    const appended = () => host.logFor(id).since(0).flatMap(({ event }) => event.type === "diff_excerpts" ? [event] : []);
+    await until(() => appended().length === 2 || undefined);
+    assert.deepEqual(Object.fromEntries(appended().map(event => [event.messageId, Object.keys(event.excerpts)])), {
+      "msg-0": ["flow-diff path=search.txt"],
+      [`${helper.subagentId}-msg-0`]: ["flow-diff path=search.txt lines=1"],
+    });
+  });
 });
 
 describe("Pull Request Tour", () => {

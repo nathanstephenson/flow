@@ -148,13 +148,24 @@ it("opens a Diff Excerpt in the Branch diff", async () => {
   for (const effect of pane.effects) effect();
   await settle();
   find(render(), "Tabs", node => find(node, "TabsList").props["aria-label"] === "Branch views").props.onValueChange("tour");
-  const excerpt = { path: "a.ts", line: 4, deleted: false, head: "0123", hunks: [] };
+  const excerpt = { path: "a.ts", view: "branch", line: 4, deleted: false, head: "0123", hunks: [] };
   find(render(), "TourPane").props.onOpenDiff(excerpt);
   assert.equal(find(render(), "ChangedFiles").props.target, excerpt);
   assert.equal(storage.get("flow.git-branch-view"), "diff");
   find(render(), "Tabs", node => find(node, "TabsList").props["aria-label"] === "Branch views").props.onValueChange("tour");
   find(render(), "Tabs", node => find(node, "TabsList").props["aria-label"] === "Branch views").props.onValueChange("diff");
   assert.equal(find(render(), "ChangedFiles").props.target, undefined);
+  storage.clear();
+});
+
+it("opens a Diff Excerpt from a message in the view it was read from", async () => {
+  const pane = component("git-changes", async () => ({ files: [{ path: "a.ts", status: "M" }], commits: [] }));
+  const excerpt = { path: "a.ts", view: "uncommitted", line: 4, deleted: false, head: "0123", hunks: [] };
+  const render = () => pane.render("GitChanges", { sessionId: "session", revision: "r", view: "uncommitted", onViewChange() {}, onCommitted() {}, diffTarget: excerpt });
+  render();
+  for (const effect of pane.effects) effect();
+  await settle();
+  assert.equal(find(render(), "ChangedFiles").props.target, excerpt);
   storage.clear();
 });
 

@@ -1715,3 +1715,16 @@ it('passes only a called definition’s declared secrets to its nested Agent Ste
     assert.doesNotMatch(JSON.stringify(f.service.view(f.id, started.execution.id)), /root-secret-value|child-secret-value/);
   } finally { await f.close(); }
 });
+
+it('records Diff Excerpts for a workflow message with a flow-diff reference', async () => {
+  const f = await fixture();
+  try {
+    const started = await f.service.start({ sessionId: f.id, definition, input: {} });
+    await until(() => f.backend.latest.workflowSubagents.length === 1);
+    f.backend.latest.workflowSubagents[0]!.emit({ type: 'message', id: 'm1', text: '```flow-diff path=a.ts\n```', final: true });
+    const activity = () => f.service.view(f.id, started.execution.id).activity.map(item => item.event);
+    await until(() => activity().some(event => event.type === 'diff_excerpts'));
+    const [message, excerpts] = activity();
+    assert.equal(excerpts?.type === 'diff_excerpts' && message?.type === 'message' && excerpts.messageId === message.id, true);
+  } finally { await f.close(); }
+});

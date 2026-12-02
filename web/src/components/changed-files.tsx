@@ -55,7 +55,7 @@ export function ChangedFiles({ files, readDiff, leading, target }: Props) {
 
   return (
     <div ref={list}>
-    {outdated ? <p role="status" className="pb-2 text-xs text-muted-foreground">The branch changed after this tour (made at <span className="font-mono">{target.head.slice(0, 8)}</span>). This change is outdated or missing.</p> : null}
+    {outdated ? <p role="status" className="pb-2 text-xs text-muted-foreground">This file changed after the excerpt was made (at <span className="font-mono">{target.head.slice(0, 8)}</span>). This change is outdated or missing.</p> : null}
     <Accordion
       multiple
       value={open}

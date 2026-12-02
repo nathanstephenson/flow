@@ -44,6 +44,7 @@ import type { SpendTotal } from "../../protocol/spend.ts";
 import type { PlanLimitWindows } from "../../protocol/plan-limits.ts";
 import { fetchAnthropicPlanLimits, fetchCodexPlanLimits } from "./plan-limits.ts";
 import { PiWork, callIdFor, resultText, textResult, type Completion, type ToolResult } from "./work.ts";
+import { DIFF_EXCERPT_INSTRUCTIONS } from "../diff-excerpt-instructions.ts";
 
 /**
  * Backend Adapter for the pi SDK.
@@ -578,6 +579,7 @@ export class PiBackend implements AgentBackend {
         appendSystemPromptOverride: () => [],
         systemPromptOverride: () => builder.instructions,
       } : {
+        appendSystemPromptOverride: (base: string[]) => [...base, DIFF_EXCERPT_INSTRUCTIONS],
         extensionFactories: [
           streamingCacheWarming(settingsManager),
           ...(agentPermissions ? [agentPermissions.extension()] : []),
@@ -706,7 +708,7 @@ async function runSubagent(parent: AgentSession, scope: string, agentDir: string
       ...(compactionModelId ? [compactionModelExtension(compactionModelId,
         (text) => emit({ type: "notice", level: "error", text }))] : []),
     ],
-    appendSystemPrompt: ["You are a Subagent. Complete the delegated work and return the result. If human input is needed, return that request to the parent. You cannot ask the human or create further Subagents."] });
+    appendSystemPrompt: ["You are a Subagent. Complete the delegated work and return the result. If human input is needed, return that request to the parent. You cannot ask the human or create further Subagents.", DIFF_EXCERPT_INSTRUCTIONS] });
   await resourceLoader.reload();
   signal.throwIfAborted();
   const { session: child, extensionsResult } = await createAgentSession({ cwd: scope, agentDir, model, modelRuntime: parent.modelRuntime,

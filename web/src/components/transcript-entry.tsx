@@ -22,7 +22,8 @@ import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import { toolOutcome } from "@/presentation/tool-display.ts";
 import { messageTime } from "@/presentation/message-time.ts";
-import { MessageActionButtons, useOpenSession } from "@/components/message-actions.tsx";
+import { MessageActionButtons, useOpenDiff, useOpenSession } from "@/components/message-actions.tsx";
+import { TourExcerptsProvider } from "@/components/tour-excerpts.tsx";
 
 /**
  * One Entry of the Presentation Transcript.
@@ -165,10 +166,12 @@ function Attachments({ ids, sessionId }: { ids: string[]; sessionId: string }) {
  */
 function AssistantEntryView({ entry, query }: { entry: Of<"assistant">; query: string }) {
   const blocks = useMemo(() => parseMarkdown(entry.text), [entry.text]);
+  const openDiff = useOpenDiff();
+  const markdown = <Markdown blocks={blocks} query={query} trailing={entry.final ? undefined : <StreamingCaret />} />;
   return (
     <div className="relative">
       <Row>
-        <Markdown blocks={blocks} query={query} trailing={entry.final ? undefined : <StreamingCaret />} />
+        {entry.excerpts ? <TourExcerptsProvider value={{ excerpts: entry.excerpts, openDiff }}>{markdown}</TourExcerptsProvider> : markdown}
       </Row>
       {entry.endedAt ? <MessageTime at={entry.endedAt} side="left" /> : null}
     </div>

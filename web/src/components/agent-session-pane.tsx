@@ -34,6 +34,7 @@ import { samePullRequest } from "@/presentation/github-link.ts";
 import { MessageActionsProvider, type MessageActions } from "@/components/message-actions.tsx";
 import type { Draft, PendingAttachment } from "@/presentation/drafts.ts";
 import type { RewindRestore } from "../../../src/protocol/events.ts";
+import type { DiffExcerpt } from "../../../src/protocol/git.ts";
 import { TranscriptView } from "@/components/transcript-view.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useSidebar } from "@/components/ui/sidebar.tsx";
@@ -151,13 +152,20 @@ function AttachedPane({
     dispatch({ type: "open-git", pullRequest: true });
     return true;
   }, [dispatch, pullRequestUrl]);
+  const [diffTarget, setDiffTarget] = useState<DiffExcerpt>();
+  const clearDiffTarget = useCallback(() => setDiffTarget(undefined), []);
+  const openDiff = useMemo(() => summary?.readOnly ? undefined : (excerpt: DiffExcerpt) => {
+    setDiffTarget({ ...excerpt });
+    dispatch({ type: "open-git" });
+  }, [dispatch, summary?.readOnly]);
   const messageActions = useMemo((): MessageActions => {
     const capabilities = chrome.capabilities;
-    if (!capabilities || chrome.status === "ended") return { openSession: onOpenSession };
+    if (!capabilities || chrome.status === "ended") return { openSession: onOpenSession, openDiff };
     const busy = chrome.status === "running" || chrome.status === "awaiting" || chrome.queueDepth > 0 ||
       chrome.activeSubagents > 0 || chrome.activeBackgroundCalls > 0;
     return {
       openSession: onOpenSession,
+      openDiff,
       ...(capabilities.rewind ? { rewind: {
         files: capabilities.rewindFiles === true,
         blocked: busy ? "Wait for the turn, queued messages and background work to finish, or abort them, to rewind" : undefined,
@@ -177,7 +185,7 @@ function AttachedPane({
         })(),
       } } : {}),
     };
-  }, [chrome.activeBackgroundCalls, chrome.activeSubagents, chrome.branch, chrome.capabilities, chrome.queueDepth, chrome.status, onOpenSession, run, sessionId]);
+  }, [chrome.activeBackgroundCalls, chrome.activeSubagents, chrome.branch, chrome.capabilities, chrome.queueDepth, chrome.status, onOpenSession, openDiff, run, sessionId]);
   const [query, setQuery] = useState("");
   const mobile = useIsMobile();
   const { openMobile } = useSidebar();
@@ -490,6 +498,8 @@ function AttachedPane({
           dispatch={docks.dispatch}
           mobile={mobile}
           onAddToDraft={addToDraft}
+          diffTarget={diffTarget}
+          onDiffShown={clearDiffTarget}
           visible={mobile ? selectedDock?.side === "bottom" : bottomOpen}
           mobileNavigation={mobile && selectedDock?.side === "bottom" ? {
             tabId: selectedDock.tabId,
@@ -507,6 +517,8 @@ function AttachedPane({
           dispatch={docks.dispatch}
           mobile={mobile}
           onAddToDraft={addToDraft}
+          diffTarget={diffTarget}
+          onDiffShown={clearDiffTarget}
           visible={mobile ? selectedDock?.side === "right" : rightOpen}
           mobileNavigation={mobile && selectedDock?.side === "right" ? {
             tabId: selectedDock.tabId,

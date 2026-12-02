@@ -2,8 +2,6 @@ import { head, run, GIT_READ_TIMEOUT_MS } from "./git.ts";
 import { gh, type Gh } from "./github.ts";
 import { changes, changesText, rangeText } from "./changes.ts";
 import { resolveRepository } from "./repository.ts";
-import { excerptHunks, numberedDiff } from "../client/diff.ts";
-import type { GitDiff, TourExcerpt } from "../protocol/git.ts";
 
 export const TOUR_INSTRUCTIONS = [
   "Give an in-depth tour of this branch's committed changes, with the diff shown for each change you discuss.",
@@ -52,37 +50,4 @@ export function tourText(raw: string): string {
     if (typeof parsed === "object" && parsed !== null && typeof (parsed as { tour?: unknown }).tour === "string") return (parsed as { tour: string }).tour;
   } catch {}
   return raw;
-}
-
-export async function tourExcerpts(markdown: string, head: string, read: (path: string) => Promise<GitDiff>): Promise<Record<string, TourExcerpt>> {
-  const diffs = new Map<string, Promise<GitDiff>>();
-  const cached = (path: string) => {
-    if (!diffs.has(path)) diffs.set(path, read(path));
-    return diffs.get(path)!;
-  };
-  const excerpts: Record<string, TourExcerpt> = {};
-  for (const match of markdown.matchAll(/^```(flow-diff\s.*)$/gm)) {
-    const info = match[1]!.trim();
-    excerpts[info] ??= await excerpt(info, head, cached);
-  }
-  return excerpts;
-}
-
-async function excerpt(info: string, head: string, read: (path: string) => Promise<GitDiff>): Promise<TourExcerpt> {
-  const path = /\bpath=(\S+)/.exec(info)?.[1];
-  if (!path) return { problem: "This reference names no path." };
-  const lines = /\blines=(\d+)(?:-(\d+))?/.exec(info);
-  const range = lines ? { from: Number(lines[1]), to: Number(lines[2] ?? lines[1]) } : undefined;
-  let shown: GitDiff;
-  try {
-    shown = await read(path);
-  } catch (error) {
-    return { problem: `Cannot show ${path}: ${error instanceof Error ? error.message : String(error)}` };
-  }
-  if (!("text" in shown)) return { problem: `${path} has no text diff.` };
-  const { deleted, hunks } = numberedDiff(shown.text);
-  const chosen = excerptHunks(hunks, deleted, range);
-  if (chosen.length === 0) return { problem: `No change to ${path}${range ? ` at lines ${range.from}-${range.to}` : ""}.` };
-  const first = chosen[0]!;
-  return { path, line: range?.from ?? (deleted ? first.oldStart : first.newStart), deleted, head, hunks: chosen };
 }
