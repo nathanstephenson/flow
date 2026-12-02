@@ -929,4 +929,15 @@ describe("a Permission Prompt", () => {
       assert.equal(state.activeSubagents, 1);
     });
   });
+
+  it("puts Diff Excerpts on the message they belong to", () => {
+    const excerpts = { "flow-diff path=a.ts": { problem: "No change to a.ts." } };
+    const state = reduceAll(transcript(
+      { type: "message", id: "a1", text: "one", final: true },
+      { type: "message", id: "a2", text: "two", final: true },
+      { type: "diff_excerpts", messageId: "a2", excerpts },
+      { type: "diff_excerpts", messageId: "gone", excerpts },
+    ).since(0));
+    assert.deepEqual(state.entries.map((entry) => entry.kind === "assistant" ? entry.excerpts : "other"), [undefined, excerpts]);
+  });
 });

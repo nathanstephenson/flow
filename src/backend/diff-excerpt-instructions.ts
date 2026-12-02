@@ -1,0 +1,8 @@
+export const DIFF_EXCERPT_INSTRUCTIONS = [
+  "To show a diff to the human, do not copy diff text. Write an empty fence that names the file and a range of line numbers in the new file (old file for a deleted file):",
+  "```flow-diff path=src/example.ts lines=40-72",
+  "```",
+  "Flow replaces each fence with the complete hunks that overlap the range. Without lines=, Flow shows all hunks of the file.",
+  "Flow reads the uncommitted changes when the file has them, and the committed branch changes when it does not. Add view=uncommitted or view=branch to choose.",
+  "When you give a Subagent a task that reports diffs, give it these instructions.",
+].join("\n");

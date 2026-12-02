@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ChangesView, PushState } from "../../../src/protocol/git.ts";
+import type { ChangesView, DiffExcerpt, PushState } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { StackPane } from "@/components/stack-pane.tsx";
@@ -17,10 +17,12 @@ type Reads = { changes: number; stack: number; pullRequest: number; mount: numbe
 type Step = { kind: "replace"; state: PushState } | { kind: "pull_request"; head: string };
 type Notice = { text: string; url?: string };
 
-export function GitPane({ sessionId, pullRequest, onPullRequestShown, onAddToDraft }: {
+export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget, onDiffShown, onAddToDraft }: {
   sessionId: string;
   pullRequest: boolean;
   onPullRequestShown: () => void;
+  diffTarget?: DiffExcerpt | undefined;
+  onDiffShown?: (() => void) | undefined;
   onAddToDraft: (block: string) => AppendResult;
 }) {
   const { connection } = useHost();
@@ -43,6 +45,12 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, onAddToDra
     setTab("Pull request");
     onPullRequestShown();
   }, [canShowPullRequest, onPullRequestShown, pullRequest]);
+  useEffect(() => {
+    if (!diffTarget) return;
+    setTab("Changes");
+    setView(diffTarget.view);
+    onDiffShown?.();
+  }, [diffTarget, onDiffShown]);
   const steps = gitSteps(git);
   const pullOffer = pullStep(git);
 
@@ -159,6 +167,7 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, onAddToDra
           revision={`${git?.revision}:${reads.changes}`}
           view={view ?? "uncommitted"}
           onViewChange={setView}
+          diffTarget={diffTarget}
           onCommitted={(commit) => setNotice({ text: `Committed ${commit.slice(0, 7)}.` })}
         />
       </TabsContent>

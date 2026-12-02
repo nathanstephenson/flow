@@ -18,9 +18,10 @@ type Props = {
   view: ChangesView;
   onViewChange: (view: ChangesView) => void;
   onCommitted: (commit: string) => void;
+  diffTarget?: DiffExcerpt | undefined;
 };
 
-export function GitChanges({ sessionId, revision, view, onViewChange, onCommitted }: Props) {
+export function GitChanges({ sessionId, revision, view, onViewChange, onCommitted, diffTarget }: Props) {
   const { connection } = useHost();
   const [read, setRead] = useState<{ view: ChangesView; changes: Changes }>();
   const changes = read?.view === view ? read.changes : undefined;
@@ -36,6 +37,10 @@ export function GitChanges({ sessionId, revision, view, onViewChange, onCommitte
     setBranchView(value);
     writeBranchView(value);
   }
+
+  useEffect(() => {
+    if (diffTarget) showBranchView("diff", diffTarget);
+  }, [diffTarget]);
 
   useEffect(() => {
     if (readBranchView() !== "tour") return;
@@ -90,7 +95,7 @@ export function GitChanges({ sessionId, revision, view, onViewChange, onCommitte
         {changes.files.length === 0 ? <p>{noChanges(view)}</p> : (
           <ChangedFiles
             files={changes.files}
-            target={view === "branch" ? target : undefined}
+            target={target?.view === view ? target : undefined}
             readDiff={(path) => connection.command<GitDiff>({ type: "git_diff", sessionId, view, path })}
             leading={view === "uncommitted" ? (file) => (
               <Checkbox

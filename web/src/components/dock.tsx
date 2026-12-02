@@ -4,6 +4,7 @@ import { Bot, GitBranch, Plus, SquareTerminal, Workflow, X } from "lucide-react"
 import { dockSizeStep, tabLabel, type Dock as DockState, type DockSide, type DockTab } from "@/presentation/docks.ts";
 import type { MobileDetail } from "@/presentation/mobile-navigation.ts";
 import type { DockAction } from "@/docks.ts";
+import type { DiffExcerpt } from "../../../src/protocol/git.ts";
 import { DockResizeHandle } from "@/components/dock-resize-handle.tsx";
 import { GitPane } from "@/components/git-pane.tsx";
 import type { AppendResult } from "@/components/composer.tsx";
@@ -40,6 +41,8 @@ export function Dock({
   mobile = false,
   mobileNavigation,
   onAddToDraft,
+  diffTarget,
+  onDiffShown,
 }: {
   side: DockSide;
   dock: DockState;
@@ -51,6 +54,8 @@ export function Dock({
   mobile?: boolean;
   mobileNavigation?: MobileDockNavigation;
   onAddToDraft: (block: string) => AppendResult;
+  diffTarget?: DiffExcerpt | undefined;
+  onDiffShown?: (() => void) | undefined;
 }) {
   const root = useRef<HTMLElement>(null);
   const tablist = useRef<HTMLDivElement>(null);
@@ -184,6 +189,8 @@ export function Dock({
               onStatus={(status) => noteStatus(tab.id, status)}
               mobileNavigation={mobileNavigation?.tabId === tab.id ? mobileNavigation : undefined}
               onAddToDraft={onAddToDraft}
+              diffTarget={diffTarget}
+              onDiffShown={onDiffShown}
             />
           ))
         )}
@@ -204,6 +211,8 @@ function DockTabPanel({
   onStatus,
   mobileNavigation,
   onAddToDraft,
+  diffTarget,
+  onDiffShown,
 }: {
   side: DockSide;
   tab: DockTab;
@@ -216,6 +225,8 @@ function DockTabPanel({
   onStatus: (status: ShellStatus) => void;
   mobileNavigation?: MobileDockNavigation;
   onAddToDraft: (block: string) => AppendResult;
+  diffTarget?: DiffExcerpt | undefined;
+  onDiffShown?: (() => void) | undefined;
 }) {
   const content = tab.content;
   return (
@@ -244,6 +255,8 @@ function DockTabPanel({
           sessionId={sessionId}
           pullRequest={content.pullRequest === true}
           onPullRequestShown={() => dispatch({ type: "pull-request-shown", side, tabId: tab.id })}
+          diffTarget={diffTarget}
+          onDiffShown={onDiffShown}
           onAddToDraft={onAddToDraft}
         />
       ) : content?.kind === "subagents" ? (

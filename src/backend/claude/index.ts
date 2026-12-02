@@ -50,6 +50,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { AutoPermissionUnavailable } from "../permission-errors.ts";
+import { DIFF_EXCERPT_INSTRUCTIONS } from "../diff-excerpt-instructions.ts";
 export { AutoPermissionUnavailable } from "../permission-errors.ts";
 
 type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
@@ -386,7 +387,7 @@ class ClaudeSession implements BackendSession {
         settings: { disableAllHooks: true, enabledPlugins: {}, syncClaudeAiSkills: false, syncClaudeAiPlugins: false,
           disableClaudeAiConnectors: true, disableBundledSkills: true },
         systemPrompt: builder.instructions,
-      } : backendOptions.systemPrompt ? { systemPrompt: backendOptions.systemPrompt } : {}),
+      } : { extraArgs: { "append-system-prompt": DIFF_EXCERPT_INSTRUCTIONS }, ...backendOptions.systemPrompt ? { systemPrompt: backendOptions.systemPrompt } : {} }),
       ...(options.modelId ? { model: options.modelId } : {}),
       // Effort is also settable later, but starting with it avoids a first turn at the wrong level
       // while the model list is still in flight. Levels Claude does not have wait for the clamp.

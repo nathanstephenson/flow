@@ -31,6 +31,7 @@ import type { WorkflowStore } from '../workflows/store.ts';
 import type { ConfigStore } from './config-store.ts';
 import type { SecretStore } from './secret-store.ts';
 import { SessionHost } from './host.ts';
+import { hasDiffReference } from './diff-excerpts.ts';
 
 export { WorkflowConflict } from './workflow-execution-values.ts';
 
@@ -957,6 +958,12 @@ export class WorkflowExecutionService {
       emit: ({ event: rawEvent }) => {
         const event = redactEvent(rawEvent, values, publicId);
         this.appendActivity(context, view, event, id);
+        if (event.type === 'message' && event.final && hasDiffReference(event.text)) {
+          void this.host.diffExcerpts(context.sessionId, event.text).then(excerpts => {
+            this.appendActivity(context, view, { type: 'diff_excerpts', messageId: event.id, excerpts }, id);
+            this.savePrivate(executionOwner(context), context.executionId, view);
+          });
+        }
         if (event.type === 'enquiry') {
           view.enquiries = view.enquiries.filter(item => item.subagentId !== id || item.askId !== event.askId);
           if (event.state !== 'asked') this.dropRelays(request => request.subagentId === id && request.kind === 'enquiry' && request.askId === event.askId, event.state === 'aborted');

@@ -1,4 +1,4 @@
-import type { Branch } from "./git.ts";
+import type { Branch, TourExcerpt } from "./git.ts";
 
 /**
  * The Agent Event union — the product boundary. Everything a client renders arrives as one of
@@ -316,6 +316,7 @@ export type AgentEvent =
    */
   | { type: "message"; id: string; text: string; final: boolean; producer?: Producer }
   | { type: "thinking"; id: string; text: string; final: boolean; producer?: Producer }
+  | { type: "diff_excerpts"; messageId: string; excerpts: Record<string, TourExcerpt> }
   | { type: "tool_started"; callId: string; name: string; input: unknown; producer?: Producer }
   | { type: "tool_updated"; callId: string; update: unknown; producer?: Producer }
   | { type: "tool_ended"; callId: string; result: unknown; isError: boolean; producer?: Producer }
@@ -515,6 +516,7 @@ export const HOST_OWNED_EVENT_TYPES = [
   "workflow_spend",
   "rewound",
   "forked",
+  "diff_excerpts",
 ] as const;
 
 export type HostOwnedEventType = (typeof HOST_OWNED_EVENT_TYPES)[number];

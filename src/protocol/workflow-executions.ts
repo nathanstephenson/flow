@@ -1,4 +1,4 @@
-import type { BackendEvent, Question, Spend } from './events.ts';
+import type { AgentEvent, BackendEvent, Question, Spend } from './events.ts';
 import type { ExecutionStatus, Json, WorkflowDefinition, WorkflowExecution } from './workflows.ts';
 
 export interface WorkflowActivity {
@@ -8,7 +8,7 @@ export interface WorkflowActivity {
   at: number;
   stepId: string;
   subagentId: string;
-  event: BackendEvent | { type: 'spend'; spend: Spend };
+  event: BackendEvent | Extract<AgentEvent, { type: 'diff_excerpts' }> | { type: 'spend'; spend: Spend };
 }
 
 export interface WorkflowEnquiry {

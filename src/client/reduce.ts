@@ -11,7 +11,7 @@ import type {
   SubagentWait,
 } from "../protocol/events.ts";
 import type { SessionLifecycle, SessionStatus } from "../protocol/commands.ts";
-import type { Branch } from "../protocol/git.ts";
+import type { Branch, TourExcerpt } from "../protocol/git.ts";
 import { compactTokens } from "./context-usage.ts";
 import { deriveStatus } from "./status.ts";
 
@@ -71,7 +71,7 @@ export type Entry = ({ rewound?: true }) & (
   /** `at`: when the message was logged. */
   | { kind: "user"; id: string; text: string; note?: string; attachments?: string[]; at?: string; fromSessionId?: string; producer?: Producer }
   /** `endedAt`: when the turn ended, on the parent's last message of that turn only. */
-  | { kind: "assistant"; id: string; text: string; final: boolean; producer?: Producer; endedAt?: string }
+  | { kind: "assistant"; id: string; text: string; final: boolean; producer?: Producer; endedAt?: string; excerpts?: Record<string, TourExcerpt> }
   | { kind: "thinking"; id: string; text: string; final: boolean; producer?: Producer }
   | {
       kind: "tool";
@@ -452,6 +452,12 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
           final: event.final,
           ...producerOf(event),
         }),
+      };
+
+    case "diff_excerpts":
+      return {
+        ...state,
+        entries: state.entries.map((entry) => entry.kind === "assistant" && entry.id === event.messageId ? { ...entry, excerpts: event.excerpts } : entry),
       };
 
     case "thinking":

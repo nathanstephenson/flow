@@ -2,6 +2,7 @@ import { GitBranch, Undo2 } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
 
 import type { RewindRestore } from "../../../src/protocol/events.ts";
+import type { DiffExcerpt } from "../../../src/protocol/git.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -14,6 +15,7 @@ export type MessageActions = {
   rewind?: { files: boolean; blocked: string | undefined; run: (userMessageId: string, restore: RewindRestore) => void };
   fork?: { worktree: boolean; run: (userMessageId: string, worktree: boolean) => void };
   openSession?: (sessionId: string) => void;
+  openDiff?: ((excerpt: DiffExcerpt) => void) | undefined;
 };
 
 const MessageActionsContext = createContext<MessageActions>({});
@@ -22,6 +24,10 @@ export const MessageActionsProvider = MessageActionsContext.Provider;
 
 export function useOpenSession(): ((sessionId: string) => void) | undefined {
   return useContext(MessageActionsContext).openSession;
+}
+
+export function useOpenDiff(): ((excerpt: DiffExcerpt) => void) | undefined {
+  return useContext(MessageActionsContext).openDiff;
 }
 
 export function MessageActionButtons({ userMessageId }: { userMessageId: string }) {

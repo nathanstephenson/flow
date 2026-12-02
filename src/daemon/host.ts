@@ -17,7 +17,8 @@ import type { PullRequestRef, PullRequestTarget } from "../protocol/pull-request
 import { commit } from "./commit.ts";
 import { push, pushState } from "./push.ts";
 import { GitStates, readStatus } from "./git-state.ts";
-import { TOUR_INSTRUCTIONS, TOUR_READ_TOOLS, pullRequestTourInput, tourExcerpts, tourInput, tourText } from "./tour.ts";
+import { TOUR_INSTRUCTIONS, TOUR_READ_TOOLS, pullRequestTourInput, tourInput, tourText } from "./tour.ts";
+import { diffExcerpts, hasDiffReference, messageExcerpts } from "./diff-excerpts.ts";
 import { resolveDefaultBackend, type AutoCompaction } from "../protocol/settings.ts";
 
 import type { AgentBackend, BackendSession, ImportedConversation, PromptAttachment, ReadOnlyScope, WorkflowSubagentHandle } from "../backend/types.ts";
@@ -53,7 +54,7 @@ import type {
   Skill,
   Spend,
 } from "../protocol/events.ts";
-import type { Branch, CommitInput, GitChanges, GitDiff, GitText, GitTextKind, TourView } from "../protocol/git.ts";
+import type { Branch, CommitInput, GitChanges, GitDiff, GitText, GitTextKind, TourExcerpt, TourView } from "../protocol/git.ts";
 // `switchBranch` is aliased because this class has a method of that name: the method is the
 // Session Host's refusal-and-record wrapper, and the import is the git invocation it wraps.
 import {
@@ -617,7 +618,7 @@ export class SessionHost {
       if (!modelId) throw new Error("The Agent Session's model is unknown. Choose a Tour Model in Settings.");
       const text = await this.writeTour(session, tour, input, modelId, chosen?.effort ?? (effort?.type === "effort_changed" ? effort.effort : record.effort) ?? "off",
         spend => this.workflowSpend(record.id, `tour:${tour.id}`, spend));
-      const excerpts = await tourExcerpts(text, found.head, path => fileDiff(record.scope, path, base, found.head));
+      const excerpts = await diffExcerpts(text, found.head, async path => ({ view: "branch", diff: await fileDiff(record.scope, path, base, found.head) }));
       if (current()) tour.view = { state: "done", text, excerpts, ...made };
     } catch (error) {
       if (current()) tour.view = { state: "failed", problem: error instanceof Error ? error.message : String(error), ...(made ? { branch: made.branch, head: made.head } : {}) };
@@ -703,7 +704,7 @@ export class SessionHost {
       if (!modelId) throw new Error("The Default Backend reported no model. Choose a Tour Model in Settings.");
       const text = await this.writeTour(session, tour, input, modelId, chosen?.effort ?? this.defaultEffort?.(backendName) ?? "off",
         spend => this.recordSpend("tour", tour.id, scopeKey(project), spend));
-      const excerpts = await tourExcerpts(text, range.head, path => fileDiff(project, path, range.base, range.head));
+      const excerpts = await diffExcerpts(text, range.head, async path => ({ view: "branch", diff: await fileDiff(project, path, range.base, range.head) }));
       if (current()) tour.view = { state: "done", text, excerpts, ...made };
     } catch (error) {
       if (current()) tour.view = { state: "failed", problem: error instanceof Error ? error.message : String(error), ...(made ? { branch: made.branch, head: made.head } : {}) };
@@ -3592,6 +3593,16 @@ export class SessionHost {
     for (const event of buffered) this.onBackendEvent(record.id, event);
   }
 
+  async diffExcerpts(sessionId: string, text: string): Promise<Record<string, TourExcerpt>> {
+    const scope = this.record(sessionId).scope;
+    return await messageExcerpts(text, scope, branch => this.gitStates.pullRequestBase(scope, branch));
+  }
+
+  private async appendExcerpts(record: SessionRecord, messageId: string, text: string): Promise<void> {
+    const excerpts = await this.diffExcerpts(record.id, text);
+    if (this.sessions.get(record.id) === record) record.log.append({ type: "diff_excerpts", messageId, excerpts });
+  }
+
   private onBackendEvent(sessionId: string, event: BackendEvent): void {
     const record = this.sessions.get(sessionId);
     if (!record || record.lifecycle === "ended" || record.lifecycle === "settled") return;
@@ -3625,6 +3636,7 @@ export class SessionHost {
       const preview = event.text.replace(/\s+/g, " ").trim();
       record.outputPreview = preview ? preview.slice(0, 500) : undefined;
     }
+    if (event.type === "message" && event.final && hasDiffReference(event.text)) void this.appendExcerpts(record, event.id, event.text);
 
     let inputAttention: { at: string; version: number } | undefined;
     if (event.type === "permission" && event.state === "asked" && !permissionWasOpen) {
