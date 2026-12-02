@@ -1,5 +1,8 @@
 # Whisper runs as a host-owned process
 
+Status: the WebM upload and the ffmpeg requirement are superseded by
+[0050](0050-whisper-dictation-sends-live-windows-from-the-browser.md).
+
 Dictation has two engines, selected by a Setting: the browser's own speech recognition, or
 whisper.cpp on the Session Host. For whisper, the Session Host starts `whisper-server` when it
 starts, and stops it when it stops or when the Setting changes. The Session Host downloads the

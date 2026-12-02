@@ -60,16 +60,17 @@ const stubs = () => {
   };
   window.hear = (...parts) => window.recognition.onresult({ results: parts.map((transcript) => [{ transcript }]) });
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [] }) } });
-  window.MediaRecorder = class {
-    mimeType = "audio/webm";
-    state = "inactive";
-    start() { this.state = "recording"; }
-    stop() {
-      this.state = "inactive";
-      this.ondataavailable?.({ data: new Blob(["spoken"]) });
-      this.onstop?.();
-    }
+  window.AudioContext = class {
+    sampleRate = 16000;
+    audioWorklet = { addModule: async () => {} };
+    createMediaStreamSource() { return { connect() {} }; }
+    async close() {}
   };
+  window.AudioWorkletNode = class {
+    port = {};
+    constructor() { window.microphone = this; }
+  };
+  window.speak = () => window.microphone.port.onmessage({ data: new Float32Array(16000).fill(0.5) });
 };
 
 for (const browserName of browsers) describe(`${browserName}: Composer dictation`, () => {
@@ -86,7 +87,7 @@ for (const browserName of browsers) describe(`${browserName}: Composer dictation
       else if (path === "/api/config") await route.fulfill({ contentType: "application/json", body: JSON.stringify({ scope: "/tmp/project", backends: ["pi"], dictation: { engine } }) });
       else if (path === "/api/sessions") await route.fulfill({ contentType: "application/json", body: "[]" });
       else if (path === "/api/dictation") {
-        uploads.push({ type: route.request().headers()["content-type"], body: route.request().postData() });
+        uploads.push({ type: route.request().headers()["content-type"], prompt: new URL(route.request().url()).searchParams.get("prompt") });
         await route.fulfill({ contentType: "application/json", body: JSON.stringify({ text: "from whisper" }) });
       } else await route.abort();
     });
@@ -133,14 +134,18 @@ for (const browserName of browsers) describe(`${browserName}: Composer dictation
     assert.deepEqual(await page.evaluate(() => window.sent), []);
   });
 
-  it("uploads the whisper recording and inserts the transcript after it stops", async () => {
+  it("shows whisper text live while recording, then commits it when stopped", async () => {
     await open("whisper");
     await input().click();
     await page.keyboard.type("note");
     await page.getByRole("button", { name: "Dictate" }).click();
+    await page.getByRole("button", { name: "Stop dictation" }).waitFor();
+    await page.evaluate(() => window.speak());
+    await page.waitForFunction(() => window.editorText() === "note from whisper");
+    assert.equal(await page.getByRole("button", { name: "Stop dictation" }).count(), 1);
     await page.getByRole("button", { name: "Stop dictation" }).click();
     await page.getByRole("button", { name: "Dictate" }).waitFor();
     assert.equal(await text(), "note from whisper");
-    assert.deepEqual(uploads, [{ type: "audio/webm", body: "spoken" }]);
+    assert.deepEqual(uploads, [{ type: "audio/wav", prompt: "" }, { type: "audio/wav", prompt: "" }]);
   });
 });

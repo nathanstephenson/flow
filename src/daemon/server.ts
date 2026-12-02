@@ -707,7 +707,7 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     catch { send(response, 413, { error: "The recording is too long" }); return; }
     try {
       if (!options.dictation) throw new WhisperNotReady("Whisper dictation is not configured");
-      send(response, 200, { text: await options.dictation.transcribe(audio, request.headers["content-type"] ?? "application/octet-stream") });
+      send(response, 200, { text: await options.dictation.transcribe(audio, request.headers["content-type"] ?? "application/octet-stream", url.searchParams.get("prompt") ?? "") });
     } catch (error) {
       if (!(error instanceof WhisperNotReady)) throw error;
       send(response, 409, { error: error.message });

@@ -54,11 +54,12 @@ export class WhisperService {
     this.state = { state: "stopped" };
   }
 
-  async transcribe(audio: Buffer, mediaType: string): Promise<string> {
+  async transcribe(audio: Buffer, mediaType: string, prompt = ""): Promise<string> {
     if (this.state.state !== "ready" || this.port === undefined) throw new WhisperNotReady("Whisper dictation is not ready");
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(audio)], { type: mediaType }), "dictation");
     form.append("response_format", "json");
+    if (prompt) form.append("prompt", prompt);
     const response = await fetch(`http://127.0.0.1:${this.port}/inference`, { method: "POST", body: form });
     if (!response.ok) throw new Error(`whisper-server answered ${response.status}`);
     const { text } = await response.json() as { text?: unknown };
@@ -69,7 +70,6 @@ export class WhisperService {
     const search = this.options.path ?? process.env.PATH ?? "";
     const binary = settings.whisperServer ?? findExecutable("whisper-server", search);
     if (!binary) throw new Error("whisper-server was not found on PATH");
-    if (!findExecutable("ffmpeg", search)) throw new Error("ffmpeg was not found on PATH");
 
     const name = settings.model ?? "base";
     const model = join(this.options.stateRoot, "whisper", `ggml-${name}.en.bin`);
@@ -82,7 +82,7 @@ export class WhisperService {
     this.state = { state: "starting" };
     const port = await freePort();
     if (!current()) return;
-    const child = spawn(binary, ["-m", model, "-l", "en", "--convert", "--host", "127.0.0.1", "--port", String(port)], {
+    const child = spawn(binary, ["-m", model, "-l", "en", "--host", "127.0.0.1", "--port", String(port)], {
       detached: process.platform !== "win32",
       windowsHide: true,
       stdio: ["ignore", "ignore", "pipe"],
