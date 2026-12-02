@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { UpdateSettings } from "@/components/settings-update.tsx";
 import { IsolationSettings } from "@/components/settings-isolation.tsx";
 import { NotificationSettings } from "@/components/settings-notifications.tsx";
+import { DictationSettings } from "@/components/settings-dictation.tsx";
 
 /**
  * General: machine-wide isolation, the retention window, and what this Session Host is.
@@ -67,6 +68,7 @@ export function GeneralSettings() {
     <>
       <UpdateSettings />
       <NotificationSettings />
+      <DictationSettings />
       <IsolationSettings />
       <SettingsGroup
         title="Retention"

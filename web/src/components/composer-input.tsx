@@ -48,6 +48,7 @@ export type ComposerInputHandle = {
    */
   replace: (text: string, caret: number) => void;
   append: (block: string) => void;
+  caret: () => number;
 };
 
 export function ComposerInput({
@@ -138,6 +139,7 @@ export function ComposerInput({
         editor.dispatch({ changes: { from: text.length, insert: appendDraftText(text, block).slice(text.length) } });
         editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.doc.length, { y: "nearest" }) });
       },
+      caret: () => editor.state.selection.main.head,
     };
 
     return () => {

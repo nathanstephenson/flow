@@ -10,6 +10,8 @@ import {
 } from "../protocol/fonts.ts";
 import {
   DEFAULT_WORKFLOW_RUNTIME,
+  type DictationSettings,
+  WHISPER_MODELS,
   type FilesystemIsolationMode,
   type SandboxSharing,
   type WorkflowRuntimeSettings,
@@ -59,6 +61,7 @@ export type Config = {
   mcp?: McpConnection[];
   workflowRuntime?: WorkflowRuntimeSettings;
   worktrees?: WorktreeSettings;
+  dictation?: DictationSettings;
   retention: Retention;
   fonts: Fonts;
   /**
@@ -172,6 +175,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
   const sandboxSharing = readSandboxSharing(parsed, warnings);
   const updateChannel = readUpdateChannel(parsed, warnings);
   const worktrees = readWorktrees(parsed, warnings);
+  const dictation = readDictation(parsed, warnings);
 
   return {
     config: {
@@ -183,6 +187,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
       mcp: readMcp(parsed, warnings),
       workflowRuntime: readWorkflowRuntime(parsed, warnings),
       ...(worktrees === undefined ? {} : { worktrees }),
+      ...(dictation === undefined ? {} : { dictation }),
       ...(projects === undefined ? {} : { projects }),
       ...(permissions === undefined ? {} : { permissions }),
       ...(providers === undefined ? {} : { providers }),
@@ -289,6 +294,39 @@ function patchWorktrees(current: WorktreeSettings | undefined, value: unknown): 
     if (flag === undefined) continue;
     if (typeof flag !== "boolean") throw new ConfigError(`worktrees.${key} must be true or false`);
     next[key] = flag;
+  }
+  return next;
+}
+
+const dictationEngines: readonly unknown[] = ["off", "browser", "whisper"];
+
+function readDictation(parsed: unknown, warnings: string[]): DictationSettings | undefined {
+  try {
+    return patchDictation(undefined, (parsed as { dictation?: unknown } | null)?.dictation);
+  } catch (error) {
+    warnings.push(`${(error as Error).message}; using defaults`);
+    return undefined;
+  }
+}
+
+function patchDictation(current: DictationSettings | undefined, value: unknown): DictationSettings | undefined {
+  if (value === undefined) return current;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ConfigError("dictation must be an object");
+  refuseUnknownKeys(value, ["engine", "model", "whisperServer"], "dictation");
+  const { engine, model, whisperServer } = value as Record<string, unknown>;
+  const next = { ...current };
+  if (engine !== undefined) {
+    if (!dictationEngines.includes(engine)) throw new ConfigError('dictation.engine must be "off", "browser" or "whisper"');
+    next.engine = engine as NonNullable<DictationSettings["engine"]>;
+  }
+  if (model !== undefined) {
+    if (!(WHISPER_MODELS as readonly unknown[]).includes(model)) throw new ConfigError(`dictation.model must be one of ${WHISPER_MODELS.join(", ")}`);
+    next.model = model as NonNullable<DictationSettings["model"]>;
+  }
+  if (whisperServer === "") delete next.whisperServer;
+  else if (whisperServer !== undefined) {
+    if (typeof whisperServer !== "string" || !whisperServer.startsWith("/") || /[\x00-\x1f]/.test(whisperServer)) throw new ConfigError("dictation.whisperServer must be an absolute path");
+    next.whisperServer = whisperServer;
   }
   return next;
 }
@@ -591,7 +629,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
     throw new ConfigError("expected an object");
   }
   const body = patch as SettingsPatch;
-  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "worktrees"], "config");
+  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "worktrees", "dictation"], "config");
   const projects = patchProjects(current.projects, body.projects);
   const permissions = patchPermissions(current.permissions, body.permissions);
   const providers = patchProviders(current.providers, body.providers);
@@ -599,6 +637,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
   const sandboxSharing = patchSandboxSharing(current.sandboxSharing, body.sandboxSharing);
   const updateChannel = patchUpdateChannel(current.updateChannel, body.updateChannel);
   const worktrees = patchWorktrees(current.worktrees, body.worktrees);
+  const dictation = patchDictation(current.dictation, body.dictation);
   return {
     ...(filesystemIsolation === undefined ? {} : { filesystemIsolation }),
     ...(sandboxSharing === undefined ? {} : { sandboxSharing }),
@@ -606,6 +645,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
     mcp: body.mcp === undefined ? current.mcp ?? [] : parseMcp(body.mcp),
     workflowRuntime: patchWorkflowRuntime(current.workflowRuntime, body.workflowRuntime),
     ...(worktrees === undefined ? {} : { worktrees }),
+    ...(dictation === undefined ? {} : { dictation }),
     retention: { settled: patchRetention(current.retention.settled, body.retention) },
     fonts: patchFonts(current.fonts, body.fonts),
     ...(projects === undefined ? {} : { projects }),

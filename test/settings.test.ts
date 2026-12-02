@@ -967,6 +967,33 @@ describe("worktree settings", () => {
   });
 });
 
+describe("dictation settings", () => {
+  let root: string;
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flow-dictation-settings-")); });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  it("is omitted by default, merges a patch, and clears the binary path with an empty string", () => {
+    const store = new ConfigStore(root);
+    assert.equal(store.view().dictation, undefined);
+    assert.deepEqual(store.dictation(), {});
+    store.update({ dictation: { engine: "whisper", whisperServer: "/opt/whisper-server" } });
+    store.update({ dictation: { model: "small" } });
+    assert.deepEqual(new ConfigStore(root).view().dictation, { engine: "whisper", model: "small", whisperServer: "/opt/whisper-server" });
+    store.update({ dictation: { whisperServer: "" } });
+    assert.deepEqual(new ConfigStore(root).dictation(), { engine: "whisper", model: "small" });
+  });
+
+  it("warns and ignores an invalid disk value, and refuses an invalid patch", () => {
+    writeFileSync(join(root, "config.json"), JSON.stringify({ dictation: { engine: "loud" } }));
+    const store = new ConfigStore(root);
+    assert.match(store.warning ?? "", /dictation\.engine/);
+    assert.equal(store.view().dictation, undefined);
+    assert.throws(() => store.update({ dictation: { model: "large" } } as never), /dictation\.model/);
+    assert.throws(() => store.update({ dictation: { whisperServer: "whisper-server" } }), /dictation\.whisperServer/);
+    assert.throws(() => store.update({ dictation: { language: "fr" } } as never), /dictation: unknown field language/);
+  });
+});
+
 describe("update channel", () => {
   let root: string;
   beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flow-update-channel-")); });

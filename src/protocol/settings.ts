@@ -45,6 +45,25 @@ export type WorktreeSettings = {
   updateSource?: boolean;
 };
 
+export type DictationEngine = "off" | "browser" | "whisper";
+
+export const WHISPER_MODELS = ["tiny", "base", "small", "medium"] as const;
+
+export type WhisperModel = (typeof WHISPER_MODELS)[number];
+
+export type DictationSettings = {
+  /** Omitted means "off". */
+  engine?: DictationEngine;
+  /** Omitted means "base". */
+  model?: WhisperModel;
+  /** Absolute operator override; otherwise discover whisper-server on PATH. */
+  whisperServer?: string;
+};
+
+export type DictationStatus =
+  | { state: "stopped" | "downloading" | "starting" | "ready" }
+  | { state: "failed"; reason: string };
+
 export type Settings = {
   /** Omitted chooses Bubblewrap only when the machine's real launch probe succeeds. Never sandbox. */
   filesystemIsolation?: FilesystemIsolationMode;
@@ -55,6 +74,7 @@ export type Settings = {
   mcp?: import("./mcp.ts").McpConnection[];
   workflowRuntime?: WorkflowRuntimeSettings;
   worktrees?: WorktreeSettings;
+  dictation?: DictationSettings;
   retention: {
     /**
      * How long a Settled Agent Session survives before it is reaped — a duration like `"1d"`, or
@@ -163,6 +183,8 @@ export type SettingsPatch = {
   mcp?: import("./mcp.ts").McpConnection[];
   workflowRuntime?: Partial<WorkflowRuntimeSettings>;
   worktrees?: WorktreeSettings;
+  /** Merges; `whisperServer: ""` restores discovery on PATH. */
+  dictation?: DictationSettings;
   retention?: { settled?: string };
   fonts?: { chrome?: string; monospace?: string };
   /**
