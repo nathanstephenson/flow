@@ -55,14 +55,14 @@ export function TodoChecklist({ items, query = "", className }: { items: readonl
  * over the transcript for the whole of a long turn and has to earn that space. Expanded it is the
  * whole checklist. Once every item is done it says so, and the reducer drops it at the next message.
  *
- * Tucked behind the panel the way the running-work cards are, so the composer still owns its edge.
+ * The back card of the composer's running-work stack, so the composer still owns its edge.
  */
 export function TodoListCard({ items }: { items: readonly TodoItem[] }) {
   const [open, setOpen] = useState(false);
   const { current, finished } = todoProgress(items);
 
   return (
-    <div className="pointer-events-auto relative mx-2 -mb-3 overflow-hidden rounded-t-xl border border-b-0 bg-card text-xs leading-4 text-muted-foreground shadow-sm">
+    <div className="overflow-hidden rounded-t-xl border border-b-0 bg-card text-xs leading-4 text-muted-foreground shadow-sm">
       <button
         type="button"
         aria-expanded={open}
