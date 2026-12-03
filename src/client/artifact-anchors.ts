@@ -28,8 +28,7 @@ export function textAnchorAt(text: string, start: number, end: number, context =
  *
  * Every occurrence of the quote is scored by how much of the stored prefix ends right before it and
  * how much of the stored suffix starts right after it, and the best one wins. A tie goes to the
- * first. An anchor whose quote is gone is not moved somewhere near — it is reported as missing, and
- * the viewer shows it as outdated.
+ * first. An anchor whose quote is gone is not moved somewhere near — it is reported as missing.
  */
 export function locateTextAnchor(text: string, anchor: TextQuote): { start: number; end: number } | undefined {
   const quote = anchor.quote;
@@ -93,6 +92,17 @@ export function cssPath(element: PathElement): string {
     current = current.parentElement;
   }
   return steps.join(" > ");
+}
+
+/**
+ * The id of `element` or its nearest ancestor that has a plain-identifier id. An agent that keeps its
+ * ids across revisions lets an anchor whose text changed still find the place it was about.
+ */
+export function nearestId(element: PathElement): string | undefined {
+  for (let current: PathElement | null = element; current; current = current.parentElement) {
+    if (current.id && /^[A-Za-z][\w-]*$/.test(current.id)) return current.id;
+  }
+  return undefined;
 }
 
 /** A short, whitespace-collapsed snippet of an element's text, kept beside an element anchor. */

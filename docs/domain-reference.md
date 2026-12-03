@@ -101,11 +101,13 @@ _Avoid_: version, draft, snapshot
 
 **Artifact Comment**:
 A remark on an Artifact, by the human or the agent. It anchors to a text selection (the quote and
-some text either side), to a clicked element (a CSS path, with its text as a fallback), or to
-nothing, which makes it general. Comments are threaded, either side can reply, and a thread can be
-resolved and reopened. They belong to the Artifact rather than one revision and record the revision
-they were made on; an anchor that cannot be found in a later revision is shown as outdated, never
-moved. Unlike the revisions, they are mutable, so they are kept in a file beside the Artifact rather
+some text either side, and the id of the nearest element that has one), to a clicked element (a
+CSS path from the nearest id, with its text as a fallback), or to nothing, which makes it general.
+Comments are threaded, either side can reply, and a thread can be resolved and reopened. They belong
+to the Artifact rather than one revision and record the revision they were made on. An anchor whose
+text or path is gone from a later revision falls back to the element with its recorded id, and is
+shown as changed since its revision; with no such element it is shown as outdated. It is never moved
+anywhere else. The agent is asked to keep its ids across revisions for this. Unlike the revisions, they are mutable, so they are kept in a file beside the Artifact rather
 than in the Presentation Transcript, and they reach the Conversation Context only when the agent
 reads them with `artifact_comments` — usually because the human said they had left some.
 _Avoid_: annotation, note, review

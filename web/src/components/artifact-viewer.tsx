@@ -20,6 +20,7 @@ import {
   printAppendix,
   visibleThreads,
   type AnchorRect,
+  type Located,
   type PinGroup,
   type PrintComments,
   type ThreadFilter,
@@ -37,6 +38,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { cn } from "@/lib/utils.ts";
+
+const nothingLocated: Located = { missing: new Set(), changed: new Set() };
 
 /**
  * One Artifact, read and commented on (ADR 0051).
@@ -98,12 +101,13 @@ export function ArtifactViewer({
 
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
-  const [outdated, setOutdated] = useState<ReadonlySet<string>>(new Set());
+  const [located, setLocated] = useState<Located>(nothingLocated);
   const [pending, setPending] = useState<ArtifactAnchor>();
   const [elementMode, setElementMode] = useState(false);
   const [filter, setFilter] = useState<ThreadFilter>("open");
   const [rects, setRects] = useState<AnchorRect[]>([]);
   const [openPin, setOpenPin] = useState<string>();
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const [hoverPin, setHoverPin] = useState<string>();
   const pendingAnchor = useRef<HTMLDivElement>(null);
 
@@ -120,7 +124,7 @@ export function ArtifactViewer({
   useEffect(() => {
     loads.current = 0;
     setReady(false);
-    setOutdated(new Set());
+    setLocated(nothingLocated);
     setPending(undefined);
     setRects([]);
   }, [document, reset]);
@@ -138,7 +142,12 @@ export function ArtifactViewer({
       const message = bridgeMessage(event.data, document.nonce);
       if (!message) return;
       if (message.type === "ready") setReady(true);
-      else if (message.type === "located") setOutdated(new Set(message.missing));
+      else if (message.type === "press") {
+        setOpenPin(undefined);
+        setPending(undefined);
+        setCommentsOpen(false);
+      }
+      else if (message.type === "located") setLocated({ missing: new Set(message.missing), changed: new Set(message.changed) });
       else if (message.type === "select" || message.type === "element") setPending(message.anchor);
       else if (message.type === "rects") setRects(message.rects);
     };
@@ -166,7 +175,7 @@ export function ArtifactViewer({
 
   const print = (which: PrintComments) => {
     if (!ready) return;
-    post({ type: "print", appendix: printAppendix(threads ?? [], which, outdated) });
+    post({ type: "print", appendix: printAppendix(threads ?? [], which, located) });
   };
 
   const run = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
@@ -197,7 +206,8 @@ export function ArtifactViewer({
     <ThreadView
       key={thread.id}
       thread={thread}
-      outdated={outdated.has(thread.id)}
+      outdated={located.missing.has(thread.id)}
+      changed={located.changed.has(thread.id)}
       onReply={async (body) => {
         if (shownRevision === undefined) return false;
         const updated = await run(() => replyToThread(sessionId, artifactId, thread.id, { body, revision: shownRevision }));
@@ -254,7 +264,7 @@ export function ArtifactViewer({
         ) : shownRevision !== undefined ? (
           <span className="shrink-0 text-xs text-muted-foreground">Revision {shownRevision}</span>
         ) : null}
-        <Popover>
+        <Popover open={commentsOpen} onOpenChange={setCommentsOpen}>
           <PopoverTrigger
             render={(
               <Button variant="ghost" size="sm" aria-label={`Comments, ${open} open`} title="Comments">
@@ -459,12 +469,14 @@ function NewComment({
 function ThreadView({
   thread,
   outdated,
+  changed,
   onReply,
   onResolve,
   onDelete,
 }: {
   thread: ArtifactThread;
   outdated: boolean;
+  changed: boolean;
   onReply: (body: string) => Promise<boolean>;
   onResolve: (resolved: boolean) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
@@ -476,6 +488,7 @@ function ThreadView({
       <div className="mb-1.5 flex items-start gap-2">
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{anchorLabel(thread.anchor)}</span>
         {outdated ? <Badge variant="outline" title="Not found in this revision">Outdated</Badge> : null}
+        {changed ? <Badge variant="outline" title="The text changed; shown on the section it was in">Changed since revision {thread.revision}</Badge> : null}
         {thread.resolved ? <Badge variant="secondary">Resolved</Badge> : null}
       </div>
       <ul className="flex flex-col gap-1.5">

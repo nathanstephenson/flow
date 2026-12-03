@@ -13,9 +13,10 @@ export type AnchorRect = { id: string; top: number; left: number; width: number;
 /** What the bridge in the frame may say. Anything else is dropped. */
 export type BridgeMessage =
   | { type: "ready" }
+  | { type: "press" }
   | { type: "select"; anchor: ArtifactAnchor }
   | { type: "element"; anchor: ArtifactAnchor }
-  | { type: "located"; missing: string[] }
+  | { type: "located"; missing: string[]; changed: string[] }
   | { type: "rects"; rects: AnchorRect[] };
 
 /**
@@ -30,16 +31,20 @@ export function bridgeMessage(data: unknown, nonce: string): BridgeMessage | und
   switch (message.type) {
     case "ready":
       return { type: "ready" };
+    case "press":
+      return { type: "press" };
     case "select":
     case "element": {
       const anchor = parseArtifactAnchor(message.anchor);
       if (!anchor || (message.type === "select") !== (anchor.kind === "text")) return undefined;
       return { type: message.type, anchor };
     }
-    case "located":
-      return Array.isArray(message.missing) && message.missing.every((id) => typeof id === "string")
-        ? { type: "located", missing: (message.missing as string[]).slice(0, 1000) }
-        : undefined;
+    case "located": {
+      const ids = (value: unknown) => Array.isArray(value) && value.every((id) => typeof id === "string") ? (value as string[]).slice(0, 1000) : undefined;
+      const missing = ids(message.missing);
+      const changed = ids(message.changed);
+      return missing && changed ? { type: "located", missing, changed } : undefined;
+    }
     case "rects": {
       if (!Array.isArray(message.rects) || message.rects.length > 1001) return undefined;
       const rects = message.rects.map(anchorRect);
@@ -80,13 +85,16 @@ export function visibleThreads(threads: readonly ArtifactThread[], filter: Threa
 
 export type PrintComments = "none" | "open" | "all";
 
+/** Threads whose anchor the frame could not find, and those found only by the id they fell back on. */
+export type Located = { missing: ReadonlySet<string>; changed: ReadonlySet<string> };
+
 export type AppendixEntry = { label: string; comments: { author: "human" | "agent"; body: string }[] };
 
 /** The comments appendix a printed Artifact carries, or none. */
-export function printAppendix(threads: readonly ArtifactThread[], which: PrintComments, outdated: ReadonlySet<string>): AppendixEntry[] {
+export function printAppendix(threads: readonly ArtifactThread[], which: PrintComments, located: Located): AppendixEntry[] {
   if (which === "none") return [];
   return visibleThreads(threads, which === "open" ? "open" : "all").map((thread, index) => ({
-    label: `${index + 1}. ${anchorLabel(thread.anchor, 200)}${outdated.has(thread.id) ? " (outdated)" : ""}${thread.resolved ? " — resolved" : ""}`,
+    label: `${index + 1}. ${anchorLabel(thread.anchor, 200)}${located.missing.has(thread.id) ? " (outdated)" : ""}${located.changed.has(thread.id) ? ` (changed since revision ${thread.revision})` : ""}${thread.resolved ? " — resolved" : ""}`,
     comments: thread.comments.map((comment) => ({ author: comment.author, body: comment.body })),
   }));
 }

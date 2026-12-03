@@ -3336,7 +3336,7 @@ export class SessionHost {
               .map(thread => ({
                 thread: thread.id, resolved: thread.resolved, revision: thread.revision,
                 anchor: thread.anchor === undefined ? 'general'
-                  : thread.anchor.kind === 'text' ? { quote: thread.anchor.quote, before: thread.anchor.prefix, after: thread.anchor.suffix }
+                  : thread.anchor.kind === 'text' ? { quote: thread.anchor.quote, before: thread.anchor.prefix, after: thread.anchor.suffix, ...(thread.anchor.within ? { within: `#${thread.anchor.within}` } : {}) }
                   : { element: thread.anchor.selector, ...(thread.anchor.text ? { text: thread.anchor.text } : {}) },
                 comments: thread.comments.map(comment => ({ author: comment.author, body: comment.body, revision: comment.revision, at: comment.createdAt })),
               })),

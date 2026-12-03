@@ -7,12 +7,13 @@
 /**
  * Where an Artifact Comment points.
  *
- * `text` is a text selection, found again by its quote and the text either side of it. `element` is
- * a clicked element: a CSS path from the document's root, with a snippet of its text to fall back on
- * when the path no longer matches.
+ * `text` is a text selection, found again by its quote and the text either side of it, with the id of
+ * the nearest element that has one to fall back on when the quote is gone. `element` is a clicked
+ * element: a CSS path from the nearest id or the document's root, with a snippet of its text to fall
+ * back on when the path no longer matches.
  */
 export type ArtifactAnchor =
-  | { kind: "text"; quote: string; prefix: string; suffix: string }
+  | { kind: "text"; quote: string; prefix: string; suffix: string; within?: string }
   | { kind: "element"; selector: string; text?: string };
 
 export type ArtifactCommentAuthor = "human" | "agent";
@@ -84,7 +85,9 @@ export function parseArtifactAnchor(value: unknown): ArtifactAnchor | undefined 
     const prefix = text("prefix", MAX_ARTIFACT_CONTEXT);
     const suffix = text("suffix", MAX_ARTIFACT_CONTEXT);
     if (!quote || quote.trim() === "" || prefix === undefined || suffix === undefined) return undefined;
-    return { kind: "text", quote, prefix, suffix };
+    if (record.within === undefined) return { kind: "text", quote, prefix, suffix };
+    const within = text("within", MAX_ARTIFACT_SELECTOR);
+    return within !== undefined && /^[A-Za-z][\w-]*$/.test(within) ? { kind: "text", quote, prefix, suffix, within } : undefined;
   }
   if (record.kind === "element") {
     const selector = text("selector", MAX_ARTIFACT_SELECTOR);
