@@ -42,6 +42,18 @@ test('live tolerance, backward clock, long downtime and launch failure keep futu
   f.time(150_001); await f.service.tick(); assert.equal(f.store.listOccurrences()[0]!.status, 'missed');
   assert.equal(f.store.getSchedule(schedule.id).enabled, true);
 });
+test('launch failure logs and saves the redacted error', async t => {
+  const logged: unknown[] = [];
+  t.mock.method(console, 'error', (message: unknown) => { logged.push(message); });
+  const f = fixture(t, { launch: async () => { throw new Error('MCP connection unavailable for token-123'); }, redact: message => message.replace('token-123', '[redacted]') });
+  await f.service.start(false); await f.service.create(settings, true);
+  f.time(90_000); await f.service.tick(); await flush();
+  const occurrence = f.store.listOccurrences()[0]!;
+  assert.equal(occurrence.status, 'launch-failed');
+  assert.equal(occurrence.outcome, 'Scheduled launch failed: MCP connection unavailable for [redacted]');
+  assert.ok(logged.some(message => String(message).includes(`Workflow Occurrence ${occurrence.id} launch failed: MCP connection unavailable for [redacted]`)));
+  assert.ok(!JSON.stringify([f.store.listOccurrences(), logged]).includes('token-123'));
+});
 test('slow provisioning reserves capacity; pause/delete preserve claims and history', async t => {
   let finish!: () => void;
   const pending = new Promise<void>(resolve => { finish = resolve; });
