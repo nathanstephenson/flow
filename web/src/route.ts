@@ -33,6 +33,8 @@ export type Navigation = {
   openSpend: () => void;
   openPullRequests: (project?: string, pullRequest?: number) => void;
   openSettings: (section?: SettingsSection) => void;
+  /** Show an Artifact of an Agent Session full screen, or close it when `artifactId` is absent. */
+  openArtifact: (sessionId: string, artifactId?: string, revision?: number) => void;
   /** Close the Settings Dialog. The Agent Session view behind it stays as it is. */
   leaveSettings: () => void;
 };
@@ -75,10 +77,18 @@ export function useRoute(): Navigation {
     [],
   );
 
+  const openArtifact = useCallback(
+    (session: string, artifactId?: string, revision?: number) => setRoute({
+      sessionId: session,
+      ...(artifactId === undefined ? {} : { artifact: revision === undefined ? { artifactId } : { artifactId, revision } }),
+    }),
+    [],
+  );
+
   const leaveSettings = useCallback(
     () => setRoute(({ settings: _, ...current }) => current),
     [],
   );
 
-  return { route, sessionId, focus, openNewAgentSession, openSchedules, openSpend, openPullRequests, openSettings, leaveSettings };
+  return { route, sessionId, focus, openNewAgentSession, openSchedules, openSpend, openPullRequests, openSettings, openArtifact, leaveSettings };
 }

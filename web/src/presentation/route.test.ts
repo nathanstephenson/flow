@@ -122,3 +122,23 @@ describe("the Pull Requests page", () => {
     }
   });
 });
+
+describe("deep links to an Artifact", () => {
+  it("reads and writes an Artifact full screen, with or without a revision", () => {
+    assert.deepEqual(parseRoute("#/s/abc/artifact/a1"), { sessionId: "abc", artifact: { artifactId: "a1" } });
+    assert.deepEqual(parseRoute("#/s/abc/artifact/a1/r3"), { sessionId: "abc", artifact: { artifactId: "a1", revision: 3 } });
+    assert.equal(formatRoute({ sessionId: "abc", artifact: { artifactId: "a1" } }), "#/s/abc/artifact/a1");
+    assert.equal(formatRoute({ sessionId: "abc", artifact: { artifactId: "a1", revision: 3 } }), "#/s/abc/artifact/a1/r3");
+  });
+
+  it("opens the Agent Session alone, or the latest revision, for a link it cannot read", () => {
+    assert.deepEqual(parseRoute("#/s/abc/artifact"), { sessionId: "abc" });
+    assert.deepEqual(parseRoute("#/s/abc/artifact/a1/r0"), { sessionId: "abc", artifact: { artifactId: "a1" } });
+    assert.deepEqual(parseRoute("#/s/abc/artifact/a1/three"), { sessionId: "abc", artifact: { artifactId: "a1" } });
+  });
+
+  it("keeps the Settings beside it", () => {
+    const route: Route = { sessionId: "abc", artifact: { artifactId: "a1", revision: 2 }, settings: "general" };
+    assert.deepEqual(parseRoute(formatRoute(route)), route);
+  });
+});

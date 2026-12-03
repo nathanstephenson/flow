@@ -435,7 +435,7 @@ function useFilteredKeys(view: AgentSessionView, keys: readonly string[], query:
   }, [view, keys, query, cache, filtered]);
 }
 
-/** The tool rows carrying Shown Images: they are drawn as images, so a Tool Chain must not fold them. */
+/** The tool rows carrying Shown Images or Artifacts: they are drawn as content, so a Tool Chain must not fold them. */
 function useShownImageRows(view: AgentSessionView, keys: readonly string[]): ReadonlySet<string> {
   const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
   const snapshot = useCallback(
@@ -444,7 +444,7 @@ function useShownImageRows(view: AgentSessionView, keys: readonly string[]): Rea
         .filter((key) => {
           if (!key.startsWith("tool:")) return false;
           const entry = view.getEntry(key);
-          return entry?.kind === "tool" && entry.shown !== undefined;
+          return entry?.kind === "tool" && (entry.shown !== undefined || entry.artifact !== undefined);
         })
         .join("\n"),
     [view, keys],

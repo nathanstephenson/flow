@@ -45,6 +45,9 @@ function spies() {
     create: async (input, signal) => { calls.push({ method: "create", input, signal }); return { result: "create", sessionId }; },
     send: async (input, signal) => { calls.push({ method: "send", input, signal }); return { result: "send", accepted: true }; },
     showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, signal }); return { result: "showImage" }; },
+    showArtifact: async (input, callId, signal) => { calls.push({ method: "showArtifact", input: { input, callId }, signal }); return { result: "showArtifact" }; },
+    artifactComments: async input => { calls.push({ method: "artifactComments", input }); return { result: "artifactComments" }; },
+    artifactReply: async (input, signal) => { calls.push({ method: "artifactReply", input, signal }); return { result: "artifactReply" }; },
   };
   return { calls, tools };
 }
@@ -169,3 +172,38 @@ test("worker denies raw show_image RPC without session tools", async t => {
   await assert.rejects(raw.session.prompt(JSON.stringify({ method: "session.show_image", input: { paths: ["a.png"] } })), /not enabled/);
   assert.deepEqual(calls, []);
 });
+
+const artifactId = "3f0e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f";
+const threadId = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
+
+for (const raw of [false, true]) {
+  test(`worker Artifact bridge carries the call id and validates arguments (${raw ? "raw RPC" : "adapter callbacks"})`, async t => {
+    const { calls, tools } = spies();
+    const { session, message } = await fixture(t, { sessionTools: tools }, raw);
+    const name = (method: string, rpc: string) => raw ? rpc : method;
+    await session.prompt(JSON.stringify({ method: name("showArtifact", "session.show_artifact"), input: { path: "plan.html", title: "Plan" }, callId: "call-a" }));
+    assert.deepEqual(calls.at(-1)!.input, { input: { path: "plan.html", title: "Plan" }, callId: "call-a" });
+    assert.ok(calls.at(-1)!.signal instanceof AbortSignal);
+    assert.deepEqual(message("result"), { result: "showArtifact" });
+    await session.prompt(JSON.stringify({ method: name("artifactComments", "session.artifact_comments"), input: { artifact: artifactId, unresolvedOnly: true } }));
+    assert.deepEqual(calls.at(-1)!.input, { artifact: artifactId, unresolvedOnly: true });
+    await session.prompt(JSON.stringify({ method: name("artifactReply", "session.artifact_reply"), input: { artifact: artifactId, thread: threadId, body: "Done", resolved: true } }));
+    assert.deepEqual(calls.at(-1)!.input, { artifact: artifactId, thread: threadId, body: "Done", resolved: true });
+    assert.ok(calls.at(-1)!.signal instanceof AbortSignal);
+    if (!raw) return;
+    const count = calls.length;
+    for (const [method, input, callId] of [
+      ["session.show_artifact", { path: "plan.html" }, "c"],
+      ["session.show_artifact", { path: "plan.html", title: "x".repeat(201) }, "c"],
+      ["session.show_artifact", { path: "plan.html", title: "T", artifact: "not-a-uuid" }, "c"],
+      ["session.show_artifact", { path: "plan.html", title: "T", extra: 1 }, "c"],
+      ["session.show_artifact", { path: "plan.html", title: "T" }, ""],
+      ["session.artifact_comments", { artifact: "nope" }, undefined],
+      ["session.artifact_reply", { artifact: artifactId, thread: threadId }, undefined],
+      ["session.artifact_reply", { artifact: artifactId, thread: "x", body: "hi" }, undefined],
+    ] as const) {
+      await assert.rejects(session.prompt(JSON.stringify({ method, input, ...(callId === undefined ? {} : { callId }) })));
+    }
+    assert.equal(calls.length, count);
+  });
+}

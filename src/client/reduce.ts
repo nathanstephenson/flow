@@ -114,6 +114,11 @@ export type Entry = ({ rewound?: true }) & (
       todos?: TodoItem[];
       /** Where this was a `show_image` call: the Shown Images it put in the transcript, by Attachment-style id. */
       shown?: { images: string[]; caption?: string };
+      /**
+       * Where this was a `show_artifact` call: the Artifact Revision it put in the transcript. The
+       * document itself is fetched by id when the reader opens it; the comments are not here at all.
+       */
+      artifact?: { artifactId: string; revision: number; title: string };
     }
   /**
    * One Subagent (ADR 0015). `id` is the spawning tool call's id, so this Entry and the `tool`
@@ -495,7 +500,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
       };
 
     case "tool_started": {
-      // A `shown_image` can be logged before the backend reports the call it came from.
+      // A `shown_image` or `shown_artifact` can be logged before the backend reports the call it came from.
       const shown = state.entries.find((entry) => entry.kind === "tool" && entry.id === event.callId);
       return {
         ...state,
@@ -507,6 +512,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
           status: "running",
           ...producerOf(event),
           ...(shown?.kind === "tool" && shown.shown ? { shown: shown.shown } : {}),
+          ...(shown?.kind === "tool" && shown.artifact ? { artifact: shown.artifact } : {}),
         }),
       };
     }
@@ -519,6 +525,17 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
         entries: known
           ? patchTool(state.entries, event.callId, (tool) => ({ ...tool, shown }))
           : [...state.entries, { kind: "tool", id: event.callId, name: "show_image", input: {}, status: "complete", shown }],
+      };
+    }
+
+    case "shown_artifact": {
+      const artifact = { artifactId: event.artifactId, revision: event.revision, title: event.title };
+      const known = state.entries.some((entry) => entry.kind === "tool" && entry.id === event.callId);
+      return {
+        ...state,
+        entries: known
+          ? patchTool(state.entries, event.callId, (tool) => ({ ...tool, artifact }))
+          : [...state.entries, { kind: "tool", id: event.callId, name: "show_artifact", input: {}, status: "complete", artifact }],
       };
     }
 

@@ -11,6 +11,7 @@ import { ConfigError } from "./config.ts";
 import { gh } from "./github.ts";
 import { githubImage } from "./github-image.ts";
 import { workflowRoutes } from './workflow-routes.ts';
+import { artifactRoutes } from './artifact-routes.ts';
 import { workflowScheduleRoutes } from './workflow-schedule-routes.ts';
 import { workflowBuilderRoutes } from './workflow-builder-routes.ts';
 import { workflowMcpAuthoringRoutes } from './workflow-mcp-authoring-routes.ts';
@@ -685,6 +686,9 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     sendAttachment(response, options.store, attachmentMatch[1] ?? "", attachmentMatch[2] ?? "");
     return;
   }
+
+  if (await artifactRoutes(request, response, url.pathname, options.host.artifacts,
+    authentication.kind === "browser" && options.oidc ? { oidc: options.oidc, browserSessionId: authentication.sessionId } : undefined)) return;
 
   if (request.method === "GET" && url.pathname === "/api/github-image") {
     const image = await githubImage(url.searchParams.get("url") ?? "", () => gh(homedir(), ["auth", "token"])).catch(() => null);
