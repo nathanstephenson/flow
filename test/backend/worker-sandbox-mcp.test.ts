@@ -43,6 +43,29 @@ test("an OAuth connection asks the host for a refreshed token after a 401 and re
   assert.deepEqual((await session.tools()[0]!.call({})).content, [{ type: "text", text: "hi" }]);
 });
 
+test("a direct OAuth connection in a scheduled worker uses the host token and never asks for a refresh", async (t) => {
+  const server = createServer((request, response) => {
+    if (request.headers.authorization !== "Bearer current") { response.writeHead(401).end(); return; }
+    const mcp = new McpServer({ name: "remote", version: "1" });
+    mcp.registerTool("hello", { inputSchema: {} }, async () => ({ content: [{ type: "text", text: "hi" }] }));
+    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+    response.on("close", () => { void transport.close(); void mcp.close(); });
+    void mcp.connect(transport as import("@modelcontextprotocol/sdk/shared/transport.js").Transport).then(() => transport.handleRequest(request, response));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const requests: boolean[] = [];
+  const session = new McpSession([{ id: "remote", name: "Remote", transport: "http", enabledByDefault: true,
+    url: `http://127.0.0.1:${address.port}/mcp`, headers: {}, oauth: true }], "/", undefined, true, undefined, undefined, undefined, "none", undefined,
+  async (_id, refresh) => { requests.push(refresh); return "current"; });
+  t.after(() => session.dispose());
+  await session.open();
+  assert.deepEqual(session.status(), [{ id: "remote", state: "connected", tools: 1 }]);
+  assert.ok(requests.length && requests.every(refresh => !refresh));
+});
+
 test("the host gives the worker only access tokens and refuses unknown or signed-out connections", async () => {
   const connection: McpConnection = { id: "remote", name: "Remote", transport: "http", enabledByDefault: true,
     url: "https://mcp.example.com/mcp", headers: { "X-Tenant": { secret: "TENANT" } }, oauth: true };

@@ -199,5 +199,6 @@ export function scheduleDriver(options: { host: SessionHost; config: ConfigStore
     },
     cleanup: cleanupResources,
     cleanupUnstarted,
+    redact: message => executions.redactRequestError(message),
   };
 }

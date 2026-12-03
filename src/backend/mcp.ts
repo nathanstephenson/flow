@@ -174,8 +174,9 @@ export class McpSession {
     this.stops.set(id, stop);
     try {
       // Direct workflow sessions never initiate login or replay a POST after a 401.
-      const tokens = this.direct && connection.transport === 'http' && connection.oauth ? await this.auth?.(connection).tokens() : undefined;
-      if (this.direct && connection.transport === 'http' && connection.oauth && !tokens?.access_token) {
+      const directOAuth = this.direct && connection.transport === 'http' && connection.oauth && !this.hostToken;
+      const tokens = directOAuth ? await this.auth?.(connection).tokens() : undefined;
+      if (directOAuth && !tokens?.access_token) {
         this.states.set(id, { id, state: 'failed', tools: 0 });
         return;
       }
@@ -255,7 +256,7 @@ export class McpSession {
             };
             if (!connection.oauth || !this.hostToken) return send();
             const response = await send(false);
-            if (response.status !== 401) return response;
+            if (response.status !== 401 || this.direct) return response;
             await response.body?.cancel();
             return send(true);
           },

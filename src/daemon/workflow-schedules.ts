@@ -20,6 +20,7 @@ export interface ScheduleDriver {
   cancel(occurrence: WorkflowOccurrence): Promise<void>;
   cleanup(occurrence: WorkflowOccurrence): Promise<void>;
   cleanupUnstarted?(occurrence: WorkflowOccurrence): Promise<void>;
+  redact?(message: string): string;
 }
 export class WorkflowScheduleService {
   readonly store: WorkflowScheduleStore;
@@ -206,8 +207,10 @@ export class WorkflowScheduleService {
       if (error instanceof ScheduledExecutionStarted) {
         this.persist({ ...saved, executionId: error.executionId, status: 'recovery-required', outcome: 'Launch bookkeeping failed after execution started; effects may have occurred. Recovery is required.' });
       } else if (saved.status === 'provisioning') {
+        const detail = signal.aborted ? undefined : this.driver.redact?.(error instanceof Error ? error.message : String(error));
+        if (detail) console.error(`Workflow Occurrence ${saved.id} launch failed: ${detail}`);
         this.persist({ ...saved, status: signal.aborted ? (this.stopped ? 'interrupted' : 'cancelled') : 'launch-failed', finishedAt: this.now(),
-          outcome: signal.aborted ? 'Provisioning stopped before execution.' : 'Scheduled launch failed validation or provisioning. Check the saved workflow, Project, runtime and MCP configuration.' });
+          outcome: signal.aborted ? 'Provisioning stopped before execution.' : detail ? `Scheduled launch failed: ${detail}` : 'Scheduled launch failed validation or provisioning. Check the saved workflow, Project, runtime and MCP configuration.' });
       }
     }
   }
