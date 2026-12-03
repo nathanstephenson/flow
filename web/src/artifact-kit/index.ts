@@ -7,6 +7,7 @@ import shadcnCss from "shadcn/tailwind.css?raw";
 import interFont from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?inline";
 
 import themeCss from "../theme.css?raw";
+import { installSquircleFallback } from "../lib/squircle-fallback";
 import * as accordion from "../components/ui/accordion";
 import * as alertDialog from "../components/ui/alert-dialog";
 import * as badge from "../components/ui/badge";
@@ -36,6 +37,7 @@ style.textContent = [
   themeCss,
 ].join("\n");
 document.head.append(style);
+if (!CSS.supports("corner-shape", "squircle")) installSquircleFallback(document.documentElement);
 
 const root = document.documentElement;
 const light = matchMedia("(prefers-color-scheme: light)");

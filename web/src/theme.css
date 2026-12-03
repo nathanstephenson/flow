@@ -214,3 +214,21 @@
     @apply font-sans;
   }
 }
+
+@supports not (corner-shape: squircle) {
+  :root {
+    --radius-scale: 0.571;
+  }
+}
+
+@supports (corner-shape: squircle) {
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+
+  .corner-round {
+    corner-shape: round;
+  }
+}
