@@ -29,7 +29,6 @@ export function ArtifactsPane({
         sessionId={sessionId}
         artifactId={artifactId}
         revision={revision}
-        layout="stacked"
         onRevision={(next) => onSelect(artifactId, next)}
         onBack={() => onSelect(undefined)}
         onFull={() => onFull(artifactId, revision)}

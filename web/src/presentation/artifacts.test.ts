@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { ArtifactThread } from "../../../src/protocol/artifacts.ts";
-import { anchorLabel, anchorsToShow, bridgeMessage, printAppendix, visibleThreads } from "./artifacts.ts";
+import { anchorLabel, anchorsToShow, bridgeMessage, pinGroups, printAppendix, visibleThreads } from "./artifacts.ts";
 
 const thread = (id: string, resolved: boolean, anchor?: ArtifactThread["anchor"]): ArtifactThread => ({
   id, revision: 1, resolved, ...(anchor ? { anchor } : {}),
@@ -17,19 +17,23 @@ describe("messages from an Artifact's frame", () => {
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "located", missing: ["a"] }, nonce), { type: "located", missing: ["a"] });
     const anchor = { kind: "text", quote: "q", prefix: "p", suffix: "s" };
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "select", anchor }, nonce), { type: "select", anchor });
+    const rects = [{ id: "a", top: 1, left: 2, width: 3, height: 4 }];
+    assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "rects", rects }, nonce), { type: "rects", rects });
     for (const bad of [
       { flow: "artifact", nonce: "other", type: "ready" },
       { flow: "other", nonce, type: "ready" },
       { flow: "artifact", nonce, type: "navigate", to: "https://example.com" },
       { flow: "artifact", nonce, type: "select", anchor: { kind: "element", selector: "#a" } },
       { flow: "artifact", nonce, type: "located", missing: [1] },
+      { flow: "artifact", nonce, type: "rects", rects: [{ id: "a", top: 1, left: 2, width: 3 }] },
+      { flow: "artifact", nonce, type: "rects", rects: [{ id: "a", top: Number.NaN, left: 2, width: 3, height: 4 }] },
       "ready", null,
     ]) assert.equal(bridgeMessage(bad, nonce), undefined, JSON.stringify(bad));
     assert.equal(bridgeMessage({ flow: "artifact", nonce: "", type: "ready" }, ""), undefined, "no nonce is no trust");
   });
 });
 
-describe("the comment sidebar", () => {
+describe("the comment list", () => {
   it("names what a thread is about", () => {
     assert.equal(anchorLabel(undefined), "General comment");
     assert.equal(anchorLabel({ kind: "text", quote: "  a\nquote ", prefix: "", suffix: "" }), "“a quote”");
@@ -47,6 +51,23 @@ describe("the comment sidebar", () => {
   it("highlights only threads with an anchor", () => {
     const anchor = { kind: "element" as const, selector: "#a" };
     assert.deepEqual(anchorsToShow([thread("a", false), thread("b", false, anchor)]), [{ id: "b", anchor }]);
+  });
+});
+
+describe("pins on the Artifact", () => {
+  const anchor = { kind: "element" as const, selector: "#a" };
+  const rect = (id: string, top: number) => ({ id, top, left: 0, width: 10, height: 10 });
+
+  it("puts threads on the same target under one pin, and leaves out what has no place", () => {
+    const threads = [thread("a", false, anchor), thread("b", false, anchor), thread("c", false, anchor), thread("d", false), thread("e", false, anchor)];
+    const pins = pinGroups(threads, [rect("a", 5), rect("b", 5.2), rect("c", 50), rect("", 5)], "open");
+    assert.deepEqual(pins.map((pin) => pin.threads.map((each) => each.id)), [["a", "b"], ["c"]]);
+  });
+
+  it("shows resolved threads only when asked", () => {
+    const threads = [thread("a", true, anchor)];
+    assert.deepEqual(pinGroups(threads, [rect("a", 5)], "open"), []);
+    assert.equal(pinGroups(threads, [rect("a", 5)], "all").length, 1);
   });
 });
 

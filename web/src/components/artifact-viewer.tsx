@@ -1,5 +1,5 @@
 import { ChevronLeft, Crosshair, Expand, FileText, MessageSquare, Printer, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ArtifactAnchor, ArtifactSummary, ArtifactThread } from "../../../src/protocol/artifacts.ts";
 import {
@@ -16,8 +16,11 @@ import {
   anchorLabel,
   anchorsToShow,
   bridgeMessage,
+  pinGroups,
   printAppendix,
   visibleThreads,
+  type AnchorRect,
+  type PinGroup,
   type PrintComments,
   type ThreadFilter,
 } from "@/presentation/artifacts.ts";
@@ -29,6 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
@@ -43,14 +47,13 @@ import { cn } from "@/lib/utils.ts";
  * `postMessage`, and a message counts only when it came from the frame's own window with this
  * render's nonce.
  *
- * Shared by the Artifacts Dock pane (`layout="stacked"`, comments under the document) and the full
- * screen route (`layout="side"`, comments beside it).
+ * Shared by the Artifacts Dock pane and the full screen route. An anchored thread shows as a pin on
+ * its target; the toolbar's Comments popover holds the threads that have no place in the frame.
  */
 export function ArtifactViewer({
   sessionId,
   artifactId,
   revision,
-  layout,
   onRevision,
   onBack,
   onFull,
@@ -60,7 +63,6 @@ export function ArtifactViewer({
   artifactId: string;
   /** Undefined for the latest revision. */
   revision: number | undefined;
-  layout: "stacked" | "side";
   onRevision: (revision: number | undefined) => void;
   onBack?: () => void;
   onFull?: () => void;
@@ -99,8 +101,11 @@ export function ArtifactViewer({
   const [outdated, setOutdated] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<ArtifactAnchor>();
   const [elementMode, setElementMode] = useState(false);
-  const [active, setActive] = useState<string>();
   const [filter, setFilter] = useState<ThreadFilter>("open");
+  const [rects, setRects] = useState<AnchorRect[]>([]);
+  const [openPin, setOpenPin] = useState<string>();
+  const [hoverPin, setHoverPin] = useState<string>();
+  const pendingAnchor = useRef<HTMLDivElement>(null);
 
   const post = useCallback((message: Record<string, unknown>) => {
     if (!document) return;
@@ -117,6 +122,7 @@ export function ArtifactViewer({
     setReady(false);
     setOutdated(new Set());
     setPending(undefined);
+    setRects([]);
   }, [document, reset]);
   const onLoad = useCallback(() => {
     loads.current += 1;
@@ -134,7 +140,7 @@ export function ArtifactViewer({
       if (message.type === "ready") setReady(true);
       else if (message.type === "located") setOutdated(new Set(message.missing));
       else if (message.type === "select" || message.type === "element") setPending(message.anchor);
-      else if (message.type === "activate") setActive(message.id);
+      else if (message.type === "rects") setRects(message.rects);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -147,6 +153,16 @@ export function ArtifactViewer({
   useEffect(() => {
     if (ready) post({ type: "mode", element: elementMode });
   }, [ready, elementMode, post]);
+  useEffect(() => {
+    if (ready && pending === undefined) post({ type: "unpick" });
+  }, [ready, pending, post]);
+
+  const pins = pinGroups(threads ?? [], rects, filter);
+  const outlined = pins.find((pin) => pin.key === (hoverPin ?? openPin))?.threads.map((thread) => thread.id).join(" ") ?? "";
+  useEffect(() => {
+    if (ready) post({ type: "hover", ids: outlined === "" ? [] : outlined.split(" ") });
+  }, [ready, outlined, post]);
+  const pendingRect = rects.find((rect) => rect.id === "");
 
   const print = (which: PrintComments) => {
     if (!ready) return;
@@ -168,7 +184,43 @@ export function ArtifactViewer({
       : [...(threads ?? []), thread]);
   };
 
-  const shown = visibleThreads(threads ?? [], filter);
+  const comment = async (body: string, anchor: ArtifactAnchor | undefined) => {
+    if (shownRevision === undefined) return false;
+    const thread = await run(() => startThread(sessionId, artifactId, { body, revision: shownRevision, ...(anchor ? { anchor } : {}) }));
+    if (!thread) return false;
+    merge(thread);
+    setPending(undefined);
+    return true;
+  };
+
+  const threadView = (thread: ArtifactThread) => (
+    <ThreadView
+      key={thread.id}
+      thread={thread}
+      outdated={outdated.has(thread.id)}
+      onReply={async (body) => {
+        if (shownRevision === undefined) return false;
+        const updated = await run(() => replyToThread(sessionId, artifactId, thread.id, { body, revision: shownRevision }));
+        if (updated) merge(updated);
+        return updated !== undefined;
+      }}
+      onResolve={async (resolved) => {
+        const updated = await run(() => setResolved(sessionId, artifactId, thread.id, resolved));
+        if (updated) merge(updated);
+      }}
+      onDelete={async (commentId) => {
+        const done = await run(async () => { await deleteComment(sessionId, artifactId, thread.id, commentId); return true; });
+        if (!done) return;
+        const comments = thread.comments.filter((comment) => comment.id !== commentId);
+        replace(comments.length === 0
+          ? (threads ?? []).filter((each) => each.id !== thread.id)
+          : (threads ?? []).map((each) => (each.id === thread.id ? { ...thread, comments } : each)));
+      }}
+    />
+  );
+
+  const pinned = new Set(pins.flatMap((pin) => pin.threads.map((thread) => thread.id)));
+  const unpinned = visibleThreads(threads ?? [], filter).filter((thread) => !pinned.has(thread.id));
   const open = (threads ?? []).filter((thread) => !thread.resolved).length;
 
   return (
@@ -202,6 +254,36 @@ export function ArtifactViewer({
         ) : shownRevision !== undefined ? (
           <span className="shrink-0 text-xs text-muted-foreground">Revision {shownRevision}</span>
         ) : null}
+        <Popover>
+          <PopoverTrigger
+            render={(
+              <Button variant="ghost" size="sm" aria-label={`Comments, ${open} open`} title="Comments">
+                <MessageSquare aria-hidden />
+                {open}
+              </Button>
+            )}
+          />
+          <PopoverContent align="end" className="w-96">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="font-medium">Comments</span>
+              <span className="text-xs text-muted-foreground">{open} open</span>
+              <Button
+                variant="ghost"
+                size="xs"
+                className="ml-auto"
+                onClick={() => setFilter((value) => (value === "open" ? "all" : "open"))}
+              >
+                {filter === "open" ? "Show resolved" : "Hide resolved"}
+              </Button>
+            </div>
+            <NewComment anchor={undefined} disabled={shownRevision === undefined} onSubmit={(body) => comment(body, undefined)} />
+            {threads?.length === 0 ? (
+              <p className="mt-3 text-muted-foreground">Select text in the Artifact, or Alt-click an element, to comment on it.</p>
+            ) : unpinned.length > 0 ? (
+              <ul className="mt-3 flex flex-col gap-3 divide-y border-t pt-3">{unpinned.map(threadView)}</ul>
+            ) : null}
+          </PopoverContent>
+        </Popover>
         <Button
           variant={elementMode ? "secondary" : "ghost"}
           size="icon-sm"
@@ -235,13 +317,13 @@ export function ArtifactViewer({
         ) : null}
       </div>
 
-      <div className={cn("flex min-h-0 flex-1", layout === "side" ? "flex-row" : "flex-col")}>
-        <div className={cn("relative min-h-0 min-w-0 bg-white", layout === "side" ? "flex-1" : "h-[55%] shrink-0 border-b")}>
-          {failure ? (
-            <p className="p-4 text-sm text-destructive">{failure}</p>
-          ) : navigatedAway ? (
-            <p className="p-4 text-sm text-muted-foreground">This Artifact kept navigating away from itself, so it was stopped.</p>
-          ) : document ? (
+      <div className="relative min-h-0 min-w-0 flex-1 bg-white">
+        {failure ? (
+          <p className="p-4 text-sm text-destructive">{failure}</p>
+        ) : navigatedAway ? (
+          <p className="p-4 text-sm text-muted-foreground">This Artifact kept navigating away from itself, so it was stopped.</p>
+        ) : document ? (
+          <>
             <iframe
               key={`${document.nonce}-${reset}`}
               ref={frame}
@@ -252,94 +334,95 @@ export function ArtifactViewer({
               onLoad={onLoad}
               className="absolute inset-0 size-full border-0"
             />
-          ) : (
-            <p className="p-4 text-sm text-muted-foreground">Loading…</p>
-          )}
-        </div>
-
-        <aside
-          aria-label="Comments"
-          className={cn("flex min-h-0 min-w-0 flex-col bg-background", layout === "side" ? "w-96 shrink-0 border-l" : "flex-1")}
-        >
-          <div className="flex items-center gap-2 border-b px-3 py-1.5">
-            <MessageSquare aria-hidden className="size-4 text-muted-foreground" />
-            <span className="text-sm font-medium">Comments</span>
-            <span className="text-xs text-muted-foreground">{open} open</span>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="ml-auto"
-              onClick={() => setFilter((value) => (value === "open" ? "all" : "open"))}
-            >
-              {filter === "open" ? "Show resolved" : "Hide resolved"}
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-auto p-3">
-            <NewComment
-              pending={pending}
-              onClear={() => setPending(undefined)}
-              disabled={shownRevision === undefined}
-              onSubmit={async (body) => {
-                if (shownRevision === undefined) return false;
-                const thread = await run(() => startThread(sessionId, artifactId, { body, revision: shownRevision, ...(pending ? { anchor: pending } : {}) }));
-                if (!thread) return false;
-                merge(thread);
-                setPending(undefined);
-                return true;
-              }}
-            />
-            {threads === undefined ? null : shown.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">
-                {threads.length === 0
-                  ? "No comments yet. Select text in the Artifact, or Alt-click an element, to comment on it."
-                  : "No open comments."}
-              </p>
-            ) : (
-              <ul className="mt-3 flex flex-col gap-3">
-                {shown.map((thread) => (
-                  <ThreadView
-                    key={thread.id}
-                    thread={thread}
-                    active={thread.id === active}
-                    outdated={outdated.has(thread.id)}
-                    onLocate={() => { setActive(thread.id); post({ type: "scroll", id: thread.id }); }}
-                    onReply={async (body) => {
-                      if (shownRevision === undefined) return false;
-                      const updated = await run(() => replyToThread(sessionId, artifactId, thread.id, { body, revision: shownRevision }));
-                      if (updated) merge(updated);
-                      return updated !== undefined;
-                    }}
-                    onResolve={async (resolved) => {
-                      const updated = await run(() => setResolved(sessionId, artifactId, thread.id, resolved));
-                      if (updated) merge(updated);
-                    }}
-                    onDelete={async (commentId) => {
-                      const done = await run(async () => { await deleteComment(sessionId, artifactId, thread.id, commentId); return true; });
-                      if (!done) return;
-                      const comments = thread.comments.filter((comment) => comment.id !== commentId);
-                      replace(comments.length === 0
-                        ? (threads ?? []).filter((each) => each.id !== thread.id)
-                        : (threads ?? []).map((each) => (each.id === thread.id ? { ...thread, comments } : each)));
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-        </aside>
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              {pins.map((pin) => (
+                <Pin
+                  key={pin.key}
+                  pin={pin}
+                  open={pin.key === openPin}
+                  onOpenChange={(next) => setOpenPin(next ? pin.key : undefined)}
+                  onHover={(hovered) => setHoverPin(hovered ? pin.key : undefined)}
+                >
+                  {pin.threads.map(threadView)}
+                </Pin>
+              ))}
+              {pendingRect ? <div ref={pendingAnchor} className="absolute" style={box(pendingRect)} /> : null}
+            </div>
+            <Popover open={pending !== undefined && pendingRect !== undefined} onOpenChange={(next) => { if (!next) setPending(undefined); }}>
+              <PopoverContent anchor={pendingAnchor} align="start">
+                <NewComment anchor={pending} disabled={shownRevision === undefined} onSubmit={(body) => comment(body, pending)} />
+              </PopoverContent>
+            </Popover>
+          </>
+        ) : (
+          <p className="p-4 text-sm text-muted-foreground">Loading…</p>
+        )}
       </div>
     </div>
   );
 }
 
+function box(rect: AnchorRect) {
+  return { top: rect.top, left: rect.left, width: rect.width, height: rect.height };
+}
+
+function Pin({
+  pin,
+  open,
+  onOpenChange,
+  onHover,
+  children,
+}: {
+  pin: PinGroup;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onHover: (hovered: boolean) => void;
+  children: ReactNode;
+}) {
+  const { rect } = pin;
+  const top = rect.top + rect.height > 0 ? Math.max(rect.top, 12) : rect.top;
+  const resolved = pin.threads.every((thread) => thread.resolved);
+  const pressed = useRef(false);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next, { reason }) => {
+        if (next) pressed.current = reason === "trigger-press";
+        else if (reason === "trigger-press" && !pressed.current) { pressed.current = true; return; }
+        else if (reason === "trigger-hover" && pressed.current) return;
+        else pressed.current = false;
+        onOpenChange(next);
+      }}
+    >
+      <PopoverTrigger
+        openOnHover
+        delay={150}
+        closeDelay={200}
+        onMouseEnter={() => onHover(true)}
+        onMouseLeave={() => onHover(false)}
+        aria-label={pin.threads.length === 1 ? "Comment" : `${pin.threads.length} comments`}
+        className={cn(
+          "pointer-events-auto absolute flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-0.5 rounded-full border bg-background px-1 text-xs text-foreground shadow-sm hover:bg-muted",
+          resolved ? "opacity-60" : null,
+        )}
+        style={{ top, left: `clamp(12px, ${rect.left + rect.width}px, calc(100% - 28px))` }}
+      >
+        <MessageSquare aria-hidden className="size-3.5" />
+        {pin.threads.length > 1 ? pin.threads.length : null}
+      </PopoverTrigger>
+      <PopoverContent align="end">
+        <ul className="flex flex-col gap-3 divide-y">{children}</ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function NewComment({
-  pending,
-  onClear,
+  anchor,
   disabled,
   onSubmit,
 }: {
-  pending: ArtifactAnchor | undefined;
-  onClear: () => void;
+  anchor: ArtifactAnchor | undefined;
   disabled: boolean;
   onSubmit: (body: string) => Promise<boolean>;
 }) {
@@ -353,22 +436,16 @@ function NewComment({
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex min-h-6 items-center gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">{pending ? `On ${anchorLabel(pending, 60)}` : "General comment"}</span>
-        {pending ? (
-          <Button variant="ghost" size="icon-xs" onClick={onClear} aria-label="Comment generally instead" title="Comment generally instead">
-            <X aria-hidden />
-          </Button>
-        ) : null}
-      </div>
+      <span className="truncate text-xs text-muted-foreground">{anchor ? `On ${anchorLabel(anchor, 60)}` : "General comment"}</span>
       <Textarea
         value={body}
         onChange={(event) => setBody(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); }
         }}
-        placeholder={pending ? "Comment on this…" : "Leave a comment…"}
+        placeholder={anchor ? "Comment on this…" : "Leave a comment…"}
         aria-label="New comment"
+        autoFocus={anchor !== undefined}
         className="min-h-16 text-sm"
         disabled={disabled}
       />
@@ -381,49 +458,23 @@ function NewComment({
 
 function ThreadView({
   thread,
-  active,
   outdated,
-  onLocate,
   onReply,
   onResolve,
   onDelete,
 }: {
   thread: ArtifactThread;
-  active: boolean;
   outdated: boolean;
-  onLocate: () => void;
   onReply: (body: string) => Promise<boolean>;
   onResolve: (resolved: boolean) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
 }) {
   const [reply, setReply] = useState("");
   const [replying, setReplying] = useState(false);
-  const item = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (active) item.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [active]);
   return (
-    <li
-      ref={item}
-      className={cn(
-        "rounded-lg border p-2.5 text-sm",
-        active ? "border-ring" : "border-border",
-        thread.resolved ? "opacity-70" : null,
-      )}
-    >
+    <li className={cn("pt-3 text-sm first:pt-0", thread.resolved ? "opacity-70" : null)}>
       <div className="mb-1.5 flex items-start gap-2">
-        {thread.anchor ? (
-          <button
-            type="button"
-            onClick={onLocate}
-            className="min-w-0 flex-1 truncate text-left text-xs text-muted-foreground hover:text-foreground"
-            title="Show in the Artifact"
-          >
-            {anchorLabel(thread.anchor)}
-          </button>
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">General comment</span>
-        )}
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{anchorLabel(thread.anchor)}</span>
         {outdated ? <Badge variant="outline" title="Not found in this revision">Outdated</Badge> : null}
         {thread.resolved ? <Badge variant="secondary">Resolved</Badge> : null}
       </div>

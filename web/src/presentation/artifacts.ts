@@ -3,8 +3,12 @@ import { parseArtifactAnchor } from "../../../src/protocol/artifacts.ts";
 
 /**
  * The Artifact viewer's decisions, DOM-free (ADR 0051): which messages from the sandboxed frame are
- * believed, how an anchor is named in the sidebar and the printed appendix, and which threads show.
+ * believed, how an anchor is named in the viewer and the printed appendix, and which threads show
+ * where.
  */
+
+/** Where an anchor is in the frame's viewport. The id `""` is the target picked last. */
+export type AnchorRect = { id: string; top: number; left: number; width: number; height: number };
 
 /** What the bridge in the frame may say. Anything else is dropped. */
 export type BridgeMessage =
@@ -12,7 +16,7 @@ export type BridgeMessage =
   | { type: "select"; anchor: ArtifactAnchor }
   | { type: "element"; anchor: ArtifactAnchor }
   | { type: "located"; missing: string[] }
-  | { type: "activate"; id: string };
+  | { type: "rects"; rects: AnchorRect[] };
 
 /**
  * A message from the frame, if it is one. The caller has already checked that it came from the
@@ -36,14 +40,26 @@ export function bridgeMessage(data: unknown, nonce: string): BridgeMessage | und
       return Array.isArray(message.missing) && message.missing.every((id) => typeof id === "string")
         ? { type: "located", missing: (message.missing as string[]).slice(0, 1000) }
         : undefined;
-    case "activate":
-      return typeof message.id === "string" && message.id.length <= 100 ? { type: "activate", id: message.id } : undefined;
+    case "rects": {
+      if (!Array.isArray(message.rects) || message.rects.length > 1001) return undefined;
+      const rects = message.rects.map(anchorRect);
+      return rects.every((rect) => rect !== undefined) ? { type: "rects", rects: rects as AnchorRect[] } : undefined;
+    }
     default:
       return undefined;
   }
 }
 
-/** How the sidebar and the appendix name what a thread is about. */
+function anchorRect(data: unknown): AnchorRect | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { id, top, left, width, height } = data as Record<string, unknown>;
+  if (typeof id !== "string" || id.length > 100) return undefined;
+  const numbers = [top, left, width, height];
+  if (!numbers.every((value) => typeof value === "number" && Number.isFinite(value))) return undefined;
+  return { id, top: top as number, left: left as number, width: width as number, height: height as number };
+}
+
+/** How the viewer and the appendix name what a thread is about. */
 export function anchorLabel(anchor: ArtifactAnchor | undefined, max = 80): string {
   if (anchor === undefined) return "General comment";
   const clip = (text: string) => {
@@ -78,4 +94,21 @@ export function printAppendix(threads: readonly ArtifactThread[], which: PrintCo
 /** The anchors the frame should highlight: every visible thread that has one. */
 export function anchorsToShow(threads: readonly ArtifactThread[]): { id: string; anchor: ArtifactAnchor }[] {
   return threads.flatMap((thread) => (thread.anchor ? [{ id: thread.id, anchor: thread.anchor }] : []));
+}
+
+export type PinGroup = { key: string; rect: AnchorRect; threads: ArtifactThread[] };
+
+/** One pin for each place in the frame that visible threads are anchored to. */
+export function pinGroups(threads: readonly ArtifactThread[], rects: readonly AnchorRect[], filter: ThreadFilter): PinGroup[] {
+  const where = new Map(rects.filter((rect) => rect.id !== "").map((rect) => [rect.id, rect]));
+  const groups = new Map<string, PinGroup>();
+  for (const thread of visibleThreads(threads, filter)) {
+    const rect = where.get(thread.id);
+    if (!thread.anchor || !rect) continue;
+    const place = [rect.top, rect.left, rect.width, rect.height].map(Math.round).join(",");
+    const group = groups.get(place);
+    if (group) group.threads.push(thread);
+    else groups.set(place, { key: thread.id, rect, threads: [thread] });
+  }
+  return [...groups.values()];
 }

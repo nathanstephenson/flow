@@ -12,9 +12,12 @@ import { cssPath, locateTextAnchor, textAnchorAt, textSnippet } from "./artifact
  * Messages, all `{ flow: "artifact", nonce, type, ... }`:
  * - to the parent: `ready`; `select` with a text anchor when a selection ends; `element` with an
  *   element anchor on Alt-click or a click in element mode; `located` with the ids of anchors it
- *   could not find; `activate` with the id of a highlight that was clicked.
- * - from the parent: `anchors` (`[{ id, anchor }]`, replacing every highlight), `mode`
- *   (`{ element }`), `scroll` (`{ id }`), and `print` (`{ appendix?: [{ label, anchor?, comments }] }`).
+ *   could not find; `rects` (`[{ id, top, left, width, height }]`) with where each located anchor is
+ *   in the frame's viewport, and the target picked last under the id `""`, sent again on scroll and
+ *   resize.
+ * - from the parent: `anchors` (`[{ id, anchor }]`, replacing every anchor), `mode` (`{ element }`),
+ *   `hover` (`{ ids }`, the anchors to outline), `unpick`, and `print`
+ *   (`{ appendix?: [{ label, anchor?, comments }] }`).
  *
  * The anchor helpers are pasted in from `artifact-anchors.ts` by their source text, which is why
  * they are self-contained; the rest is plain ES2020 written here as a string, so what runs in the
@@ -37,6 +40,10 @@ const BRIDGE_BODY = String.raw`
 var parentWindow = window.parent;
 var elementMode = false;
 var current = [];
+var targets = {};
+var picked = null;
+var hovered = null;
+var outlined = [];
 function post(message) {
   message.flow = "artifact";
   message.nonce = NONCE;
@@ -97,30 +104,49 @@ function reportSelection() {
   if (anchor.quote.trim() === "") return;
   if (anchor.quote.length > 2000) anchor.quote = anchor.quote.slice(0, 2000);
   anchor.kind = "text";
+  unpick();
+  picked = range.cloneRange();
   post({ type: "select", anchor: anchor });
+  scheduleRects();
 }
 document.addEventListener("mouseup", function () { setTimeout(reportSelection, 0); });
+function pickable(target) {
+  return target.closest("mark[data-flow-anchor]") ? target.parentElement || target : target;
+}
+function setHovered(element) {
+  if (hovered) hovered.removeAttribute("data-flow-hover");
+  hovered = element;
+  if (hovered) hovered.setAttribute("data-flow-hover", "");
+}
+document.addEventListener("mouseover", function (event) {
+  if (elementMode && event.target instanceof Element) setHovered(pickable(event.target));
+}, true);
+document.addEventListener("mouseout", function (event) { if (!event.relatedTarget) setHovered(null); }, true);
+function unpick() {
+  if (picked && picked.removeAttribute) picked.removeAttribute("data-flow-picked");
+  picked = null;
+}
 document.addEventListener("keyup", function (event) { if (event.shiftKey || event.key === "Shift") reportSelection(); });
 document.addEventListener("click", function (event) {
   var target = event.target;
   if (!(target instanceof Element)) return;
-  var mark = target.closest("[data-flow-anchor]");
-  if (!(event.altKey || elementMode)) {
-    if (mark) post({ type: "activate", id: mark.getAttribute("data-flow-anchor") });
-    return;
-  }
+  if (!(event.altKey || elementMode)) return;
   event.preventDefault();
   event.stopPropagation();
   // A selection left over from before would otherwise be reported after this click, by the mouseup
   // that preceded it, and replace the element the reader just chose.
   var leftover = window.getSelection();
   if (leftover) leftover.removeAllRanges();
-  var element = target.closest("mark[data-flow-anchor]") ? target.parentElement || target : target;
+  var element = pickable(target);
+  unpick();
+  picked = element;
+  element.setAttribute("data-flow-picked", "");
   var selector = cssPath(element);
   var anchor = { kind: "element", selector: selector.slice(0, 1000) };
   var snippet = textSnippet(element.textContent || "");
   if (snippet) anchor.text = snippet;
   post({ type: "element", anchor: anchor });
+  scheduleRects();
 }, true);
 function unwrap() {
   var marks = document.querySelectorAll("mark[data-flow-anchor]");
@@ -148,6 +174,7 @@ function wrapRange(id, start, end) {
     if (!node.parentNode) continue;
     var mark = document.createElement("mark");
     mark.setAttribute("data-flow-anchor", id);
+    targets[id].push(mark);
     node.parentNode.insertBefore(mark, node);
     mark.appendChild(node);
     index = textNodes();
@@ -158,6 +185,7 @@ function wrapRange(id, start, end) {
 }
 function locate(id, anchor) {
   if (!anchor) return true;
+  targets[id] = [];
   if (anchor.kind === "text") {
     var found = locateTextAnchor(textNodes().text, anchor);
     if (!found) return false;
@@ -170,6 +198,7 @@ function locate(id, anchor) {
     var wanted = anchor.text ? textSnippet(anchor.text, 40) : "";
     if (element && (!wanted || textSnippet(element.textContent || "").indexOf(wanted) !== -1)) {
       element.setAttribute("data-flow-anchor-element", id);
+      targets[id].push(element);
       return true;
     }
     if (!wanted) return false;
@@ -184,19 +213,60 @@ function locate(id, anchor) {
 function show(anchors) {
   current = anchors || [];
   unwrap();
+  targets = {};
+  outlined = [];
   var missing = [];
   for (var i = 0; i < current.length; i++) {
     if (!locate(current[i].id, current[i].anchor)) missing.push(current[i].id);
   }
   post({ type: "located", missing: missing });
+  scheduleRects();
 }
-function scrollTo(id) {
-  var target = document.querySelector('[data-flow-anchor="' + String(id).replace(/[^A-Za-z0-9-]/g, "") + '"], [data-flow-anchor-element="' + String(id).replace(/[^A-Za-z0-9-]/g, "") + '"]');
-  if (!target) return;
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
-  target.setAttribute("data-flow-anchor-active", "");
-  setTimeout(function () { target.removeAttribute("data-flow-anchor-active"); }, 1500);
+function outline(ids) {
+  for (var i = 0; i < outlined.length; i++) outlined[i].removeAttribute("data-flow-anchor-hover");
+  outlined = [];
+  for (var j = 0; j < (ids || []).length; j++) {
+    var list = targets[ids[j]] || [];
+    for (var k = 0; k < list.length; k++) {
+      list[k].setAttribute("data-flow-anchor-hover", "");
+      outlined.push(list[k]);
+    }
+  }
 }
+function boxOf(list) {
+  var top = Infinity, left = Infinity, right = -Infinity, bottom = -Infinity;
+  for (var i = 0; i < list.length; i++) {
+    var boxes = list[i].getClientRects();
+    for (var j = 0; j < boxes.length; j++) {
+      var box = boxes[j];
+      if (box.width === 0 && box.height === 0) continue;
+      top = Math.min(top, box.top);
+      left = Math.min(left, box.left);
+      right = Math.max(right, box.right);
+      bottom = Math.max(bottom, box.bottom);
+    }
+  }
+  return top === Infinity ? null : { top: top, left: left, width: right - left, height: bottom - top };
+}
+function postRects() {
+  var rects = [];
+  for (var id in targets) {
+    var box = boxOf(targets[id]);
+    if (box) { box.id = id; rects.push(box); }
+  }
+  var pickedBox = picked ? boxOf([picked]) : null;
+  if (pickedBox) { pickedBox.id = ""; rects.push(pickedBox); }
+  post({ type: "rects", rects: rects });
+}
+var rectsQueued = false;
+function scheduleRects() {
+  if (rectsQueued) return;
+  rectsQueued = true;
+  requestAnimationFrame(function () { rectsQueued = false; postRects(); });
+}
+document.addEventListener("scroll", scheduleRects, true);
+window.addEventListener("resize", scheduleRects);
+if (typeof ResizeObserver === "function") new ResizeObserver(scheduleRects).observe(document.documentElement);
 function appendix(entries) {
   var old = document.querySelector("[data-flow-appendix]");
   if (old && old.parentNode) old.parentNode.removeChild(old);
@@ -229,14 +299,14 @@ function appendix(entries) {
 }
 var style = document.createElement("style");
 style.textContent = [
-  "mark[data-flow-anchor]{background:rgba(250,204,21,.45);color:inherit;border-radius:2px;cursor:pointer}",
-  "[data-flow-anchor-element]{outline:2px solid rgba(250,204,21,.9);outline-offset:2px}",
-  "[data-flow-anchor-active]{outline:2px solid rgba(59,130,246,.9)!important}",
+  "mark[data-flow-anchor]{background:none;color:inherit;border-radius:2px}",
+  "[data-flow-hover],[data-flow-anchor-hover],[data-flow-picked]{outline:1px solid rgba(59,130,246,.7);outline-offset:2px}",
   "html.flow-element-mode *{cursor:crosshair!important}",
   "[data-flow-appendix]{display:none}",
   "@media print{[data-flow-appendix]{display:block;break-before:page;font:12px/1.5 system-ui,sans-serif}",
-  "html:not(.flow-print-comments) mark[data-flow-anchor]{background:none}",
-  "html:not(.flow-print-comments) [data-flow-anchor-element]{outline:none}",
+  "[data-flow-hover],[data-flow-anchor-hover],[data-flow-picked]{outline:none}",
+  "html.flow-print-comments mark[data-flow-anchor]{background:rgba(250,204,21,.45)}",
+  "html.flow-print-comments [data-flow-anchor-element]{outline:2px solid rgba(250,204,21,.9);outline-offset:2px}",
   ".flow-appendix-thread{break-inside:avoid;margin:0 0 12px}.flow-appendix-anchor{color:#555;font-style:italic}",
   "figure,table,canvas,img,svg,pre{break-inside:avoid}}",
 ].join("\n");
@@ -252,7 +322,9 @@ window.addEventListener("message", function (event) {
   else if (data.type === "mode") {
     elementMode = !!data.element;
     document.documentElement.classList.toggle("flow-element-mode", elementMode);
-  } else if (data.type === "scroll") scrollTo(data.id);
+    if (!elementMode) setHovered(null);
+  } else if (data.type === "hover") outline(data.ids);
+  else if (data.type === "unpick") { unpick(); scheduleRects(); }
   else if (data.type === "print") {
     appendix(data.appendix);
     document.documentElement.classList.toggle("flow-print-comments", !!(data.appendix && data.appendix.length));

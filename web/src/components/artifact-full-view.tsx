@@ -35,7 +35,6 @@ export function ArtifactFullView({
         sessionId={sessionId}
         artifactId={artifactId}
         revision={revision}
-        layout="side"
         onRevision={onRevision}
         onClose={onClose}
       />
