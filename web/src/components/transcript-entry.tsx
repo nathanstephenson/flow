@@ -63,7 +63,9 @@ function entryView({ entry, query, sessionId, background }: TranscriptEntryProps
     case "thinking":
       return <ThinkingEntryView entry={entry} query={query} />;
     case "tool":
-      return <ToolCallEntryView entry={entry} query={query} background={background} />;
+      return entry.shown
+        ? <ShownImageEntryView entry={entry} shown={entry.shown} query={query} sessionId={sessionId} />
+        : <ToolCallEntryView entry={entry} query={query} background={background} />;
     case "subagent":
       return <SubagentEntryView entry={entry} query={query} />;
     case "background_call":
@@ -158,6 +160,40 @@ function Attachments({ ids, sessionId }: { ids: string[]; sessionId: string }) {
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * Images the agent showed the reader with `show_image` (a Shown Image), drawn as the images rather
+ * than as a tool row: showing them is the whole of what the call was for. The bytes are the Session
+ * Host's copy, served by the Attachments route for the reasons `Attachments` gives — the model never
+ * named a URL here, so ADR 0012 has nothing to refuse.
+ */
+function ShownImageEntryView({ entry, shown, query, sessionId }: {
+  entry: Of<"tool">;
+  shown: NonNullable<Of<"tool">["shown"]>;
+  query: string;
+  sessionId: string;
+}) {
+  return (
+    <figure className="m-0 flex flex-col gap-2 py-2">
+      <div className="flex flex-wrap gap-2">
+        {shown.images.map((id, index) => (
+          <ExpandableImage
+            key={id}
+            src={`/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(id)}`}
+            alt={shown.caption ? `${shown.caption} (${index + 1} of ${shown.images.length})` : `Image ${index + 1} of ${shown.images.length}`}
+            className="max-h-80 max-w-full rounded-md border border-border"
+          />
+        ))}
+      </div>
+      {shown.caption ? (
+        <figcaption className="text-sm text-muted-foreground">
+          <Highlighted text={shown.caption} query={query} />
+        </figcaption>
+      ) : null}
+      {entry.status === "error" ? <p className="m-0 text-xs text-destructive">The call that showed these failed.</p> : null}
+    </figure>
   );
 }
 

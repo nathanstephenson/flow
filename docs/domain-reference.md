@@ -70,6 +70,16 @@ transcript and is never reachable without it.
 _Avoid_: upload, file, blob, paste, and above all **image** — a markdown image in model output is
 already a different thing, and the one kind Flow refuses to fetch (ADR 0012).
 
+**Shown Image**:
+An image the agent puts in front of the human with the `show_image` tool. The Session Host copies the
+file out of the Scope when the tool is called — so it stays as it was shown, even if the file later
+changes — and keeps it beside the Presentation Transcript under an Attachment-style id, where it is
+Reaped with the transcript and copied by a Fork. It is shown in the transcript on the call's row. It
+is never added to the Conversation Context: the agent already has the file, and the human is the one
+being shown it.
+_Avoid_: attachment (a human adds those to a message), sent image, output image, and **markdown image**,
+which a model writes and Flow refuses to fetch (ADR 0012).
+
 **Draft**:
 A message a reader has typed into a composer and not sent — the text and any Attachments, held for
 the life of the page and never written to disk. Distinct from a Steering Queue message, which **has**

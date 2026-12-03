@@ -20,7 +20,7 @@ import { WorkerRpc } from "./rpc.ts";
 import { SandboxMcpSession } from "./sandbox-mcp.ts";
 import { mcpMetadata, type SessionSnapshot } from "./protocol.ts";
 import { workflowInspectInput, workflowRecoverInput, workflowRelayInput } from "../workflow-tools.ts";
-import { sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput } from "../session-tools.ts";
+import { sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, showImageInput } from "../session-tools.ts";
 import { importClaudeConversation, migrateLegacyClaudeState, prepareClaudeState, relocateClaudeState, forkClaudeState } from "./claude-state.ts";
 import { relocatePiState, forkPiState } from "../pi/state.ts";
 import { listClaudeCodeConversations, readClaudeCodeConversation } from "../claude/import.ts";
@@ -346,6 +346,10 @@ class WorkerSession implements BackendSession {
         case "session.inspect": return this.requireSessionTools().inspect(sessionInspectInput.parse(args[0]));
         case "session.create": return this.requireSessionTools().create(sessionCreateInput.parse(args[0]), signal);
         case "session.send": return this.requireSessionTools().send(sessionSendInput.parse(args[0]), signal);
+        case "session.show_image": {
+          if (args[1] !== undefined && (typeof args[1] !== "string" || args[1].length === 0 || args[1].length > 200)) throw new Error("Invalid tool call id");
+          return this.requireSessionTools().showImage(showImageInput.parse(args[0]), args[1], signal);
+        }
         case "workflow.inspect": return this.requireWorkflow().inspect(workflowInspectInput.parse(args[0]));
         case "workflow.recover": return this.requireWorkflow().recover(workflowRecoverInput.parse(args[0]), signal);
         case "workflow.relayEnquiry": return this.requireWorkflow().relayEnquiry(workflowRelayInput.parse(args[0]), signal);

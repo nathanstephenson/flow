@@ -44,6 +44,7 @@ function spies() {
     inspect: async input => { calls.push({ method: "inspect", input }); return { result: "inspect" }; },
     create: async (input, signal) => { calls.push({ method: "create", input, signal }); return { result: "create", sessionId }; },
     send: async (input, signal) => { calls.push({ method: "send", input, signal }); return { result: "send", accepted: true }; },
+    showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, signal }); return { result: "showImage" }; },
   };
   return { calls, tools };
 }
@@ -142,4 +143,29 @@ test("worker disposal aborts in-flight host session mutations without replay", a
   await pending;
   assert.equal(signal!.aborted, true);
   assert.equal(calls, 1);
+});
+
+for (const raw of [false, true]) {
+  test(`worker show_image bridge carries the call id and validates arguments (${raw ? "raw RPC" : "adapter callbacks"})`, async t => {
+    const { calls, tools } = spies();
+    const { session, message } = await fixture(t, { sessionTools: tools }, raw);
+    const method = raw ? "session.show_image" : "showImage";
+    await session.prompt(JSON.stringify({ method, input: { paths: ["a.png"], caption: "A" }, callId: "call-1" }));
+    assert.deepEqual(calls.at(-1)!.input, { input: { paths: ["a.png"], caption: "A" }, callId: "call-1" });
+    assert.ok(calls.at(-1)!.signal instanceof AbortSignal);
+    assert.deepEqual(message("result"), { result: "showImage" });
+    if (!raw) return;
+    for (const [input, callId] of [[{ paths: [] }, "c"], [{ paths: Array(11).fill("a.png") }, "c"], [{ paths: ["a.png"], extra: 1 }, "c"],
+      [{ paths: ["a.png"], caption: "x".repeat(2001) }, "c"], [{ paths: ["a.png"] }, 7], [{ paths: ["a.png"] }, ""]] as const) {
+      await assert.rejects(session.prompt(JSON.stringify({ method, input, callId })));
+    }
+    assert.equal(calls.length, 1);
+  });
+}
+
+test("worker denies raw show_image RPC without session tools", async t => {
+  const { calls, tools } = spies();
+  const raw = await fixture(t, { sessionTools: tools, tools: "none" }, true);
+  await assert.rejects(raw.session.prompt(JSON.stringify({ method: "session.show_image", input: { paths: ["a.png"] } })), /not enabled/);
+  assert.deepEqual(calls, []);
 });

@@ -329,6 +329,13 @@ export type AgentEvent =
   | { type: "message"; id: string; text: string; final: boolean; producer?: Producer }
   | { type: "thinking"; id: string; text: string; final: boolean; producer?: Producer }
   | { type: "diff_excerpts"; messageId: string; excerpts: Record<string, TourExcerpt> }
+  /**
+   * Images the agent showed the human with `show_image` (CONTEXT.md: Shown Image). Host-owned: the
+   * Session Host copies the bytes beside the transcript, so `images` are ids the attachments route
+   * serves, never paths. `callId` is the `show_image` call's own id, so the image card and the tool
+   * row are one row. Never part of the Conversation Context.
+   */
+  | { type: "shown_image"; callId: string; images: string[]; caption?: string }
   | { type: "tool_started"; callId: string; name: string; input: unknown; producer?: Producer }
   | { type: "tool_updated"; callId: string; update: unknown; producer?: Producer }
   | { type: "tool_ended"; callId: string; result: unknown; isError: boolean; producer?: Producer }
@@ -547,6 +554,7 @@ export const HOST_OWNED_EVENT_TYPES = [
   "rewound",
   "forked",
   "diff_excerpts",
+  "shown_image",
 ] as const;
 
 export type HostOwnedEventType = (typeof HOST_OWNED_EVENT_TYPES)[number];

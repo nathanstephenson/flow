@@ -54,7 +54,7 @@ export function entryHaystack(entry: Entry): string {
   const diff = editDiff(entry.input);
   // The diff's path is already inside the stringified input; it is repeated here so that a query
   // still matches when editDiff has recognised a path this haystack's JSON has escaped.
-  return [entry.name, stringify(entry.input), stringify(entry.result), diff?.path]
+  return [entry.name, stringify(entry.input), stringify(entry.result), diff?.path, entry.shown?.caption]
     .filter((part): part is string => part !== undefined && part !== "")
     .join("\n");
 }

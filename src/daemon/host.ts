@@ -1,6 +1,7 @@
 import type { WorkflowParent } from "../backend/workflow-tools.ts";
 import { waitForAbort } from "../backend/worker/rpc.ts";
-import { sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, type SessionTools } from '../backend/session-tools.ts';
+import { sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, showImageInput, type SessionTools } from '../backend/session-tools.ts';
+import { readShownImages, ShownImageRefused, writeShownImages } from './shown-images.ts';
 import { sessionToolSummary, sessionToolPage } from './session-tool-views.ts';
 import { credentialKey } from './credential-redaction.ts';
 import { randomUUID } from "node:crypto";
@@ -2181,10 +2182,11 @@ export class SessionHost {
       if (event.type === "session_started" || event.type === "queue_changed" || event.type === "workflow_spend") continue;
       if (event.type === "context_usage" && event.spend) { const { spend: _, ...rest } = event; record.log.append(rest, at); continue; }
       if (event.type === "revived") { record.log.append({ type: "revived", fromSeq: event.fromSeq }, at); continue; }
-      if (event.type === "user_message" && event.attachments && this.store) {
+      const images = event.type === "user_message" ? event.attachments : event.type === "shown_image" ? event.images : undefined;
+      if (images && this.store) {
         const to = this.store.attachmentsDir(record.id);
         mkdirSync(to, { recursive: true });
-        for (const id of event.attachments) {
+        for (const id of images) {
           const from = join(this.store.attachmentsDir(sourceId), id);
           if (existsSync(from)) copyFileSync(from, join(to, id));
         }
@@ -3264,6 +3266,19 @@ export class SessionHost {
         if (sessionId === source.id) throw new CommandRefused('Use the current conversation instead of messaging yourself');
         await this.send(sessionId, attributed(text), 'after_turn', undefined, () => check(signal), text, source.id);
         return { sessionId, delivery: 'accepted' };
+      }),
+      showImage: (input, callId, signal) => owned(async () => {
+        check(signal);
+        const { paths, caption } = showImageInput.parse(input);
+        if (!this.store) throw new CommandRefused('Shown Images need a persistent Session Host');
+        const files = await readShownImages(source.scope, paths).catch(error => {
+          throw error instanceof ShownImageRefused ? new CommandRefused(error.message) : error;
+        });
+        check(signal);
+        const images = writeShownImages(this.store.attachmentsDir(source.id), files);
+        // A call with no id the transcript knows still gets a row of its own.
+        source.log.append({ type: 'shown_image', callId: callId ?? `shown-${randomUUID()}`, images, ...(caption ? { caption } : {}) });
+        return { shown: images.length, note: 'The human can see these images in the transcript. They are not in your context.' };
       }),
     };
   }

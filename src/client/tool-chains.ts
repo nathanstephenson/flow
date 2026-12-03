@@ -41,11 +41,15 @@ const isChainable = (key: string): boolean => isToolKey(key) || key.startsWith(T
 /**
  * `ridesAlong` lets a caller fold in more calls — the web client passes finished Background Calls,
  * which it can tell apart only by reading their Entries. They count as calls, but never chain alone.
+ *
+ * `standsAlone` does the opposite for a tool call that is shown rather than précised — a Shown
+ * Image is something the agent put in front of the reader, so folding it away would hide it.
  */
 export function toolChains(
   keys: readonly string[],
   min: number = MIN_CHAIN,
   ridesAlong: (key: string) => boolean = () => false,
+  standsAlone: (key: string) => boolean = () => false,
 ): Segment[] {
   const segments: Segment[] = [];
   let run: string[] = [];
@@ -58,7 +62,7 @@ export function toolChains(
   };
 
   for (const key of keys) {
-    if (isChainable(key) || ridesAlong(key)) {
+    if ((isChainable(key) || ridesAlong(key)) && !standsAlone(key)) {
       run.push(key);
       continue;
     }

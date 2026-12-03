@@ -79,6 +79,7 @@ export function runWorker(): void {
         inspect: (input) => rpc.call("session.inspect", [input]),
         create: (input, signal) => rpc.call("session.create", [input], signal),
         send: (input, signal) => rpc.call("session.send", [input], signal),
+        showImage: (input, callId, signal) => rpc.call("session.show_image", [input, callId], signal),
       };
       let backend: AgentBackend;
       const importing = performance.now();
