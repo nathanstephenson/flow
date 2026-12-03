@@ -68,11 +68,20 @@ _Avoid_: retry, loop step
 
 ### Human interaction
 
-**Attachment**: A file added to a message, stored with its Presentation Transcript and carried into Conversation Context. Only images are supported today; output markdown images and Shown Images are distinct.
+**Attachment**: A file added to a message, stored with its Presentation Transcript and carried into Conversation Context. Only images are supported today; output markdown images, Shown Images and Artifacts are distinct.
 _Avoid_: upload, blob, paste, image
 
-**Shown Image**: An image the agent shows the human through a tool call, copied from its Scope and stored beside the Presentation Transcript. It is not an Attachment and is not added to the Conversation Context.
+**Shown Image**: An image the agent shows the human through a tool call, copied from its Scope and stored beside the Presentation Transcript. It is not an Attachment or an Artifact and is not added to the Conversation Context.
 _Avoid_: attachment, sent image, output image, screenshot
+
+**Artifact**: An interactive HTML document the agent shows the human through a tool call. It is copied from the Scope with the assets it references, stored beside the Presentation Transcript, and revised under a stable id. It is not a Shown Image or an Attachment, and it is not added to the Conversation Context.
+_Avoid_: document, page, report, canvas
+
+**Artifact Revision**: One frozen copy of an Artifact, from one `show_artifact` call.
+_Avoid_: version, draft, snapshot
+
+**Artifact Comment**: A human or agent remark on an Artifact, anchored to a text selection or an element of a revision, or left general. Comments are threaded and can be resolved; they are mutable and are not part of the Presentation Transcript.
+_Avoid_: annotation, note, review
 
 **Draft**: Unsent message text and Attachments held only in the browser, per Agent Session or for one not yet created. Not a Steering Queue entry or a selected Scope.
 _Avoid_: composer state, buffer, autosave, pending message

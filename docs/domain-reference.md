@@ -80,6 +80,36 @@ being shown it.
 _Avoid_: attachment (a human adds those to a message), sent image, output image, and **markdown image**,
 which a model writes and Flow refuses to fetch (ADR 0012).
 
+**Artifact**:
+An interactive HTML document the agent puts in front of the human with the `show_artifact` tool —
+a plan, an exploration, a chart with controls. The Session Host copies the HTML out of the Scope when
+the tool is called, together with the images, stylesheets and scripts it references by relative
+path, so each copy stays as it was shown. It is kept beside the Presentation Transcript under a
+stable id, Reaped with the transcript and copied by a Fork. It renders in a sandboxed frame with no
+network and no access to Flow (ADR 0051), and it can be printed to PDF from the browser. It is never
+added to the Conversation Context: the agent wrote it, and the human is the one being shown it.
+_Avoid_: document, page, report, canvas, and **Shown Image** — an Artifact is interactive and has
+revisions and comments; a Shown Image is a picture on one transcript row.
+
+**Artifact Revision**:
+One frozen copy of an Artifact, made by one `show_artifact` call. A call that names an existing
+Artifact by id adds a revision to it; a call without one starts a new Artifact. Artifacts are never
+matched by path, so writing the same file twice does not merge two Artifacts. Earlier revisions stay
+viewable and unchanged. Each revision is a host-owned `shown_artifact` event in the Presentation
+Transcript.
+_Avoid_: version, draft, snapshot
+
+**Artifact Comment**:
+A remark on an Artifact, by the human or the agent. It anchors to a text selection (the quote and
+some text either side), to a clicked element (a CSS path, with its text as a fallback), or to
+nothing, which makes it general. Comments are threaded, either side can reply, and a thread can be
+resolved and reopened. They belong to the Artifact rather than one revision and record the revision
+they were made on; an anchor that cannot be found in a later revision is shown as outdated, never
+moved. Unlike the revisions, they are mutable, so they are kept in a file beside the Artifact rather
+than in the Presentation Transcript, and they reach the Conversation Context only when the agent
+reads them with `artifact_comments` — usually because the human said they had left some.
+_Avoid_: annotation, note, review
+
 **Draft**:
 A message a reader has typed into a composer and not sent — the text and any Attachments, held for
 the life of the page and never written to disk. Distinct from a Steering Queue message, which **has**
