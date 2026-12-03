@@ -28,6 +28,7 @@ export async function artifactRoutes(
   response: ServerResponse,
   pathname: string,
   artifacts: ArtifactService,
+  kit: string | undefined,
   auth?: { oidc: OidcGate; browserSessionId: string },
 ): Promise<boolean> {
   const match = /^\/api\/sessions\/([^/]+)\/artifacts(?:\/(.*))?$/.exec(pathname);
@@ -58,7 +59,7 @@ export async function artifactRoutes(
       if (method !== "GET") return notAllowed(response);
       const revision = /^[1-9]\d{0,8}$/.test(rest[2]!) ? Number(rest[2]) : Number.NaN;
       if (!Number.isSafeInteger(revision)) throw new ArtifactNotFound("No such Artifact Revision");
-      const document = artifacts.document(sessionId, artifactId, revision);
+      const document = artifacts.document(sessionId, artifactId, revision, kit);
       const payload = JSON.stringify(document);
       response.writeHead(200, {
         "content-type": "application/json",

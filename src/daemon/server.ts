@@ -687,7 +687,7 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     return;
   }
 
-  if (await artifactRoutes(request, response, url.pathname, options.host.artifacts,
+  if (await artifactRoutes(request, response, url.pathname, options.host.artifacts, options.assets["/artifact-kit/kit.js"]?.body,
     authentication.kind === "browser" && options.oidc ? { oidc: options.oidc, browserSessionId: authentication.sessionId } : undefined)) return;
 
   if (request.method === "GET" && url.pathname === "/api/github-image") {
