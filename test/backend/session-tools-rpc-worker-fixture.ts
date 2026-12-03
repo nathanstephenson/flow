@@ -11,8 +11,8 @@ const rpc = new WorkerRpc(message => { process.stdout.write(encodeFrame(message)
       resume: undefined, methods: [] };
   }
   if (method === "prompt") {
-    const request = JSON.parse(args[0] as string) as { method: string; input: unknown };
-    const result = await rpc.call(request.method, [request.input]);
+    const request = JSON.parse(args[0] as string) as { method: string; input: unknown; callId?: unknown };
+    const result = await rpc.call(request.method, "callId" in request ? [request.input, request.callId] : [request.input]);
     rpc.notify("event", { event: { type: "message", id: "result", text: JSON.stringify(result), final: true } });
   }
   if (method === "dispose") setImmediate(() => process.stdout.end(() => process.exit(0)));

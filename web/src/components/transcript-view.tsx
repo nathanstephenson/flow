@@ -65,9 +65,10 @@ export function TranscriptView({
   // the folded row's status is on screen, on that tool row.
   const rows = useMemo(() => foldBackgroundCalls(shown), [shown]);
   const running = useRunningBackgroundCalls(view, rows);
+  const pictured = useShownImageRows(view, rows);
   const segments = useMemo(
-    () => toolChains(rows, 2, (key) => key.startsWith("background_call:") && !running.has(key)),
-    [rows, running],
+    () => toolChains(rows, 2, (key) => key.startsWith("background_call:") && !running.has(key), (key) => pictured.has(key)),
+    [rows, running, pictured],
   );
 
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -432,6 +433,24 @@ function useFilteredKeys(view: AgentSessionView, keys: readonly string[], query:
     });
     return filtered.length === next.length && filtered.every((key, index) => key === next[index]) ? filtered : next;
   }, [view, keys, query, cache, filtered]);
+}
+
+/** The tool rows carrying Shown Images: they are drawn as images, so a Tool Chain must not fold them. */
+function useShownImageRows(view: AgentSessionView, keys: readonly string[]): ReadonlySet<string> {
+  const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
+  const snapshot = useCallback(
+    () =>
+      keys
+        .filter((key) => {
+          if (!key.startsWith("tool:")) return false;
+          const entry = view.getEntry(key);
+          return entry?.kind === "tool" && entry.shown !== undefined;
+        })
+        .join("\n"),
+    [view, keys],
+  );
+  const joined = useSyncExternalStore(subscribe, snapshot);
+  return useMemo(() => new Set(joined === "" ? [] : joined.split("\n")), [joined]);
 }
 
 /**

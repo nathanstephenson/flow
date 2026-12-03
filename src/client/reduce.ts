@@ -112,6 +112,8 @@ export type Entry = ({ rewound?: true }) & (
        * reads the list back from.
        */
       todos?: TodoItem[];
+      /** Where this was a `show_image` call: the Shown Images it put in the transcript, by Attachment-style id. */
+      shown?: { images: string[]; caption?: string };
     }
   /**
    * One Subagent (ADR 0015). `id` is the spawning tool call's id, so this Entry and the `tool`
@@ -492,7 +494,9 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
         }),
       };
 
-    case "tool_started":
+    case "tool_started": {
+      // A `shown_image` can be logged before the backend reports the call it came from.
+      const shown = state.entries.find((entry) => entry.kind === "tool" && entry.id === event.callId);
       return {
         ...state,
         entries: upsert(state.entries, {
@@ -502,8 +506,21 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
           input: event.input,
           status: "running",
           ...producerOf(event),
+          ...(shown?.kind === "tool" && shown.shown ? { shown: shown.shown } : {}),
         }),
       };
+    }
+
+    case "shown_image": {
+      const shown = { images: event.images, ...(event.caption === undefined ? {} : { caption: event.caption }) };
+      const known = state.entries.some((entry) => entry.kind === "tool" && entry.id === event.callId);
+      return {
+        ...state,
+        entries: known
+          ? patchTool(state.entries, event.callId, (tool) => ({ ...tool, shown }))
+          : [...state.entries, { kind: "tool", id: event.callId, name: "show_image", input: {}, status: "complete", shown }],
+      };
+    }
 
     case "tool_updated":
       return { ...state, entries: patchTool(state.entries, event.callId, (tool) => ({ ...tool, update: event.update })) };

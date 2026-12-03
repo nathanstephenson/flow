@@ -15,7 +15,7 @@ export default {
           }), final: true });
           return;
         }
-        const { method, input } = JSON.parse(text) as { method: string; input: never };
+        const { method, input, callId } = JSON.parse(text) as { method: string; input: never; callId?: string };
         controller = new AbortController();
         let result: unknown;
         switch (method) {
@@ -23,6 +23,7 @@ export default {
           case "inspect": result = await options.sessionTools!.inspect(input); break;
           case "create": result = await options.sessionTools!.create(input, controller.signal); break;
           case "send": result = await options.sessionTools!.send(input, controller.signal); break;
+          case "showImage": result = await options.sessionTools!.showImage(input, callId, controller.signal); break;
           default: throw new Error("Unknown fixture method");
         }
         options.emit({ type: "message", id: "result", text: JSON.stringify(result), final: true });

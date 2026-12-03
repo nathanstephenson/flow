@@ -90,4 +90,14 @@ describe("a run of adjacent tool calls", () => {
     assert.deepEqual(toolChains(["background_call:a", "background_call:b"], 2, rides), entries("background_call:a", "background_call:b"));
     assert.deepEqual(toolChains(["tool:1", "background_call:a", "tool:2"], 2), entries("tool:1", "background_call:a", "tool:2"));
   });
+
+  it("never folds a row that stands alone, and breaks the run around it", () => {
+    const alone = (key: string) => key === "tool:shown";
+    assert.deepEqual(toolChains(["tool:1", "tool:2", "tool:shown", "tool:3", "tool:4"], 2, undefined, alone), [
+      { kind: "chain", keys: ["tool:1", "tool:2"] },
+      { kind: "entry", key: "tool:shown" },
+      { kind: "chain", keys: ["tool:3", "tool:4"] },
+    ]);
+    assert.deepEqual(toolChains(["tool:1", "tool:shown"], 2, undefined, alone), entries("tool:1", "tool:shown"));
+  });
 });

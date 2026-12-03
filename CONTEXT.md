@@ -68,8 +68,11 @@ _Avoid_: retry, loop step
 
 ### Human interaction
 
-**Attachment**: A file added to a message, stored with its Presentation Transcript and carried into Conversation Context. Only images are supported today; output markdown images are distinct.
+**Attachment**: A file added to a message, stored with its Presentation Transcript and carried into Conversation Context. Only images are supported today; output markdown images and Shown Images are distinct.
 _Avoid_: upload, blob, paste, image
+
+**Shown Image**: An image the agent shows the human through a tool call, copied from its Scope and stored beside the Presentation Transcript. It is not an Attachment and is not added to the Conversation Context.
+_Avoid_: attachment, sent image, output image, screenshot
 
 **Draft**: Unsent message text and Attachments held only in the browser, per Agent Session or for one not yet created. Not a Steering Queue entry or a selected Scope.
 _Avoid_: composer state, buffer, autosave, pending message

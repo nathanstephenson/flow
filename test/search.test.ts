@@ -54,6 +54,11 @@ describe("searching a Presentation Transcript", () => {
     assert.equal(entryMatches(entry, "weird"), true);
     assert.equal(entryMatches(entry, "self"), false, "an unstringifiable input contributes nothing");
   });
+
+  it("finds a Shown Image by its caption", () => {
+    const entry: Entry = { kind: "tool", id: "t3", name: "show_image", input: {}, status: "complete", shown: { images: [], caption: "Latency chart" } };
+    assert.equal(entryMatches(entry, "latency"), true);
+  });
 });
 
 describe("the haystack cache", () => {

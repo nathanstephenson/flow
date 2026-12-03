@@ -6,7 +6,8 @@ import { sessionListInput, sessionListDescription, type SessionTools } from "../
 import { piFixture, until } from "./pi-fixture.ts";
 
 const id = "930a74e4-c171-4e72-ad93-d6fb58dfe6ed";
-const names = ["session_list", "session_inspect", "session_create", "session_send"];
+const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image"];
+const flowTool = (name: string) => name.startsWith("session_") || name === "show_image";
 const builder = { instructions: "Build only", read: async () => "", list: async () => "", write: async () => "" };
 function capabilities() {
   const calls: { method: string; input: unknown; signal?: AbortSignal }[] = [];
@@ -14,7 +15,8 @@ function capabilities() {
     calls.push({ method, input, ...(signal ? { signal } : {}) });
     return { method, ok: true };
   };
-  const sessionTools: SessionTools = { list: call("list"), inspect: call("inspect"), create: call("create"), send: call("send") };
+  const sessionTools: SessionTools = { list: call("list"), inspect: call("inspect"), create: call("create"), send: call("send"),
+    showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, ...(signal ? { signal } : {}) }); return { shown: 1 }; } };
   return { sessionTools, calls };
 }
 
@@ -44,7 +46,7 @@ it("Pi parent exposes session tools, pre-approves only reads, and gates create/s
   const session = await f.create({ sessionTools, permissionMode: "ask" });
   const prompt = session.prompt("Manage Agent Sessions");
   await until(() => f.events.some(event => event.type === "permission" && event.callId === "create" && event.state === "asked"));
-  assert.deepEqual(f.requests[0]!.tools?.map(tool => tool.function.name).filter(name => name.startsWith("session_")).sort(), [...names].sort());
+  assert.deepEqual(f.requests[0]!.tools?.map(tool => tool.function.name).filter(flowTool).sort(), [...names].sort());
   assert.equal(calls.some(call => call.method === "create" || call.method === "send"), false);
   assert.equal(await session.answerPermission!("create", "allow"), true);
   await until(() => f.events.some(event => event.type === "permission" && event.callId === "send" && event.state === "asked"));
@@ -73,7 +75,7 @@ for (const variant of ["absent", "none", "builder"] as const) it(`Pi excludes se
   const session = await f.create(variant === "absent" ? {} : { sessionTools,
     ...(variant === "none" ? { tools: "none" as const } : { workflowBuilder: builder }) });
   await session.prompt("No session tools");
-  assert.equal(f.requests[0]!.tools?.some(tool => tool.function.name.startsWith("session_")) ?? false, false);
+  assert.equal(f.requests[0]!.tools?.some(tool => flowTool(tool.function.name)) ?? false, false);
   assert.deepEqual(calls, []);
 });
 
@@ -91,6 +93,17 @@ it("Pi excludes parent session capabilities from ordinary Subagents and Workflow
     [["child", "Delegated work"]], "the brief is reported as an instruction to the Subagent");
   const childRequests = f.requests.filter(request => request.model === "child");
   assert.ok(childRequests.length >= 2);
-  for (const request of childRequests) assert.equal(request.tools?.some(tool => tool.function.name.startsWith("session_")) ?? false, false);
+  for (const request of childRequests) assert.equal(request.tools?.some(tool => flowTool(tool.function.name)) ?? false, false);
   assert.deepEqual(calls, []);
+});
+
+for (const mode of ["ask", "always"] as const) it(`Pi show_image runs without a Permission Prompt in ${mode} and carries its call id`, { timeout: 15000 }, async t => {
+  const { sessionTools, calls } = capabilities();
+  const f = await piFixture(t, request => request.messages.at(-1)?.role === "user" ? { tools: [
+    { id: "shown-call", name: "show_image", arguments: { paths: ["chart.png"], caption: "Chart" } },
+  ] } : { text: "done" });
+  const session = await f.create({ sessionTools, permissionMode: mode });
+  await session.prompt("Show me");
+  assert.deepEqual(calls.map(call => call.input), [{ input: { paths: ["chart.png"], caption: "Chart" }, callId: "shown-call" }]);
+  assert.equal(f.events.some(event => event.type === "permission"), false);
 });
