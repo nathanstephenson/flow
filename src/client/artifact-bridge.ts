@@ -111,6 +111,10 @@ document.addEventListener("click", function (event) {
   }
   event.preventDefault();
   event.stopPropagation();
+  // A selection left over from before would otherwise be reported after this click, by the mouseup
+  // that preceded it, and replace the element the reader just chose.
+  var leftover = window.getSelection();
+  if (leftover) leftover.removeAllRanges();
   var element = target.closest("mark[data-flow-anchor]") ? target.parentElement || target : target;
   var selector = cssPath(element);
   var anchor = { kind: "element", selector: selector.slice(0, 1000) };
