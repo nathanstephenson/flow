@@ -168,6 +168,14 @@ export class TranscriptStore {
   }
 
   /**
+   * Where an Agent Session's Artifacts live: `artifacts/<artifactId>/r<n>/` for each revision and
+   * `comments.json` beside them. Beside the transcript for the reason Attachments are (ADR 0051).
+   */
+  artifactsDir(sessionId: string): string {
+    return join(this.sessionDir(sessionId), "artifacts");
+  }
+
+  /**
    * Write one Attachment and return the id that names it.
    *
    * Stored decoded, so the HTTP route can hand the bytes to an `<img>` without re-reading them

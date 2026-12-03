@@ -12,10 +12,14 @@ import type { BackendCreateOptions } from "../../src/backend/types.ts";
 import type { BackendEvent } from "../../src/protocol/events.ts";
 
 const id = "930a74e4-c171-4e72-ad93-d6fb58dfe6ed";
-const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image"];
+const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image", "show_artifact", "artifact_comments", "artifact_reply"];
+const preApproved = new Set(["session_list", "session_inspect", "show_image", "show_artifact", "artifact_comments", "artifact_reply"]);
 const sessionTools: SessionTools = { list: async input => ({ method: "list", input }), inspect: async input => ({ method: "inspect", input }),
   create: async input => ({ method: "create", input }), send: async input => ({ method: "send", input }),
-  showImage: async (input, callId) => ({ method: "showImage", input, callId }) };
+  showImage: async (input, callId) => ({ method: "showImage", input, callId }),
+  showArtifact: async (input, callId) => ({ method: "showArtifact", input, callId }),
+  artifactComments: async input => ({ method: "artifactComments", input }),
+  artifactReply: async input => ({ method: "artifactReply", input }) };
 const builder = { instructions: "Build only", read: async () => "", list: async () => "", write: async () => "" };
 
 async function fixture(t: TestContext, options: Partial<BackendCreateOptions> = {}) {
@@ -77,6 +81,18 @@ it("Claude registers shared session schemas/descriptions and executes every capa
       { method: "showImage", input: { paths: ["chart.png"], caption: "Chart" }, callId: "toolu_shown" });
     const invalid = await client.callTool({ name: "show_image", arguments: { paths: [] } });
     assert.equal(invalid.isError, true);
+    const artifact = await client.callTool({ name: "show_artifact", arguments: { path: "plan.html", title: "Plan" },
+      _meta: { "claudecode/toolUseId": "toolu_artifact" } });
+    assert.deepEqual(JSON.parse((artifact.content as { text: string }[])[0]!.text),
+      { method: "showArtifact", input: { path: "plan.html", title: "Plan" }, callId: "toolu_artifact" });
+    const artifactId = "3f0e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f";
+    const threadId = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
+    const comments = await client.callTool({ name: "artifact_comments", arguments: { artifact: artifactId } });
+    assert.deepEqual(JSON.parse((comments.content as { text: string }[])[0]!.text), { method: "artifactComments", input: { artifact: artifactId } });
+    const reply = await client.callTool({ name: "artifact_reply", arguments: { artifact: artifactId, thread: threadId, resolved: true } });
+    assert.deepEqual(JSON.parse((reply.content as { text: string }[])[0]!.text), { method: "artifactReply", input: { artifact: artifactId, thread: threadId, resolved: true } });
+    const empty = await client.callTool({ name: "artifact_reply", arguments: { artifact: artifactId, thread: threadId } });
+    assert.equal(empty.isError, true);
   } finally {
     await client.close();
     await server.instance.close();
@@ -86,10 +102,10 @@ it("Claude registers shared session schemas/descriptions and executes every capa
 it("Claude pre-approves only session reads and show_image, and routes writes through the normal permission callback", async t => {
   const f = await fixture(t, { sessionTools, permissionMode: "ask" });
   assert.ok(f.launch.mcpServers?.flow_sessions);
-  for (const name of names) assert.equal(f.launch.allowedTools?.includes(`${prefix}${name}`), name === "session_list" || name === "session_inspect" || name === "show_image");
+  for (const name of names) assert.equal(f.launch.allowedTools?.includes(`${prefix}${name}`), preApproved.has(name));
   assert.equal((await f.ask("session_list"))?.behavior, "allow");
   assert.equal((await f.ask("session_inspect"))?.behavior, "allow");
-  assert.equal((await f.ask("show_image"))?.behavior, "allow");
+  for (const name of ["show_image", "show_artifact", "artifact_comments", "artifact_reply"]) assert.equal((await f.ask(name))?.behavior, "allow");
   const create = f.ask("session_create");
   assert.equal(f.events.filter(event => event.type === "permission" && event.state === "asked").length, 1);
   assert.equal(await f.session.answerPermission!("session_create", "allow"), true);

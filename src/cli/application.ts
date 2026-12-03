@@ -358,6 +358,7 @@ function format(entry: NonNullable<ViewState["entries"][number]>): string {
       // them would suggest a judgement nobody was asked to make.
       const authorised = authorisationLabel(entry.authorisation);
       // A terminal cannot draw them; say they are there to be seen in the web client.
+      if (entry.artifact) return `  ▤ Artifact shown: ${entry.artifact.title} (revision ${entry.artifact.revision})`;
       if (entry.shown) return `  ▣ ${entry.shown.images.length === 1 ? "an image" : `${entry.shown.images.length} images`} shown${entry.shown.caption ? `: ${entry.shown.caption}` : ""}`;
       return `  · ${entry.name} (${entry.status}${authorised ? `, ${authorised}` : ""})`;
     }

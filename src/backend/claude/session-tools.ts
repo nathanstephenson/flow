@@ -1,13 +1,14 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import {
-  sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, showImageInput,
+  sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, showImageInput, showArtifactInput, artifactCommentsInput, artifactReplyInput,
   sessionListDescription, sessionInspectDescription, sessionCreateDescription, sessionSendDescription, showImageDescription,
+  showArtifactDescription, artifactCommentsDescription, artifactReplyDescription,
   type SessionTools,
 } from "../session-tools.ts";
 
 export const SESSION_TOOL_PREFIX = "mcp__flow_sessions__";
-/** Pre-approved: they read host state or write only this Agent Session's own transcript. */
-export const claudeSessionReadTools = ["session_list", "session_inspect", "show_image"].map(name => `${SESSION_TOOL_PREFIX}${name}`);
+/** Pre-approved: they read host state or write only this Agent Session's own records. */
+export const claudeSessionReadTools = ["session_list", "session_inspect", "show_image", "show_artifact", "artifact_comments", "artifact_reply"].map(name => `${SESSION_TOOL_PREFIX}${name}`);
 
 export function sessionToolsServer(sessions?: SessionTools) {
   if (!sessions) return {};
@@ -17,6 +18,9 @@ export function sessionToolsServer(sessions?: SessionTools) {
     tool("session_create", sessionCreateDescription, sessionCreateInput.shape, async (input, extra) => ({ content: [{ type: "text", text: JSON.stringify(await sessions.create(input, (extra as { signal?: AbortSignal } | undefined)?.signal)) }] })),
     tool("session_send", sessionSendDescription, sessionSendInput.shape, async (input, extra) => ({ content: [{ type: "text", text: JSON.stringify(await sessions.send(input, (extra as { signal?: AbortSignal } | undefined)?.signal)) }] })),
     tool("show_image", showImageDescription, showImageInput.shape, async (input, extra) => ({ content: [{ type: "text", text: JSON.stringify(await sessions.showImage(input, toolUseId(extra), (extra as { signal?: AbortSignal } | undefined)?.signal)) }] })),
+    tool("show_artifact", showArtifactDescription, showArtifactInput.shape, async (input, extra) => ({ content: [{ type: "text", text: JSON.stringify(await sessions.showArtifact(input, toolUseId(extra), (extra as { signal?: AbortSignal } | undefined)?.signal)) }] })),
+    tool("artifact_comments", artifactCommentsDescription, artifactCommentsInput.shape, async input => ({ content: [{ type: "text", text: JSON.stringify(await sessions.artifactComments(input)) }] })),
+    tool("artifact_reply", artifactReplyDescription, artifactReplyInput.shape, async (input, extra) => ({ content: [{ type: "text", text: JSON.stringify(await sessions.artifactReply(artifactReplyInput.parse(input), (extra as { signal?: AbortSignal } | undefined)?.signal)) }] })),
   ] }) };
 }
 

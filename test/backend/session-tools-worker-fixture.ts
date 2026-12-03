@@ -24,6 +24,9 @@ export default {
           case "create": result = await options.sessionTools!.create(input, controller.signal); break;
           case "send": result = await options.sessionTools!.send(input, controller.signal); break;
           case "showImage": result = await options.sessionTools!.showImage(input, callId, controller.signal); break;
+          case "showArtifact": result = await options.sessionTools!.showArtifact(input, callId, controller.signal); break;
+          case "artifactComments": result = await options.sessionTools!.artifactComments(input); break;
+          case "artifactReply": result = await options.sessionTools!.artifactReply(input, controller.signal); break;
           default: throw new Error("Unknown fixture method");
         }
         options.emit({ type: "message", id: "result", text: JSON.stringify(result), final: true });

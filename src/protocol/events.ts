@@ -336,6 +336,15 @@ export type AgentEvent =
    * row are one row. Never part of the Conversation Context.
    */
   | { type: "shown_image"; callId: string; images: string[]; caption?: string }
+  /**
+   * One Artifact Revision the agent showed the human with `show_artifact` (CONTEXT.md: Artifact).
+   * Host-owned: the Session Host copied the HTML and its assets into
+   * `artifacts/<artifactId>/r<revision>/`, and `files` names what it stored there — the HTML and the
+   * stored asset names, never paths in the Scope. `callId` is the call's own id, so the Artifact card
+   * and the tool row are one row. The comments are not here: they change, and live beside the
+   * Artifact (ADR 0051). Never part of the Conversation Context.
+   */
+  | { type: "shown_artifact"; callId: string; artifactId: string; revision: number; title: string; files: { html: string; assets: string[] } }
   | { type: "tool_started"; callId: string; name: string; input: unknown; producer?: Producer }
   | { type: "tool_updated"; callId: string; update: unknown; producer?: Producer }
   | { type: "tool_ended"; callId: string; result: unknown; isError: boolean; producer?: Producer }
@@ -555,6 +564,7 @@ export const HOST_OWNED_EVENT_TYPES = [
   "forked",
   "diff_excerpts",
   "shown_image",
+  "shown_artifact",
 ] as const;
 
 export type HostOwnedEventType = (typeof HOST_OWNED_EVENT_TYPES)[number];

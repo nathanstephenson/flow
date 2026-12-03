@@ -41,14 +41,10 @@ export type ShownImageFile = { path: string; mediaType: AttachmentMediaType; byt
 export async function readShownImages(scope: string, paths: string[]): Promise<ShownImageFile[]> {
   if (paths.length === 0) throw new ShownImageRefused("Name at least one image");
   if (paths.length > MAX_ATTACHMENTS_PER_MESSAGE) throw new ShownImageRefused(`At most ${MAX_ATTACHMENTS_PER_MESSAGE} images can be shown at once`);
-  const root = await realpath(scope).catch(() => { throw new ShownImageRefused("The Scope is not readable"); });
+  const root = await scopeRoot(scope, ShownImageRefused);
   const files: ShownImageFile[] = [];
   for (const path of paths) {
-    const requested = isAbsolute(path) ? path : resolve(root, path);
-    const actual = await realpath(requested).catch(() => {
-      throw new ShownImageRefused(`${path}: not found. Images must be files inside your Scope (${scope}) that the Session Host can read; write them there first`);
-    });
-    if (!inside(root, actual)) throw new ShownImageRefused(`${path}: outside your Scope (${scope}); only files inside it can be shown`);
+    const actual = await resolveInScope(root, scope, path, root, ShownImageRefused, "Images");
     const handle = await open(actual, "r").catch(() => { throw new ShownImageRefused(`${path}: cannot be read`); });
     try {
       const stat = await handle.stat();
@@ -83,7 +79,29 @@ export function writeShownImages(dir: string, files: ShownImageFile[]): string[]
   return ids;
 }
 
-function inside(root: string, path: string): boolean {
+/** The Scope through `realpath`, or a refusal of the given kind. Shared with Artifacts. */
+export async function scopeRoot(scope: string, Refused: new (message: string) => Error): Promise<string> {
+  return await realpath(scope).catch(() => { throw new Refused("The Scope is not readable"); });
+}
+
+/**
+ * Resolve `path` (absolute, or relative to `base`) through `realpath` and require the result to be
+ * strictly inside `root`, so a symlink inside the Scope cannot reach a file outside it. Refuses with
+ * the given kind and a message naming what the files are (`Images`, `Assets`, ...).
+ */
+export async function resolveInScope(
+  root: string, scope: string, path: string, base: string,
+  Refused: new (message: string) => Error, what: string,
+): Promise<string> {
+  const requested = isAbsolute(path) ? path : resolve(base, path);
+  const actual = await realpath(requested).catch(() => {
+    throw new Refused(`${path}: not found. ${what} must be files inside your Scope (${scope}) that the Session Host can read; write them there first`);
+  });
+  if (!inside(root, actual)) throw new Refused(`${path}: outside your Scope (${scope}); only files inside it can be shown`);
+  return actual;
+}
+
+export function inside(root: string, path: string): boolean {
   const between = relative(root, path);
   return between === "" ? false : !between.startsWith(`..${sep}`) && between !== ".." && !isAbsolute(between);
 }

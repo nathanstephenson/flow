@@ -6,8 +6,8 @@ import { sessionListInput, sessionListDescription, type SessionTools } from "../
 import { piFixture, until } from "./pi-fixture.ts";
 
 const id = "930a74e4-c171-4e72-ad93-d6fb58dfe6ed";
-const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image"];
-const flowTool = (name: string) => name.startsWith("session_") || name === "show_image";
+const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image", "show_artifact", "artifact_comments", "artifact_reply"];
+const flowTool = (name: string) => name.startsWith("session_") || name.startsWith("artifact_") || name === "show_image" || name === "show_artifact";
 const builder = { instructions: "Build only", read: async () => "", list: async () => "", write: async () => "" };
 function capabilities() {
   const calls: { method: string; input: unknown; signal?: AbortSignal }[] = [];
@@ -16,7 +16,10 @@ function capabilities() {
     return { method, ok: true };
   };
   const sessionTools: SessionTools = { list: call("list"), inspect: call("inspect"), create: call("create"), send: call("send"),
-    showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, ...(signal ? { signal } : {}) }); return { shown: 1 }; } };
+    showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, ...(signal ? { signal } : {}) }); return { shown: 1 }; },
+    showArtifact: async (input, callId, signal) => { calls.push({ method: "showArtifact", input: { input, callId }, ...(signal ? { signal } : {}) }); return { artifactId: "a", revision: 1 }; },
+    artifactComments: call("artifactComments"),
+    artifactReply: call("artifactReply") };
   return { sessionTools, calls };
 }
 
@@ -105,5 +108,22 @@ for (const mode of ["ask", "always"] as const) it(`Pi show_image runs without a 
   const session = await f.create({ sessionTools, permissionMode: mode });
   await session.prompt("Show me");
   assert.deepEqual(calls.map(call => call.input), [{ input: { paths: ["chart.png"], caption: "Chart" }, callId: "shown-call" }]);
+  assert.equal(f.events.some(event => event.type === "permission"), false);
+});
+
+for (const mode of ["ask", "always"] as const) it(`Pi Artifact tools run without a Permission Prompt in ${mode} and show_artifact carries its call id`, { timeout: 15000 }, async t => {
+  const { sessionTools, calls } = capabilities();
+  const artifact = "3f0e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f";
+  const thread = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
+  const f = await piFixture(t, request => request.messages.at(-1)?.role === "user" ? { tools: [
+    { id: "artifact-call", name: "show_artifact", arguments: { path: "plan.html", title: "Plan" } },
+    { id: "comments-call", name: "artifact_comments", arguments: { artifact } },
+    { id: "reply-call", name: "artifact_reply", arguments: { artifact, thread, body: "Fixed", resolved: true } },
+  ] } : { text: "done" });
+  const session = await f.create({ sessionTools, permissionMode: mode });
+  await session.prompt("Show me a plan");
+  assert.deepEqual(calls.map(call => call.method), ["showArtifact", "artifactComments", "artifactReply"]);
+  assert.deepEqual(calls[0]!.input, { input: { path: "plan.html", title: "Plan" }, callId: "artifact-call" });
+  assert.deepEqual(calls[2]!.input, { artifact, thread, body: "Fixed", resolved: true });
   assert.equal(f.events.some(event => event.type === "permission"), false);
 });

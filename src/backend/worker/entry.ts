@@ -80,6 +80,9 @@ export function runWorker(): void {
         create: (input, signal) => rpc.call("session.create", [input], signal),
         send: (input, signal) => rpc.call("session.send", [input], signal),
         showImage: (input, callId, signal) => rpc.call("session.show_image", [input, callId], signal),
+        showArtifact: (input, callId, signal) => rpc.call("session.show_artifact", [input, callId], signal),
+        artifactComments: (input) => rpc.call("session.artifact_comments", [input]),
+        artifactReply: (input, signal) => rpc.call("session.artifact_reply", [input], signal),
       };
       let backend: AgentBackend;
       const importing = performance.now();
