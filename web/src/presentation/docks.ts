@@ -33,13 +33,18 @@ export type DockSide = "bottom" | "right";
  * A `git` tab's `pullRequest` asks its pane to show the pull request once. The pane clears it, and a
  * reload drops it, so it is a request rather than a selection.
  *
+ * An `artifacts` tab holds its selection the same way: the list, or one Artifact and the revision
+ * being read.
+ *
  * The kinds take the domain word; only the visible label says "Agents".
  */
 export type DockTabContent =
   | { kind: "shell"; shellId?: string }
   | { kind: "subagents"; subagentId?: string }
   | { kind: "workflows" }
-  | { kind: "git"; pullRequest?: true };
+  | { kind: "git"; pullRequest?: true }
+  /** The Artifacts list, or one Artifact's viewer when `artifactId` is set; kept like `subagentId`. */
+  | { kind: "artifacts"; artifactId?: string; revision?: number };
 
 /** `content: undefined` is an unchosen tab, and unchosen is what draws the picker. */
 export type DockTab = { id: string; content: DockTabContent | undefined };
@@ -126,6 +131,32 @@ export function fillWithWorkflows(dock: Dock, tabId: string): Dock {
 export function subagentsSide(layout: DockLayout): DockSide | undefined {
   const sides: DockSide[] = ["right", "bottom"];
   return sides.find((side) => layout[side].tabs.some((tab) => tab.content?.kind === "subagents"));
+}
+
+/** Fill a tab with the Artifacts list, or with one Artifact's viewer. */
+export function fillWithArtifacts(dock: Dock, tabId: string, artifactId?: string, revision?: number): Dock {
+  return fill(dock, tabId, artifactContent(artifactId, revision));
+}
+
+/** Which Dock already has an Artifacts tab, if either does; the right Dock wins a tie, as for Agents. */
+export function artifactsSide(layout: DockLayout): DockSide | undefined {
+  const sides: DockSide[] = ["right", "bottom"];
+  return sides.find((side) => layout[side].tabs.some((tab) => tab.content?.kind === "artifacts"));
+}
+
+/** Open one Artifact (at a revision, or the latest when absent), or go back to the list. */
+export function selectArtifact(dock: Dock, tabId: string, artifactId?: string, revision?: number): Dock {
+  return {
+    ...dock,
+    tabs: dock.tabs.map((tab) =>
+      tab.id === tabId && tab.content?.kind === "artifacts" ? { ...tab, content: artifactContent(artifactId, revision) } : tab,
+    ),
+  };
+}
+
+function artifactContent(artifactId?: string, revision?: number): DockTabContent {
+  if (artifactId === undefined) return { kind: "artifacts" };
+  return revision === undefined ? { kind: "artifacts", artifactId } : { kind: "artifacts", artifactId, revision };
 }
 
 /** Drill into one Subagent, or back to the list when `subagentId` is absent. */
@@ -300,7 +331,7 @@ export function tabLabel(dock: Dock, tabId: string): string {
     if (tab.content === undefined) return "New tab";
     // Not numbered: a second Agents tab shows the same Subagents as the first, so an ordinal would
     // imply a distinction there is not. Shells are numbered because each is its own process.
-    return tab.content.kind === "workflows" ? "Workflows" : tab.content.kind === "git" ? "Git" : tab.content.kind === "subagents" ? "Agents" : `Shell ${ordinal}`;
+    return tab.content.kind === "workflows" ? "Workflows" : tab.content.kind === "git" ? "Git" : tab.content.kind === "subagents" ? "Agents" : tab.content.kind === "artifacts" ? "Artifacts" : `Shell ${ordinal}`;
   }
   return "New tab";
 }
@@ -364,6 +395,11 @@ function parseTab(value: unknown): DockTab | undefined {
   // this line reopens as a blank picker, looking like the tab forgot itself.
   if (shape.kind === "workflows") return { id: record.id, content: { kind: "workflows" } };
   if (shape.kind === "git") return { id: record.id, content: { kind: "git" } };
+  if (shape.kind === "artifacts") {
+    const artifactId = typeof shape.artifactId === "string" && shape.artifactId !== "" ? shape.artifactId : undefined;
+    const revision = typeof shape.revision === "number" && Number.isSafeInteger(shape.revision) && shape.revision > 0 ? shape.revision : undefined;
+    return { id: record.id, content: artifactContent(artifactId, artifactId === undefined ? undefined : revision) };
+  }
   if (shape.kind === "subagents") {
     return {
       id: record.id,

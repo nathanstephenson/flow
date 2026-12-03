@@ -44,6 +44,11 @@ export type Route = {
   occurrenceId?: string;
   /** The open section of the Settings Dialog. Undefined when the Dialog is closed. */
   settings?: SettingsSection;
+  /**
+   * An Artifact of the Agent Session, full screen: `#/s/<id>/artifact/<artifactId>[/r<n>]`. The
+   * revision is absent for the latest one.
+   */
+  artifact?: { artifactId: string; revision?: number };
 };
 
 /** What an app with a clean URL is looking at. */
@@ -83,16 +88,24 @@ function sessionPart(parts: string[]): Route {
   if (parts[0] !== "s" || parts[1] === undefined) return DEFAULT_ROUTE;
 
   const sessionId = decode(parts[1]);
-  // Whatever follows the id is ignored rather than treated as unparseable. A bookmark may carry
+  if (sessionId === "") return DEFAULT_ROUTE;
+  if (parts[2] === "artifact" && parts[3]) {
+    const artifactId = decode(parts[3]);
+    const revision = /^r([1-9]\d{0,8})$/.exec(parts[4] ?? "")?.[1];
+    if (artifactId !== "") {
+      return { sessionId, artifact: revision === undefined ? { artifactId } : { artifactId, revision: Number(revision) } };
+    }
+  }
+  // Whatever else follows the id is ignored rather than treated as unparseable. A bookmark may carry
   // trailing segments this app no longer writes, and opening the Agent Session it names first is
   // more use to its reader than opening nothing at all.
-  return { sessionId: sessionId === "" ? undefined : sessionId };
+  return { sessionId };
 }
 
 export function formatRoute(route: Route): string {
   const path =
     route.spend ? "#/spend" : route.pullRequests ? `#/pull-requests${route.project ? `/${encodeURIComponent(route.project)}${route.pullRequest ? `/${route.pullRequest}` : ""}` : ""}` : route.schedules ? `#/schedules${route.occurrenceId ? `/occurrences/${encodeURIComponent(route.occurrenceId)}` : route.scheduleId ? `/${encodeURIComponent(route.scheduleId)}` : ''}` : route.sessionId !== undefined
-      ? `#/s/${encodeURIComponent(route.sessionId)}`
+      ? `#/s/${encodeURIComponent(route.sessionId)}${route.artifact ? `/artifact/${encodeURIComponent(route.artifact.artifactId)}${route.artifact.revision ? `/r${route.artifact.revision}` : ""}` : ""}`
       : route.backend
         ? `#/new/${encodeURIComponent(route.backend)}`
         : "";

@@ -8,6 +8,9 @@ import {
   fillWithGit,
   fillWithWorkflows,
   fillWithSubagents,
+  fillWithArtifacts,
+  artifactsSide,
+  selectArtifact,
   parseLayouts,
   pruneLayouts,
   reconcileLayout,
@@ -64,6 +67,12 @@ export type DockAction =
    */
   | { type: "open-workflows"; side?: DockSide; tabId?: string }
   | { type: "open-subagents"; side?: DockSide; tabId?: string; subagentId?: string }
+  /**
+   * Show the Artifacts, or one Artifact. Like the Subagents it opens rather than toggles — a card's
+   * Open button must never close the Dock it means to show — and reuses an existing Artifacts tab.
+   */
+  | { type: "open-artifacts"; side?: DockSide; tabId?: string; artifactId?: string; revision?: number }
+  | { type: "select-artifact"; side: DockSide; tabId: string; artifactId?: string; revision?: number }
   /** Drill into one Subagent, or back to the list when `subagentId` is absent. */
   | { type: "select-subagent"; side: DockSide; tabId: string; subagentId?: string }
   | { type: "close-tab"; side: DockSide; tabId: string }
@@ -72,7 +81,7 @@ export type DockAction =
 
 export type DockReveal = {
   sessionId: string;
-  kind: "workflows" | "subagents" | "git";
+  kind: "workflows" | "subagents" | "git" | "artifacts";
   nonce: number;
 };
 
@@ -112,6 +121,9 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
           nonce: ++revealNonce.current,
         });
       }
+      if (action.type === "open-artifacts" && action.side === undefined) {
+        setReveal({ sessionId, kind: "artifacts", nonce: ++revealNonce.current });
+      }
       if (action.type === "open-git" && action.side === undefined) {
         setReveal({ sessionId, kind: "git", nonce: ++revealNonce.current });
       }
@@ -130,6 +142,13 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
           const target = layout[side];
           const existing = target.tabs.find(t => t.content?.kind === "git");
           const filled = fillWithGit(target, action.tabId ?? existing?.id ?? newTabId(), action.pullRequest);
+          return { ...layout, [side]: { ...filled, minimised: false } };
+        }
+        if (action.type === "open-artifacts") {
+          const side = artifactsSide(layout) ?? action.side ?? "right";
+          const target = layout[side];
+          const existing = target.tabs.find((tab) => tab.content?.kind === "artifacts");
+          const filled = fillWithArtifacts(target, action.tabId ?? existing?.id ?? newTabId(), action.artifactId, action.revision);
           return { ...layout, [side]: { ...filled, minimised: false } };
         }
         if (action.type === "open-subagents") {
@@ -164,6 +183,8 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
               ...layout,
               [action.side]: selectSubagent(dock, action.tabId, action.subagentId),
             };
+          case "select-artifact":
+            return { ...layout, [action.side]: selectArtifact(dock, action.tabId, action.artifactId, action.revision) };
           case "remember-shell":
             return { ...layout, [action.side]: rememberShell(dock, action.tabId, action.shellId) };
           case "close-tab": {

@@ -1,5 +1,5 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Bot, GitBranch, Plus, SquareTerminal, Workflow, X } from "lucide-react";
+import { Bot, FileText, GitBranch, Plus, SquareTerminal, Workflow, X } from "lucide-react";
 
 import { dockSizeStep, tabLabel, type Dock as DockState, type DockSide, type DockTab } from "@/presentation/docks.ts";
 import type { MobileDetail } from "@/presentation/mobile-navigation.ts";
@@ -9,6 +9,8 @@ import { DockResizeHandle } from "@/components/dock-resize-handle.tsx";
 import { GitPane } from "@/components/git-pane.tsx";
 import type { AppendResult } from "@/components/composer.tsx";
 import { SubagentsPane } from "@/components/subagents-pane.tsx";
+import { ArtifactsPane } from "@/components/artifacts-pane.tsx";
+import { useOpenArtifact } from "@/components/artifact-open.tsx";
 import { ShellPane, type ShellStatus } from "@/components/shell-pane.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/utils.ts";
@@ -172,6 +174,7 @@ export function Dock({
             onChooseWorkflows={() => dispatch({ type: "open-workflows", side })}
             {...(git ? { onChooseGit: () => dispatch({ type: "open-git", side }) } : {})}
             onChooseSubagents={() => dispatch({ type: "open-subagents", side })}
+            onChooseArtifacts={() => dispatch({ type: "open-artifacts", side })}
             {...(shells ? { onChooseShell: () => dispatch({ type: "open-shell", side }) } : {})}
           />
         ) : (
@@ -229,6 +232,7 @@ function DockTabPanel({
   onDiffShown?: (() => void) | undefined;
 }) {
   const content = tab.content;
+  const openArtifact = useOpenArtifact();
   return (
     <Activity mode={visible ? "visible" : "hidden"}>
       <div
@@ -275,6 +279,18 @@ function DockTabPanel({
             else mobileNavigation.onBackDetail();
           }}
         />
+      ) : content?.kind === "artifacts" ? (
+        <ArtifactsPane
+          key={tab.id}
+          sessionId={sessionId}
+          artifactId={content.artifactId}
+          revision={content.revision}
+          onSelect={(artifactId, revision) => dispatch({
+            type: "select-artifact", side, tabId: tab.id,
+            ...(artifactId === undefined ? {} : { artifactId }), ...(revision === undefined ? {} : { revision }),
+          })}
+          onFull={(artifactId, revision) => openArtifact?.full(artifactId, revision)}
+        />
       ) : content?.kind === "shell" ? (
         // Only the visible Shell owns a terminal/socket. Its pty keeps running while this is absent.
         active && visible ? (
@@ -291,6 +307,7 @@ function DockTabPanel({
           onChooseWorkflows={() => dispatch({ type: "open-workflows", side, tabId: tab.id })}
           {...(git ? { onChooseGit: () => dispatch({ type: "open-git", side, tabId: tab.id }) } : {})}
           onChooseSubagents={() => dispatch({ type: "open-subagents", side, tabId: tab.id })}
+          onChooseArtifacts={() => dispatch({ type: "open-artifacts", side, tabId: tab.id })}
           {...(shells ? { onChooseShell: () => dispatch({ type: "open-shell", side, tabId: tab.id }) } : {})}
         />
       )}
@@ -303,8 +320,10 @@ function ContentPicker({
   onChooseWorkflows,
   onChooseShell,
   onChooseSubagents,
+  onChooseArtifacts,
   onChooseGit,
 }: {
+  onChooseArtifacts: () => void;
   onChooseWorkflows: () => void;
   onChooseGit?: () => void;
   onChooseShell?: () => void;
@@ -331,6 +350,10 @@ function ContentPicker({
       <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseSubagents}>
         <Bot aria-hidden data-icon="inline-start" />
         Agents
+      </Button>
+      <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseArtifacts}>
+        <FileText aria-hidden data-icon="inline-start" />
+        Artifacts
       </Button>
     </div>
   );

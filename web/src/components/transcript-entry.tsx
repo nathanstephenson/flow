@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, LoaderCircle, MessageCircleQuestionMark } from "lucide-react";
+import { Bot, ChevronRight, Expand, FileText, LoaderCircle, MessageCircleQuestionMark } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { parseMarkdown } from "@client/markdown.ts";
@@ -10,6 +10,8 @@ import { useAgentSessions } from "@/agent-sessions.tsx";
 import { formatRoute } from "@/presentation/route.ts";
 import { Highlighted } from "@/components/highlighted.tsx";
 import { useOpenSubagent } from "@/components/subagent-open.tsx";
+import { useOpenArtifact } from "@/components/artifact-open.tsx";
+import { useArtifactList } from "@/artifacts.ts";
 import { entryKey } from "@/presentation/entry-key.ts";
 import { backgroundTiming } from "@/presentation/activity.ts";
 import { useNow } from "@/lib/use-now.ts";
@@ -63,7 +65,9 @@ function entryView({ entry, query, sessionId, background }: TranscriptEntryProps
     case "thinking":
       return <ThinkingEntryView entry={entry} query={query} />;
     case "tool":
-      return entry.shown
+      return entry.artifact
+        ? <ArtifactEntryView entry={entry} artifact={entry.artifact} query={query} sessionId={sessionId} />
+        : entry.shown
         ? <ShownImageEntryView entry={entry} shown={entry.shown} query={query} sessionId={sessionId} />
         : <ToolCallEntryView entry={entry} query={query} background={background} />;
     case "subagent":
@@ -194,6 +198,53 @@ function ShownImageEntryView({ entry, shown, query, sessionId }: {
       ) : null}
       {entry.status === "error" ? <p className="m-0 text-xs text-destructive">The call that showed these failed.</p> : null}
     </figure>
+  );
+}
+
+/**
+ * An Artifact Revision the agent showed the reader with `show_artifact`, drawn as a card rather than a
+ * tool row. The document is not drawn here — it can be large and runs scripts — so the card names it
+ * and opens it in the Artifacts Dock pane or full screen. The open-comment count is the Artifact's,
+ * across revisions, because comments belong to the Artifact.
+ */
+function ArtifactEntryView({ entry, artifact, query, sessionId }: {
+  entry: Of<"tool">;
+  artifact: NonNullable<Of<"tool">["artifact"]>;
+  query: string;
+  sessionId: string;
+}) {
+  const open = useOpenArtifact();
+  const { artifacts, refresh } = useArtifactList(sessionId);
+  const summary = artifacts?.find((item) => item.artifactId === artifact.artifactId);
+  const known = summary?.revisions.includes(artifact.revision) ?? false;
+  // The transcript can be ahead of the list: ask once for the revision this card names.
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    if (artifacts === undefined || known || asked.current) return;
+    asked.current = true;
+    refresh();
+  }, [artifacts, known, refresh]);
+  const latest = summary?.revisions.at(-1);
+  return (
+    <div className="my-1 flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-card-foreground">
+      <FileText aria-hidden className={cn("size-5 shrink-0", entry.status === "error" ? "text-destructive" : "text-muted-foreground")} />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 truncate text-sm font-medium"><Highlighted text={artifact.title} query={query} /></p>
+        <p className="m-0 text-xs text-muted-foreground">
+          Artifact · revision {artifact.revision}
+          {latest !== undefined && latest > artifact.revision ? ` (latest is ${latest})` : ""}
+          {summary && summary.openThreads > 0 ? ` · ${summary.openThreads} open ${summary.openThreads === 1 ? "comment" : "comments"}` : ""}
+        </p>
+      </div>
+      {open ? (
+        <>
+          <Button variant="outline" size="sm" onClick={() => open.inDock(artifact.artifactId, artifact.revision)}>Open</Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => open.full(artifact.artifactId, artifact.revision)} aria-label="Full view" title="Full view">
+            <Expand aria-hidden />
+          </Button>
+        </>
+      ) : null}
+    </div>
   );
 }
 

@@ -477,3 +477,46 @@ describe("finding an existing Agents tab", () => {
     assert.equal(subagentsSide(layout), "bottom");
   });
 });
+
+describe("an Artifacts tab", () => {
+  it("opens on the list or straight on one Artifact, and drills in and back like the Agents tab", async () => {
+    const { fillWithArtifacts, selectArtifact } = await import("./docks.ts");
+    const listed = fillWithArtifacts(emptyDock("right"), "t1");
+    assert.deepEqual(listed.tabs, [{ id: "t1", content: { kind: "artifacts" } }]);
+    assert.equal(listed.activeId, "t1");
+    const one = fillWithArtifacts(emptyDock("right"), "t1", "a1", 2);
+    assert.deepEqual(one.tabs[0]?.content, { kind: "artifacts", artifactId: "a1", revision: 2 });
+    assert.deepEqual(selectArtifact(listed, "t1", "a1").tabs[0]?.content, { kind: "artifacts", artifactId: "a1" });
+    assert.deepEqual(selectArtifact(one, "t1").tabs[0]?.content, { kind: "artifacts" }, "back clears the revision too");
+    assert.equal(tabLabel(listed, "t1"), "Artifacts");
+  });
+
+  it("is found in either Dock, the right one first", async () => {
+    const { artifactsSide, fillWithArtifacts } = await import("./docks.ts");
+    const layout = defaultLayout();
+    assert.equal(artifactsSide(layout), undefined);
+    assert.equal(artifactsSide({ ...layout, bottom: fillWithArtifacts(layout.bottom, "b") }), "bottom");
+    assert.equal(artifactsSide({ bottom: fillWithArtifacts(layout.bottom, "b"), right: fillWithArtifacts(layout.right, "r") }), "right");
+  });
+
+  it("survives a reload with its selection, and drops a malformed one", () => {
+    const parsed = parseLayouts(JSON.stringify({
+      s1: { right: { tabs: [
+        { id: "t1", content: { kind: "artifacts", artifactId: "a1", revision: 3 } },
+        { id: "t2", content: { kind: "artifacts", artifactId: 7, revision: 3 } },
+        { id: "t3", content: { kind: "artifacts", artifactId: "a2", revision: -1 } },
+      ] } },
+    }));
+    assert.deepEqual(parsed.s1?.right.tabs.map((tab) => tab.content), [
+      { kind: "artifacts", artifactId: "a1", revision: 3 },
+      { kind: "artifacts" },
+      { kind: "artifacts", artifactId: "a2" },
+    ]);
+  });
+
+  it("is not a Shell, so reconciling keeps it", async () => {
+    const { fillWithArtifacts } = await import("./docks.ts");
+    const layout = { ...defaultLayout(), right: fillWithArtifacts(emptyDock("right"), "t1", "a1") };
+    assert.deepEqual(reconcileLayout(layout, []).right.tabs.map((tab) => tab.content?.kind), ["artifacts"]);
+  });
+});

@@ -29,6 +29,7 @@ import { appendToComposer, Composer, type ComposerHandle } from "@/components/co
 import { Dock } from "@/components/dock.tsx";
 import { TranscriptSearchField } from "@/components/transcript-search-field.tsx";
 import { SubagentOpenProvider } from "@/components/subagent-open.tsx";
+import { ArtifactOpenProvider, type OpenArtifact } from "@/components/artifact-open.tsx";
 import { PullRequestOpenProvider } from "@/components/pull-request-open.tsx";
 import { samePullRequest } from "@/presentation/github-link.ts";
 import { MessageActionsProvider, type MessageActions } from "@/components/message-actions.tsx";
@@ -78,6 +79,8 @@ export type AgentSessionPaneProps = {
   onOpenProject: (path: string) => void;
   /** Focus another Agent Session, e.g. a new Fork. */
   onOpenSession: (sessionId: string) => void;
+  /** Show one of this Agent Session's Artifacts full screen. */
+  onOpenArtifact: (artifactId: string, revision?: number) => void;
 };
 
 export function AgentSessionPane({
@@ -89,6 +92,7 @@ export function AgentSessionPane({
   drafts,
   onOpenProject,
   onOpenSession,
+  onOpenArtifact,
 }: AgentSessionPaneProps) {
   const view = useAgentSession(sessionId);
 
@@ -98,6 +102,7 @@ export function AgentSessionPane({
     <AttachedPane
       key={sessionId}
       onOpenSession={onOpenSession}
+      onOpenArtifact={onOpenArtifact}
       view={view}
       sessionId={sessionId}
       searchOpen={searchOpen}
@@ -135,6 +140,7 @@ function AttachedPane({
   drafts,
   onOpenProject,
   onOpenSession,
+  onOpenArtifact,
 }: { view: AgentSessionView } & AgentSessionPaneProps) {
   const chrome = useChrome(view);
   const running = useRunningWork(view);
@@ -428,11 +434,17 @@ function AttachedPane({
 
   const bottom = docks.layout.bottom;
   const right = docks.layout.right;
+  // Where an Artifact card sends a reader: the Artifacts pane in a Dock, or full screen.
+  const openArtifact = useMemo<OpenArtifact>(() => ({
+    inDock: (artifactId, revision) => dispatch({ type: "open-artifacts", artifactId, ...(revision === undefined ? {} : { revision }) }),
+    full: onOpenArtifact,
+  }), [dispatch, onOpenArtifact]);
   const bottomOpen = !bottom.minimised;
   const rightOpen = !right.minimised;
   const selectedDock = shownMobileView.kind === "dock" ? shownMobileView : undefined;
 
   return (
+    <ArtifactOpenProvider value={openArtifact}>
     <div
       className={cn("grid min-h-0 min-w-0", mobile ? "grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]")}
       // How far the header's blurred lower half reaches over the transcript and the right Dock.
@@ -529,6 +541,7 @@ function AttachedPane({
         />
       </div>
     </div>
+    </ArtifactOpenProvider>
   );
 }
 

@@ -318,7 +318,7 @@ function backoffMs(attempt: number): number {
 }
 
 /** Minimal SSE reader: enough for `id:`/`data:` frames, which is all the host emits. */
-async function* readEventStream<T = LoggedEvent>(body: ReadableStream<Uint8Array>, onChunk?: () => void): AsyncGenerator<T> {
+export async function* readEventStream<T = LoggedEvent>(body: ReadableStream<Uint8Array>, onChunk?: () => void): AsyncGenerator<T> {
   const decoder = new TextDecoder();
   let buffer = "";
 

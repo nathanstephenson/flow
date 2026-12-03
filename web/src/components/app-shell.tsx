@@ -26,6 +26,7 @@ import { SpendPage } from "@/components/spend-page.tsx";
 import { PullRequestsPage } from "@/components/pull-requests-page.tsx";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
+import { ArtifactFullView } from "@/components/artifact-full-view.tsx";
 
 /**
  * The frame: one rail, and whatever is beside it.
@@ -64,6 +65,7 @@ export function AppShell() {
     focus,
     openNewAgentSession, openSchedules, openSpend, openPullRequests,
     openSettings,
+    openArtifact,
     leaveSettings,
   } = useRoute();
   const run = useCommand();
@@ -192,6 +194,11 @@ export function AppShell() {
   useEffect(() => {
     setSearchOpen(false);
   }, [focusedId]);
+
+  const openFocusedArtifact = useCallback(
+    (artifactId: string, revision?: number) => { if (focusedId !== undefined) openArtifact(focusedId, artifactId, revision); },
+    [focusedId, openArtifact],
+  );
 
   const openProject = useCallback(
     (path: string) => {
@@ -368,10 +375,20 @@ export function AppShell() {
               shells={config.shell === true}
               onOpenProject={openProject}
               onOpenSession={onCreated}
+              onOpenArtifact={openFocusedArtifact}
             />
           )}
         </SidebarInset>
       </SidebarProvider>
+      {focusedId !== undefined && route.artifact ? (
+        <ArtifactFullView
+          sessionId={focusedId}
+          artifactId={route.artifact.artifactId}
+          revision={route.artifact.revision}
+          onRevision={(revision) => openArtifact(focusedId, route.artifact!.artifactId, revision)}
+          onClose={() => openArtifact(focusedId)}
+        />
+      ) : null}
       <SettingsDialog section={route.settings} onSelect={openSettings} onClose={leaveSettings} />
     </KeyboardLayer>
   );
