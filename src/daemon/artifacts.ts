@@ -337,13 +337,16 @@ function replaceSpans(source: string, spans: { start: number; end: number; text:
   return out + source.slice(at);
 }
 
+const FLOW_KIT_META = /<meta\b[^>]*\bname\s*=\s*["']?flow-kit\b/i;
+
 /**
  * One revision as a single self-contained document (ADR 0051): the CSP `<meta>` first of all, then
  * the bridge, then the agent's HTML with every stored reference replaced by a `data:` URI. A leading
  * doctype in the agent's HTML is dropped, since a doctype after content would put the document in
- * quirks mode, and `<meta http-equiv="refresh">` is disarmed.
+ * quirks mode, and `<meta http-equiv="refresh">` is disarmed. The Artifact Kit follows the bridge when
+ * the agent's HTML asks for it with `<meta name="flow-kit">`.
  */
-export function renderArtifactDocument(dir: string, nonce: string): string {
+export function renderArtifactDocument(dir: string, nonce: string, kit?: string): string {
   let manifest: Manifest;
   let html: string;
   try {
@@ -397,7 +400,8 @@ export function renderArtifactDocument(dir: string, nonce: string): string {
   body = body.replace(/^﻿?\s*<!doctype[^>]*>/i, "");
   body = body.replace(/(<meta\b[^>]*\bhttp-equiv\s*=\s*["']?)refresh\b/gi, "$1x-refresh-disabled");
 
-  return `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta charset="utf-8"><script>${artifactBridgeScript(nonce)}</script>\n${body}`;
+  const kitScript = kit && FLOW_KIT_META.test(html) ? `<script>${kit.replace(/<\/script/gi, "<\\/script")}</script>` : "";
+  return `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta charset="utf-8"><script>${artifactBridgeScript(nonce)}</script>${kitScript}\n${body}`;
 }
 
 function escapeAttribute(value: string): string {
@@ -544,12 +548,12 @@ export class ArtifactService {
   }
 
   /** One revision as a self-contained document, with the nonce its bridge answers to. */
-  document(sessionId: string, artifactId: string, revision: number): { html: string; nonce: string; revision: number; title: string } {
+  document(sessionId: string, artifactId: string, revision: number, kit?: string): { html: string; nonce: string; revision: number; title: string } {
     const info = this.artifact(sessionId, artifactId);
     const found = info.revisions.find(item => item.revision === revision);
     if (!found) throw new ArtifactNotFound(`No revision ${revision} of Artifact ${artifactId}`);
     const nonce = randomBytes(16).toString("base64url");
-    const html = renderArtifactDocument(revisionDir(this.root(sessionId), artifactId, revision), nonce);
+    const html = renderArtifactDocument(revisionDir(this.root(sessionId), artifactId, revision), nonce, kit);
     return { html, nonce, revision, title: found.title };
   }
 

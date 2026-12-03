@@ -10,7 +10,7 @@ import { DEFAULT_CHROME_FONT, DEFAULT_MONOSPACE_FONT, defaultFonts } from "../sr
  * The one copy of the font defaults that cannot import the others.
  *
  * `src/protocol/fonts.ts` is the source: the Session Host reads config.json against it and the web
- * client applies it. `web/src/index.css` has to restate both values, because CSS has no imports and
+ * client applies it. `web/src/theme.css` has to restate both values, because CSS has no imports and
  * something must paint the first frame before /api/config has answered — so this is the test that
  * stops the stylesheet drifting from the protocol, which would show up only as a flash of the wrong
  * typeface and would never be noticed.
@@ -25,18 +25,18 @@ function themeToken(css: string, property: string): string | undefined {
 }
 
 describe("the font defaults", () => {
-  const css = readFileSync(join(root, "web/src/index.css"), "utf8");
+  const css = readFileSync(join(root, "web/src/theme.css"), "utf8");
 
   it("are restated identically by the stylesheet", () => {
     assert.equal(
       themeToken(css, "--font-sans"),
       normalise(DEFAULT_CHROME_FONT),
-      "web/src/index.css --font-sans has drifted from DEFAULT_CHROME_FONT",
+      "web/src/theme.css --font-sans has drifted from DEFAULT_CHROME_FONT",
     );
     assert.equal(
       themeToken(css, "--font-mono"),
       normalise(DEFAULT_MONOSPACE_FONT),
-      "web/src/index.css --font-mono has drifted from DEFAULT_MONOSPACE_FONT",
+      "web/src/theme.css --font-mono has drifted from DEFAULT_MONOSPACE_FONT",
     );
   });
 

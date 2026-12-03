@@ -80,6 +80,9 @@ _Avoid_: document, page, report, canvas
 **Artifact Revision**: One frozen copy of an Artifact, from one `show_artifact` call.
 _Avoid_: version, draft, snapshot
 
+**Artifact Kit**: Flow's theme, Tailwind and Flow's own UI components, added to an Artifact that asks for them. The agent can use the classes alone in plain HTML or also render the components.
+_Avoid_: design system, component library, template
+
 **Artifact Comment**: A human or agent remark on an Artifact, anchored to a text selection or an element of a revision, or left general. Comments are threaded and can be resolved; they are mutable and are not part of the Presentation Transcript.
 _Avoid_: annotation, note, review
 

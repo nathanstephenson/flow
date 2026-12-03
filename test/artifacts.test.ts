@@ -205,6 +205,20 @@ describe("Artifacts", () => {
       assert.doesNotMatch(html, /http-equiv="refresh"/);
       assert.match(html, /x-refresh-disabled/);
     });
+
+    it("adds the Artifact Kit after the bridge only when the HTML asks for it", async () => {
+      const kit = `window.kitRan = "</script>";`;
+      writeFileSync(join(scope, "kit.html"), `<meta name="flow-kit"><div class="grid-cols-7">x</div>`);
+      const asked = await tools.showArtifact({ path: "kit.html", title: "Kit" }, "c") as { artifactId: string };
+      const plain = await tools.showArtifact({ path: "plan.html", title: "Plan" }, "c") as { artifactId: string };
+
+      const { html } = host.artifacts.document(sessionId, asked.artifactId, 1, kit);
+      assert.ok(html.includes(`<script>window.kitRan = "<\\/script>";</script>`), "the kit is inlined with </script escaped");
+      assert.ok(html.indexOf("window.kitRan") < html.indexOf(`<meta name="flow-kit">`), "the kit runs before the agent's content");
+      assert.ok(html.indexOf("default-src 'none'") < html.indexOf("window.kitRan"));
+      assert.doesNotMatch(host.artifacts.document(sessionId, plain.artifactId, 1, kit).html, /kitRan/);
+      assert.match(host.artifacts.document(sessionId, asked.artifactId, 1).html, /grid-cols-7/, "a host without a kit build still renders");
+    });
   });
 
   it("reduces the revision onto the tool row whichever is logged first, and finds it by title", () => {

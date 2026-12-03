@@ -47,3 +47,21 @@ for (const file of [
     throw new Error(`Vite omitted required icon asset web/dist/${file}`);
   }
 }
+
+await build({
+  configFile: join(root, "web/vite.config.ts"),
+  publicDir: false,
+  resolve: { alias: [{ find: /^tw-animate-css(?=\?)/, replacement: join(root, "node_modules/tw-animate-css/dist/tw-animate.css") }] },
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
+  build: {
+    outDir: "dist/artifact-kit",
+    emptyOutDir: true,
+    sourcemap: false,
+    assetsInlineLimit: Number.POSITIVE_INFINITY,
+    lib: { entry: join(root, "web/src/artifact-kit/index.ts"), formats: ["iife"], name: "FlowArtifactKit", fileName: () => "kit.js" },
+  },
+});
+
+if (!statSync(join(root, "web/dist/artifact-kit/kit.js"), { throwIfNoEntry: false })?.isFile()) {
+  throw new Error("Vite omitted the Artifact Kit web/dist/artifact-kit/kit.js");
+}

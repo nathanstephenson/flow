@@ -59,3 +59,13 @@ second time.
 The asset scanner reads attributes and CSS `url()` with simple patterns. A reference it misses is not
 inlined and does not load under the CSP, so a miss is a broken image, not a leak. The tool reports
 references it skipped.
+
+## Amendment: the Artifact Kit
+
+An Artifact that contains `<meta name="flow-kit">` gets the Artifact Kit as one more inline script
+after the bridge. The kit holds the Tailwind browser compiler, Flow's theme and font, React, htm and
+Flow's UI components. It is built into `web/dist/artifact-kit/kit.js`, so it reaches the host
+through the web asset manifest in every run mode. It needs no network, `eval` or workers, so the CSP
+does not change. Tailwind compiles in the page because the host does not ship the Tailwind compiler
+and class names can come from scripts. The kit is opt-in because Tailwind's reset changes the look
+of HTML that the agent styled by hand. Like the bridge, the kit is not counted in the size caps.
