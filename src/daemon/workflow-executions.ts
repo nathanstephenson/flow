@@ -14,7 +14,7 @@ import { recoveryRevision, recoverySteps, safeAutomaticRecovery, successfulProgr
 import { workflowInspectInput, workflowRecoverInput, workflowRelayInput, type WorkflowParent } from "../backend/workflow-tools.ts";
 import { redactCredentials } from './credential-redaction.ts';
 import { workflowAgentNameInput, workflowOutcomeNameInput } from './summariser.ts';
-import { connectionIdentity, snapshotTool, sameSchema } from './workflow-mcp.ts';
+import { connectionIdentity, snapshotTool, toolDrift } from './workflow-mcp.ts';
 import { validateJsonSchema } from '../workflows/json-schema.ts';
 import { boundedMcpValue, validateMcpSchemas } from '../workflows/mcp.ts';
 import type { WorkflowSubagentHandle } from '../backend/types.ts';
@@ -831,8 +831,8 @@ export class WorkflowExecutionService {
         }
       }
       for (const expected of pinned) {
-        const tool = tools.find(tool => tool.toolName === expected.toolName);
-        if (!tool || tool.serverIdentity !== expected.serverIdentity || !sameSchema(tool.inputSchema, expected.inputSchema) || !sameSchema(tool.outputSchema, expected.outputSchema)) throw new Error('MCP tool or schema changed. Reselect the tool in the workflow editor; this execution will not retarget it.');
+        const drift = toolDrift(tools.find(tool => tool.toolName === expected.toolName), expected);
+        if (drift) throw new Error(`MCP tool or schema changed: ${drift}. Reselect the tool in the workflow editor; this execution will not retarget it.`);
       }
       return { tools, errors };
     } finally { signal?.removeEventListener('abort', abort); await session.dispose(); }
@@ -905,7 +905,8 @@ export class WorkflowExecutionService {
       context.signal.throwIfAborted();
       const tool = session.tools().find(tool => tool.definition.name === expected.toolName && tool.connectionId === expected.connectionId);
       if (session.status()[0]?.state !== 'connected' || !tool) throw new Error('MCP tool unavailable. Sign in in MCP Settings or reconfigure the original server; retry manually.');
-      if (tool.serverIdentity !== expected.serverIdentity || !sameSchema(tool.definition.inputSchema, expected.inputSchema) || !sameSchema(tool.definition.outputSchema, expected.outputSchema)) throw new Error('MCP tool schema changed. Reselect the tool; this execution cannot retarget it.');
+      const drift = toolDrift({ serverIdentity: tool.serverIdentity, inputSchema: tool.definition.inputSchema, outputSchema: tool.definition.outputSchema }, expected);
+      if (drift) throw new Error(`MCP tool schema changed: ${drift}. Reselect the tool; this execution cannot retarget it.`);
       this.checkMcp(executionOwner(context), expected);
       activity('Calling MCP directly. No model or tokens. Cancellation is not rollback; remote effects may already occur.');
       const result = await tool.call(context.input, context.signal, context.step.timeoutMs ?? 60_000);

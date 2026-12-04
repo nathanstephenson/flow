@@ -15,7 +15,7 @@ import { WorkflowStore } from '../src/workflows/store.ts';
 import { SecretStore } from '../src/daemon/secret-store.ts';
 import { ConfigStore } from '../src/daemon/config-store.ts';
 import { WorkflowExecutionService } from '../src/daemon/workflow-executions.ts';
-import { connectionIdentity, sameSchema } from '../src/daemon/workflow-mcp.ts';
+import { connectionIdentity, sameSchema, toolDrift } from '../src/daemon/workflow-mcp.ts';
 import { validateDefinition, resolveMapping } from '../src/workflows/graph.ts';
 import { compileJsonSchema, validateJsonSchema } from '../src/workflows/json-schema.ts';
 import { boundedMcpValue, validateMcpOutput } from '../src/workflows/mcp.ts';
@@ -199,6 +199,8 @@ for (const drift of ['schema', 'server', 'config', 'disabled', 'auth'] as const)
     const failed = await f.run();
     if (drift === 'schema') f.schema({ ...inputSchema as object, required: ['id', 'mode'] });
     if (drift === 'server') f.version('2');
+    const step = f.definition.steps[0]!;
+    if ((drift === 'schema' || drift === 'server') && step.kind === 'mcp') await assert.rejects(f.service.discoverMcp(f.id, step.tool.connectionId, step.tool), drift === 'schema' ? /issue\.fetch differs at inputSchema\.required\.1\b/ : /issue\.fetch differs at serverIdentity\./);
     if (drift === 'config') { assert.equal(f.connection.transport, 'http'); f.config.update({ mcp: [{ ...f.connection, url: (f.connection as { url: string }).url + '/changed' }] }); }
     if (drift === 'disabled') f.config.update({ mcp: [] });
     if (drift === 'auth') f.authenticated(false);
@@ -472,4 +474,11 @@ test('schema equality ignores object key order but preserves array order and mis
   assert.ok(sameSchema({ type: 'object', properties: { a: true, b: false } }, { properties: { b: false, a: true }, type: 'object' }));
   assert.ok(!sameSchema({ enum: [1, 2] }, { enum: [2, 1] }));
   assert.ok(!sameSchema(undefined, {}));
+});
+
+test('tool drift names the pinned fields that differ', () => {
+  const pinned: McpToolSnapshot = { connectionId: 'c', connectionName: 'C', identity: '0'.repeat(64), serverIdentity: '1'.repeat(64), toolName: 't', inputSchema: { type: 'object', properties: { a: { type: 'string' } } } };
+  assert.equal(toolDrift({ serverIdentity: '1'.repeat(64), inputSchema: { properties: { a: { type: 'string' } }, type: 'object' } }, pinned), undefined);
+  assert.equal(toolDrift(undefined, pinned), 't is not offered by the server');
+  assert.equal(toolDrift({ serverIdentity: '2'.repeat(64), inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: {} } }, outputSchema: {} }, pinned), 't differs at serverIdentity, inputSchema.properties.a.type, inputSchema.properties.b, outputSchema');
 });
