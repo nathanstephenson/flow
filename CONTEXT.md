@@ -83,7 +83,7 @@ _Avoid_: version, draft, snapshot
 **Artifact Kit**: Flow's theme, Tailwind and Flow's own UI components, added to an Artifact that asks for them. The agent can use the classes alone in plain HTML or also render the components.
 _Avoid_: design system, component library, template
 
-**Artifact Comment**: A human or agent remark on an Artifact, anchored to a text selection or an element of a revision, or left general. When its text is gone from a later revision, it falls back to the nearest element id it recorded. Comments are threaded and can be resolved; they are mutable and are not part of the Presentation Transcript.
+**Artifact Comment**: A human or agent remark on an Artifact, anchored to a text selection or an element of a revision, or left general. Comments are threaded and can be resolved; they are mutable and are not part of the Presentation Transcript.
 _Avoid_: annotation, note, review
 
 **Draft**: Unsent message text and Attachments held only in the browser, per Agent Session or for one not yet created. Not a Steering Queue entry or a selected Scope.

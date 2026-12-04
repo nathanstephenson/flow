@@ -20,7 +20,6 @@ import {
   printAppendix,
   visibleThreads,
   type AnchorRect,
-  type Located,
   type PinGroup,
   type PrintComments,
   type ThreadFilter,
@@ -38,8 +37,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { cn } from "@/lib/utils.ts";
-
-const nothingLocated: Located = { missing: new Set(), changed: new Set() };
 
 /**
  * One Artifact, read and commented on (ADR 0051).
@@ -101,7 +98,7 @@ export function ArtifactViewer({
 
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
-  const [located, setLocated] = useState<Located>(nothingLocated);
+  const [outdated, setOutdated] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<ArtifactAnchor>();
   const [elementMode, setElementMode] = useState(false);
   const [filter, setFilter] = useState<ThreadFilter>("open");
@@ -124,7 +121,7 @@ export function ArtifactViewer({
   useEffect(() => {
     loads.current = 0;
     setReady(false);
-    setLocated(nothingLocated);
+    setOutdated(new Set());
     setPending(undefined);
     setRects([]);
   }, [document, reset]);
@@ -147,7 +144,7 @@ export function ArtifactViewer({
         setPending(undefined);
         setCommentsOpen(false);
       }
-      else if (message.type === "located") setLocated({ missing: new Set(message.missing), changed: new Set(message.changed) });
+      else if (message.type === "located") setOutdated(new Set(message.missing));
       else if (message.type === "select" || message.type === "element") setPending(message.anchor);
       else if (message.type === "rects") setRects(message.rects);
     };
@@ -175,7 +172,7 @@ export function ArtifactViewer({
 
   const print = (which: PrintComments) => {
     if (!ready) return;
-    post({ type: "print", appendix: printAppendix(threads ?? [], which, located) });
+    post({ type: "print", appendix: printAppendix(threads ?? [], which, outdated) });
   };
 
   const run = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
@@ -206,8 +203,11 @@ export function ArtifactViewer({
     <ThreadView
       key={thread.id}
       thread={thread}
-      outdated={located.missing.has(thread.id)}
-      changed={located.changed.has(thread.id)}
+      outdated={outdated.has(thread.id)}
+      onOpenRevision={thread.revision === shownRevision ? undefined : () => {
+        setCommentsOpen(false);
+        onRevision(thread.revision === latest ? undefined : thread.revision);
+      }}
       onReply={async (body) => {
         if (shownRevision === undefined) return false;
         const updated = await run(() => replyToThread(sessionId, artifactId, thread.id, { body, revision: shownRevision }));
@@ -469,14 +469,14 @@ function NewComment({
 function ThreadView({
   thread,
   outdated,
-  changed,
+  onOpenRevision,
   onReply,
   onResolve,
   onDelete,
 }: {
   thread: ArtifactThread;
   outdated: boolean;
-  changed: boolean;
+  onOpenRevision: (() => void) | undefined;
   onReply: (body: string) => Promise<boolean>;
   onResolve: (resolved: boolean) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
@@ -488,7 +488,7 @@ function ThreadView({
       <div className="mb-1.5 flex items-start gap-2">
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{anchorLabel(thread.anchor)}</span>
         {outdated ? <Badge variant="outline" title="Not found in this revision">Outdated</Badge> : null}
-        {changed ? <Badge variant="outline" title="The text changed; shown on the section it was in">Changed since revision {thread.revision}</Badge> : null}
+        {outdated && onOpenRevision ? <Button variant="link" size="xs" className="h-auto p-0" onClick={onOpenRevision}>Open revision {thread.revision}</Button> : null}
         {thread.resolved ? <Badge variant="secondary">Resolved</Badge> : null}
       </div>
       <ul className="flex flex-col gap-1.5">

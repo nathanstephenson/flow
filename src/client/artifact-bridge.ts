@@ -1,4 +1,4 @@
-import { cssPath, locateTextAnchor, nearestId, textAnchorAt, textSnippet } from "./artifact-anchors.ts";
+import { cssPath, locateTextAnchor, textAnchorAt, textSnippet } from "./artifact-anchors.ts";
 
 /**
  * The bridge between an Artifact's sandboxed frame and the viewer around it (ADR 0051).
@@ -12,7 +12,7 @@ import { cssPath, locateTextAnchor, nearestId, textAnchorAt, textSnippet } from 
  * Messages, all `{ flow: "artifact", nonce, type, ... }`:
  * - to the parent: `ready`; `press` on every pointer press, so the parent can close its popovers; `select` with a text anchor when a selection ends; `element` with an
  *   element anchor on Alt-click or a click in element mode; `located` with the ids of anchors it
- *   could not find (`missing`) and of anchors found only by the id they fell back on (`changed`); `rects` (`[{ id, top, left, width, height }]`) with where each located anchor is
+ *   could not find; `rects` (`[{ id, top, left, width, height }]`) with where each located anchor is
  *   in the frame's viewport, and the target picked last under the id `""`, sent again on scroll and
  *   resize.
  * - from the parent: `anchors` (`[{ id, anchor }]`, replacing every anchor), `mode` (`{ element }`),
@@ -31,7 +31,6 @@ var NONCE = ${JSON.stringify(nonce)};
 var textAnchorAt = ${textAnchorAt.toString()};
 var locateTextAnchor = ${locateTextAnchor.toString()};
 var cssPath = ${cssPath.toString()};
-var nearestId = ${nearestId.toString()};
 var textSnippet = ${textSnippet.toString()};
 ${BRIDGE_BODY}
 })();`;
@@ -105,9 +104,6 @@ function reportSelection() {
   if (anchor.quote.trim() === "") return;
   if (anchor.quote.length > 2000) anchor.quote = anchor.quote.slice(0, 2000);
   anchor.kind = "text";
-  var common = range.commonAncestorContainer;
-  var within = nearestId(common.nodeType === 1 ? common : common.parentElement);
-  if (within) anchor.within = within;
   unpick();
   picked = range.cloneRange();
   post({ type: "select", anchor: anchor });
@@ -188,41 +184,32 @@ function wrapRange(id, start, end) {
     if (start >= end) break;
   }
 }
-function markElement(id, element) {
-  element.setAttribute("data-flow-anchor-element", id);
-  targets[id].push(element);
-}
 function locate(id, anchor) {
-  if (!anchor) return "found";
+  if (!anchor) return true;
   targets[id] = [];
-  var fallback = null;
   if (anchor.kind === "text") {
     var found = locateTextAnchor(textNodes().text, anchor);
-    if (found) {
-      wrapRange(id, found.start, found.end);
-      return "found";
-    }
-    fallback = anchor.within;
-  } else if (anchor.kind === "element") {
+    if (!found) return false;
+    wrapRange(id, found.start, found.end);
+    return true;
+  }
+  if (anchor.kind === "element") {
     var element = null;
     try { element = document.querySelector(anchor.selector); } catch (error) { element = null; }
     var wanted = anchor.text ? textSnippet(anchor.text, 40) : "";
     if (element && (!wanted || textSnippet(element.textContent || "").indexOf(wanted) !== -1)) {
-      markElement(id, element);
-      return "found";
+      element.setAttribute("data-flow-anchor-element", id);
+      targets[id].push(element);
+      return true;
     }
-    var at = wanted ? locateTextAnchor(textNodes().text, { quote: wanted, prefix: "", suffix: "" }) : undefined;
-    if (at) {
-      wrapRange(id, at.start, at.end);
-      return "found";
-    }
-    var leading = /^#([A-Za-z][\w-]*)/.exec(anchor.selector);
-    fallback = leading && leading[1];
+    if (!wanted) return false;
+    var text = textNodes().text;
+    var at = locateTextAnchor(text, { quote: wanted, prefix: "", suffix: "" });
+    if (!at) return false;
+    wrapRange(id, at.start, at.end);
+    return true;
   }
-  var scope = fallback ? document.getElementById(fallback) : null;
-  if (!scope) return "missing";
-  markElement(id, scope);
-  return "changed";
+  return false;
 }
 function show(anchors) {
   current = anchors || [];
@@ -230,13 +217,10 @@ function show(anchors) {
   targets = {};
   outlined = [];
   var missing = [];
-  var changed = [];
   for (var i = 0; i < current.length; i++) {
-    var result = locate(current[i].id, current[i].anchor);
-    if (result === "missing") missing.push(current[i].id);
-    else if (result === "changed") changed.push(current[i].id);
+    if (!locate(current[i].id, current[i].anchor)) missing.push(current[i].id);
   }
-  post({ type: "located", missing: missing, changed: changed });
+  post({ type: "located", missing: missing });
   scheduleRects();
 }
 function outline(ids) {

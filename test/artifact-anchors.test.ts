@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Script } from "node:vm";
 
-import { cssPath, locateTextAnchor, nearestId, textAnchorAt, textSnippet, type PathElement } from "../src/client/artifact-anchors.ts";
+import { cssPath, locateTextAnchor, textAnchorAt, textSnippet, type PathElement } from "../src/client/artifact-anchors.ts";
 import { artifactBridgeScript } from "../src/client/artifact-bridge.ts";
 import { parseArtifactAnchor } from "../src/protocol/artifacts.ts";
 
@@ -59,17 +59,6 @@ describe("element anchors", () => {
     assert.equal(cssPath(odd), "html > body > div");
   });
 
-  it("names the nearest usable id, for finding the place again when its text changed", () => {
-    const html = element("HTML", null);
-    const body = element("BODY", html);
-    const section = element("SECTION", body, "pricing");
-    const odd = element("DIV", section, "1 bad id");
-    const p = element("P", odd);
-    assert.equal(nearestId(p), "pricing");
-    assert.equal(nearestId(section), "pricing");
-    assert.equal(nearestId(element("FOOTER", body)), undefined);
-  });
-
   it("keeps a short collapsed text snippet", () => {
     assert.equal(textSnippet("  a\n\n b   c  "), "a b c");
     assert.equal(textSnippet("x".repeat(500)).length, 120);
@@ -80,10 +69,8 @@ describe("anchors from a client", () => {
   it("accepts well-formed anchors and refuses anything else", () => {
     assert.deepEqual(parseArtifactAnchor({ kind: "text", quote: "q", prefix: "", suffix: "" }), { kind: "text", quote: "q", prefix: "", suffix: "" });
     assert.deepEqual(parseArtifactAnchor({ kind: "element", selector: "#a" }), { kind: "element", selector: "#a" });
-    assert.deepEqual(parseArtifactAnchor({ kind: "text", quote: "q", prefix: "", suffix: "", within: "pricing" }),
-      { kind: "text", quote: "q", prefix: "", suffix: "", within: "pricing" });
     for (const bad of [null, "x", { kind: "text", quote: " ", prefix: "", suffix: "" }, { kind: "text", quote: "q" },
-      { kind: "text", quote: "q", prefix: "", suffix: "", within: "1 bad" }, { kind: "element", selector: "" }, { kind: "element", selector: "x".repeat(1001) }, { kind: "other" }]) {
+      { kind: "element", selector: "" }, { kind: "element", selector: "x".repeat(1001) }, { kind: "other" }]) {
       assert.equal(parseArtifactAnchor(bad), undefined, JSON.stringify(bad));
     }
   });

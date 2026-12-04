@@ -15,7 +15,7 @@ describe("messages from an Artifact's frame", () => {
   it("believes only well-formed messages carrying this render's nonce", () => {
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "ready" }, nonce), { type: "ready" });
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "press" }, nonce), { type: "press" });
-    assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "located", missing: ["a"], changed: ["b"] }, nonce), { type: "located", missing: ["a"], changed: ["b"] });
+    assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "located", missing: ["a"] }, nonce), { type: "located", missing: ["a"] });
     const anchor = { kind: "text", quote: "q", prefix: "p", suffix: "s" };
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "select", anchor }, nonce), { type: "select", anchor });
     const rects = [{ id: "a", top: 1, left: 2, width: 3, height: 4 }];
@@ -25,8 +25,7 @@ describe("messages from an Artifact's frame", () => {
       { flow: "other", nonce, type: "ready" },
       { flow: "artifact", nonce, type: "navigate", to: "https://example.com" },
       { flow: "artifact", nonce, type: "select", anchor: { kind: "element", selector: "#a" } },
-      { flow: "artifact", nonce, type: "located", missing: [1], changed: [] },
-      { flow: "artifact", nonce, type: "located", missing: [] },
+      { flow: "artifact", nonce, type: "located", missing: [1] },
       { flow: "artifact", nonce, type: "rects", rects: [{ id: "a", top: 1, left: 2, width: 3 }] },
       { flow: "artifact", nonce, type: "rects", rects: [{ id: "a", top: Number.NaN, left: 2, width: 3, height: 4 }] },
       "ready", null,
@@ -74,12 +73,10 @@ describe("pins on the Artifact", () => {
 });
 
 describe("the printed appendix", () => {
-  it("is empty unless comments were asked for, and marks outdated, changed and resolved threads", () => {
-    const threads = [thread("a", true, { kind: "text", quote: "q", prefix: "", suffix: "" }), thread("b", false), thread("c", false, { kind: "text", quote: "r", prefix: "", suffix: "" })];
-    const none = { missing: new Set<string>(), changed: new Set<string>() };
-    assert.deepEqual(printAppendix(threads, "none", none), []);
-    assert.deepEqual(printAppendix(threads.slice(0, 2), "open", none), [{ label: "1. General comment", comments: [{ author: "human", body: "About b" }] }]);
-    assert.deepEqual(printAppendix(threads, "all", { missing: new Set(["a"]), changed: new Set(["c"]) }).map((entry) => entry.label),
-      ["1. General comment", "2. “r” (changed since revision 1)", "3. “q” (outdated) — resolved"]);
+  it("is empty unless comments were asked for, and marks outdated and resolved threads", () => {
+    const threads = [thread("a", true, { kind: "text", quote: "q", prefix: "", suffix: "" }), thread("b", false)];
+    assert.deepEqual(printAppendix(threads, "none", new Set()), []);
+    assert.deepEqual(printAppendix(threads, "open", new Set()), [{ label: "1. General comment", comments: [{ author: "human", body: "About b" }] }]);
+    assert.deepEqual(printAppendix(threads, "all", new Set(["a"])).map((entry) => entry.label), ["1. General comment", "2. “q” (outdated) — resolved"]);
   });
 });
