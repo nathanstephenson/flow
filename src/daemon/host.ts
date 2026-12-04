@@ -644,8 +644,15 @@ export class SessionHost {
     return tourText(await tour.handle.done);
   }
 
-  private pullRequestTourKey(project: string, ref: PullRequestRef): string {
-    return `${scopeKey(this.projectScope(project))}\0${ref?.repo}#${ref?.number}`;
+  /** The repository a Pull Request Tour runs from: the Project, or the one an Agent Session's Scope was cut from. */
+  private tourRoot(target: PullRequestTarget): string {
+    if (target.project !== undefined) return target.project;
+    const record = this.record(target.sessionId);
+    return record.worktree?.repo ?? record.scope;
+  }
+
+  private pullRequestTourKey(root: string, ref: PullRequestRef): string {
+    return `${scopeKey(this.projectScope(root))}\0${ref?.repo}#${ref?.number}`;
   }
 
   pullRequestTour(project: string, ref: PullRequestRef): TourView {
@@ -2997,7 +3004,7 @@ export class SessionHost {
       }
       case "pull_request_changes":
       case "pull_request_diff": {
-        const scope = this.projectScope(command.project);
+        const { scope } = this.pullRequestPlace(command);
         return await this.readGit(async () => {
           const range = await pullRequestRange(scope, command.pr);
           return command.type === "pull_request_diff" ? await fileDiff(scope, command.path, range.base, range.head) : await rangeChanges(scope, range.base, range.head);
@@ -3037,11 +3044,11 @@ export class SessionHost {
       case "suggest_git_text":
         return await this.suggestGitText(command.sessionId, command.kind, command.paths);
       case "start_tour":
-        return "project" in command ? this.startPullRequestTour(command.project, command.pr) : this.startTour(command.sessionId);
+        return "pr" in command ? this.startPullRequestTour(this.tourRoot(command), command.pr) : this.startTour(command.sessionId);
       case "tour":
-        return "project" in command ? this.pullRequestTour(command.project, command.pr) : this.tour(command.sessionId);
+        return "pr" in command ? this.pullRequestTour(this.tourRoot(command), command.pr) : this.tour(command.sessionId);
       case "cancel_tour":
-        return "project" in command ? this.cancelPullRequestTour(command.project, command.pr) : this.cancelTour(command.sessionId);
+        return "pr" in command ? this.cancelPullRequestTour(this.tourRoot(command), command.pr) : this.cancelTour(command.sessionId);
       case "switch_branch":
         return await this.switchBranch(command.sessionId, command.branch);
       case "switch_scope_branch":

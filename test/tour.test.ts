@@ -289,6 +289,23 @@ describe("Pull Request Tour", () => {
     assert.deepEqual(prHost.pullRequestTour(repo, ref), { state: "idle" });
   });
 
+  it("gives an Agent Session in the Project the same Tour as the Project", async () => {
+    const sessionId = await prHost.create({ scope: repo });
+    assert.equal((await prHost.execute({ type: "start_tour", sessionId, pr: ref }) as TourView).state, "running");
+    assert.equal(prHost.pullRequestTour(repo, ref).state, "running");
+    (await prSubagent()).complete({ tour: "# Tour" });
+    const view = await until(() => { const value = prHost.pullRequestTour(repo, ref); return value.state === "running" ? undefined : value; });
+    assert.deepEqual(await prHost.execute({ type: "tour", sessionId, pr: ref }), view);
+  });
+
+  it("reads the Pull Request range for an Agent Session", async () => {
+    const sessionId = await prHost.create({ scope: repo });
+    const changes = await prHost.execute({ type: "pull_request_changes", sessionId, pr: ref }) as { files: { path: string }[] };
+    assert.deepEqual(changes.files.map(file => file.path), ["search.txt"]);
+    const diff = await prHost.execute({ type: "pull_request_diff", sessionId, pr: ref, path: "search.txt" }) as { text: string };
+    assert.match(diff.text, /\+search/);
+  });
+
   it("refuses a Project that is not a repository", () => {
     assert.throws(() => prHost.startPullRequestTour(root, ref), /not a git repository/);
   });

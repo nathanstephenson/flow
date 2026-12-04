@@ -218,8 +218,8 @@ export type Command =
   | ({ type: "pull_request_check_log"; pr: PullRequestRef; jobId: number } & PullRequestTarget)
   | ({ type: "submit_pull_request_review"; input: PullRequestReviewInput } & PullRequestTarget)
   | { type: "project_pull_requests"; project: string; query?: string }
-  | { type: "pull_request_changes"; project: string; pr: PullRequestRef }
-  | { type: "pull_request_diff"; project: string; pr: PullRequestRef; path: string }
+  | ({ type: "pull_request_changes"; pr: PullRequestRef } & PullRequestTarget)
+  | ({ type: "pull_request_diff"; pr: PullRequestRef; path: string } & PullRequestTarget)
   | { type: "start_pull_request_session"; project: string; pr: PullRequestRef }
   | { type: "stack_status"; sessionId: string }
   | { type: "prepare_stack"; sessionId: string; action: StackReviewAction }
@@ -234,7 +234,7 @@ export type Command =
   | ({ type: "create_pull_request"; sessionId: string } & PullRequestInput)
   | { type: "suggest_git_text"; sessionId: string; kind: GitTextKind; paths?: string[] }
   | { type: "start_tour" | "tour" | "cancel_tour"; sessionId: string }
-  | { type: "start_tour" | "tour" | "cancel_tour"; project: string; pr: PullRequestRef }
+  | ({ type: "start_tour" | "tour" | "cancel_tour"; pr: PullRequestRef } & PullRequestTarget)
   | { type: "switch_branch"; sessionId: string; branch: string }
   /**
    * Move a **Scope's** checkout, with no Agent Session in it yet.
