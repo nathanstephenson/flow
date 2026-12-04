@@ -2,11 +2,12 @@ import { commonGitPath, localStack, localStacks } from "./stack-metadata.ts";
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { localRepository, mergeMethods, mergeSettingsFields, resolveRepository, type MergeSettings } from "./repository.ts";
+import { checks, localRepository, mergeMethods, mergeSettingsFields, resolveRepository, type MergeSettings } from "./repository.ts";
 import { api, gh, type Gh } from "./github.ts";
 import { head, localBranches, run, GIT_READ_TIMEOUT_MS, GIT_WRITE_TIMEOUT_MS } from "./git.ts";
 import { stackMergeBlock, type StackInput, type StackStatus, type StackView } from "../protocol/stack.ts";
 import type { MergeMethod } from "../protocol/pull-request.ts";
+import type { CheckStatus } from "../protocol/git.ts";
 
 async function git(scope: string, args: string[], write = false): Promise<string> {
   const result = await run(scope, args, write ? GIT_WRITE_TIMEOUT_MS : GIT_READ_TIMEOUT_MS);
@@ -93,14 +94,15 @@ export async function mergeableStack(scope: string, github: Gh = gh): Promise<St
   return view;
 }
 
-type Title = { title: string; isDraft: boolean };
+type Title = { title: string; isDraft: boolean; state: string; checks: CheckStatus };
+type TitleNode = Omit<Title, "checks"> & { commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] } };
 
 const titles = new Map<string, { key: string; expires: number; found: Map<number, Title> }>();
 
 async function readTitles(scope: string, branch: string, numbers: number[], github: Gh): Promise<Map<number, Title>> {
   const [owner, name] = (await resolveRepository(scope, branch, github)).base.repo.split("/");
-  const query = (list: number[]) => api<{ repository: Record<string, Title | null> }>(scope, github,
-    `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${list.map(number => `pr${number}:pullRequest(number:${number}){title isDraft}`).join(" ")}}}`, { owner: owner!, name: name! });
+  const query = (list: number[]) => api<{ repository: Record<string, TitleNode | null> }>(scope, github,
+    `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${list.map(number => `pr${number}:pullRequest(number:${number}){title isDraft state commits(last:1){nodes{commit{statusCheckRollup{state}}}}}`).join(" ")}}}`, { owner: owner!, name: name! });
   let wanted = numbers;
   let data: Awaited<ReturnType<typeof query>>;
   try { data = await query(wanted); }
@@ -110,7 +112,24 @@ async function readTitles(scope: string, branch: string, numbers: number[], gith
     if (!missing.length || !wanted.length) throw error;
     data = await query(wanted);
   }
-  return new Map(wanted.flatMap(number => data.repository[`pr${number}`] ? [[number, data.repository[`pr${number}`]!]] : []));
+  return new Map(wanted.flatMap(number => {
+    const node = data.repository[`pr${number}`];
+    if (!node) return [];
+    const { commits, ...fields } = node;
+    return [[number, { ...fields, checks: checks(commits.nodes[0]?.commit.statusCheckRollup) }]];
+  }));
+}
+
+/** The registered Stack that holds a Pull Request's head branch, read with no checkout of it (ADR 0044). */
+export async function pullRequestStack(scope: string, branch: string, github: Gh = gh): Promise<StackView | null> {
+  const stack = await localStack(scope, branch);
+  if (!stack) return null;
+  const view: StackView = { trunk: stack.trunk.branch, currentBranch: branch, branches: stack.branches.map(member => ({
+    name: member.branch, isCurrent: member.branch === branch, isMerged: member.pullRequest?.merged === true, isQueued: false, needsRebase: false,
+    ...(member.pullRequest ? { pr: { number: member.pullRequest.number, state: member.pullRequest.merged ? "MERGED" : "UNKNOWN" } } : {}),
+  })) };
+  await stackTitles(scope, view, github);
+  return view;
 }
 
 export async function stackTitles(scope: string, view: StackView, github: Gh = gh): Promise<boolean> {

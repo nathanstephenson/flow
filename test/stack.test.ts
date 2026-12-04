@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, repository, unbornRepository } from "./git-fixture.ts";
-import { changeStack, cleanStack, parseStack, stackStatus, stackTitles, stackConflictMessage, stackFingerprint } from "../src/daemon/stack.ts";
+import { changeStack, cleanStack, parseStack, pullRequestStack, stackStatus, stackTitles, stackConflictMessage, stackFingerprint } from "../src/daemon/stack.ts";
 import { SessionHost } from "../src/daemon/host.ts";
 import { gh } from "../src/daemon/github.ts";
 import { FakeBackend } from "../src/backend/fake/index.ts";
@@ -391,15 +391,17 @@ it("reads Pull Request titles with one query and not again when nothing changed 
     assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
     assert.ok(args.includes("owner=test") && args.includes("name=repo"));
     queries.push(args.find(arg => arg.startsWith("query="))!);
-    return JSON.stringify({ data: { repository: { pr12: { title: "Twelve", isDraft: true }, pr13: { title: "Thirteen", isDraft: false } } } });
+    const rollup = (state: string | null) => ({ nodes: [{ commit: { statusCheckRollup: state && { state } } }] });
+    return JSON.stringify({ data: { repository: { pr12: { title: "Twelve", isDraft: true, state: "OPEN", commits: rollup("FAILURE") }, pr13: { title: "Thirteen", isDraft: false, state: "OPEN", commits: rollup(null) } } } });
   };
   const stack: StackView = { ...view, branches: [view.branches[0]!, { ...view.branches[0]!, name: "second", isCurrent: false, pr: { number: 13, url: "https://github.com/test/repo/pull/13", state: "OPEN" } }, { name: "unpublished", isCurrent: false, isMerged: false, isQueued: false, needsRebase: false }] };
   const first = structuredClone(stack);
   assert.equal(await stackTitles(repo, first, github), true);
   assert.deepEqual(first.branches.map(branch => branch.pr?.title), ["Twelve", "Thirteen", undefined]);
   assert.deepEqual(first.branches.map(branch => branch.pr?.isDraft), [true, false, undefined]);
+  assert.deepEqual(first.branches.map(branch => branch.pr?.checks), ["failing", "none", undefined]);
   assert.equal(queries.length, 1);
-  assert.match(queries[0]!, /pr12:pullRequest\(number:12\)\{title isDraft\}.*pr13:pullRequest\(number:13\)\{title isDraft\}/);
+  assert.match(queries[0]!, /pr12:pullRequest\(number:12\)\{title isDraft state commits.*pr13:pullRequest\(number:13\)\{title isDraft state commits/);
   const again = structuredClone(stack);
   await stackTitles(repo, again, github);
   assert.equal(again.branches[1]!.pr?.title, "Thirteen");
@@ -441,7 +443,7 @@ it("uses the titles that resolve when one pull request is not found", async () =
     const query = args.find(arg => arg.startsWith("query="))!;
     queries.push(query);
     if (query.includes("pr13:")) throw new Error("GitHub request failed: gh: Could not resolve to a PullRequest with the number of 13.");
-    return JSON.stringify({ data: { repository: { pr12: { title: "Twelve" } } } });
+    return JSON.stringify({ data: { repository: { pr12: { title: "Twelve", isDraft: false, state: "OPEN", commits: { nodes: [] } } } } });
   };
   const stack: StackView = { ...view, branches: [view.branches[0]!, { ...view.branches[0]!, name: "second", isCurrent: false, pr: { number: 13, url: "https://github.com/test/repo/pull/13", state: "OPEN" } }] };
   const read = structuredClone(stack);
@@ -453,6 +455,25 @@ it("uses the titles that resolve when one pull request is not found", async () =
   assert.equal(await stackTitles(repo, again, github), false);
   assert.equal(again.branches[0]!.pr?.title, "Twelve");
   assert.equal(queries.length, 2);
+});
+
+it("reads the registered Stack of a Pull Request branch without checking it out", async () => {
+  git(repo, "remote", "add", "origin", "https://github.com/test/repo.git");
+  writeFileSync(join(repo, ".git", "gh-stack"), JSON.stringify({ schemaVersion: 1, stacks: [{ trunk: { branch: "main" }, branches: [{ branch: "below", pullRequest: { number: 11, merged: true } }, { branch: "pr-head", pullRequest: { number: 12 } }, { branch: "top" }] }] }));
+  const github = async (_scope: string, args: string[]) => {
+    if (args[0] === "auth") return "";
+    if (args[0] === "repo") return JSON.stringify({ id: "R", defaultBranchRef: { name: "main" }, isFork: false });
+    const node = (state: string, rollup: string) => ({ title: state, isDraft: false, state, commits: { nodes: [{ commit: { statusCheckRollup: { state: rollup } } }] } });
+    return JSON.stringify({ data: { repository: { pr11: node("MERGED", "SUCCESS"), pr12: node("OPEN", "PENDING") } } });
+  };
+  const before = git(repo, "branch", "--show-current");
+  const read = await pullRequestStack(repo, "pr-head", github);
+  assert.equal(read?.trunk, "main");
+  assert.deepEqual(read?.branches.map(branch => [branch.name, branch.isCurrent, branch.isMerged, branch.pr?.state, branch.pr?.checks]), [
+    ["below", false, true, "MERGED", "passing"], ["pr-head", true, false, "OPEN", "pending"], ["top", false, false, undefined, undefined],
+  ]);
+  assert.equal(git(repo, "branch", "--show-current"), before);
+  assert.equal(await pullRequestStack(repo, "elsewhere", github), null);
 });
 
 it("registers the chosen trunk and branches in order with gh stack init", async () => {

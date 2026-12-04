@@ -1,6 +1,7 @@
 import type { MergeMethod } from "./pull-request.ts";
+import type { CheckStatus } from "./git.ts";
 
-export type StackPullRequest = { number: number; url?: string; title?: string; isDraft?: boolean; state: string };
+export type StackPullRequest = { number: number; url?: string; title?: string; isDraft?: boolean; state: string; checks?: CheckStatus };
 
 /** The gh-stack view used to authorize mutating actions. */
 export type StackView = {

@@ -224,6 +224,7 @@ export type Command =
   | ({ type: "pull_request_diff"; pr: PullRequestRef; path: string } & PullRequestTarget)
   | { type: "start_pull_request_session"; project: string; pr: PullRequestRef }
   | { type: "stack_status"; sessionId: string }
+  | { type: "pull_request_stack"; project: string; pr: PullRequestRef }
   | { type: "prepare_stack"; sessionId: string; action: StackReviewAction }
   | { type: "change_stack"; sessionId: string; input: StackInput }
   | { type: "assist_stack"; sessionId: string }

@@ -102,7 +102,7 @@ export function releaseRepositories(kept: Set<string>): void {
   for (const key of identities.keys()) if (!kept.has(key.split("\0")[0]!)) identities.delete(key);
 }
 
-function checks(rollup: { state: string } | null | undefined): CheckStatus {
+export function checks(rollup: { state: string } | null | undefined): CheckStatus {
   if (!rollup) return "none";
   if (rollup.state === "SUCCESS") return "passing";
   if (rollup.state === "FAILURE" || rollup.state === "ERROR") return "failing";
