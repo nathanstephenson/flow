@@ -1,4 +1,5 @@
-import type { DiffLine, PullRequestSummary, TourView } from "../../../src/protocol/git.ts";
+import type { DiffHunk, DiffLine, PullRequestSummary, TourView } from "../../../src/protocol/git.ts";
+import { numberedDiff } from "../../../src/client/diff.ts";
 import type { DiffSide, MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestThread } from "../../../src/protocol/pull-request.ts";
 import { stackMergeBlock, type StackView } from "../../../src/protocol/stack.ts";
 
@@ -112,6 +113,12 @@ export function lineDraftBlock(path: string, place: LinePlace, text: string): st
 
 export function conflictDraftBlock(pr: Pick<PullRequestDetails, "number" | "headRefName" | "baseRefName">): string {
   return `Pull request #${pr.number} (${pr.headRefName}) has merge conflicts with ${pr.baseRefName}. Bring in ${pr.baseRefName} and resolve them.`;
+}
+
+/** The last lines of a thread's diff hunk. GitHub ends the hunk at the commented line. */
+export function threadContext(diffHunk: string, count = 4): DiffHunk[] {
+  const hunk = numberedDiff(diffHunk).hunks.at(-1);
+  return hunk ? [{ ...hunk, lines: hunk.lines.filter(line => line.old !== undefined || line.new !== undefined).slice(-count) }] : [];
 }
 
 export const tourStale = (view: TourView | undefined, head: string): boolean => view?.state === "done" && view.head !== head;

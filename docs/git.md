@@ -25,13 +25,30 @@ header shows "No GitHub remote. Commit only."
 
 ## Pull request tab
 
-The Pull request tab shows the pull request of the current branch in four sections: Overview,
-Checks, Review threads and Comments and reviews. Failing checks and unresolved threads are first.
-Resolved threads are collapsed.
+Changes has a Branch view (Diff and Tour) only while the branch has no pull request. When it has
+one, Changes shows only Uncommitted, and a branch Diff Excerpt opens in the Files tab of the pull
+request.
 
-- Merge, Rebase, Edit, and Ready for review or Convert to draft are at the top. Merge and Rebase
-  ask first. When Merge is not available, a line below the actions tells why: the pull request is
-  a draft, or you cannot merge it in this repository.
+The Pull request tab shows the pull request of the current branch:
+
+- The Stack card shows each pull request of a registered stack with its state and check icons. A
+  row switches to that branch, and the tab then shows its pull request. Merge stack shows when every
+  branch can merge.
+- The merge summary lists checks, review, unresolved threads, merge conflicts, a branch below that
+  is not merged, and the Tour. A row opens its tab. Merge (with the method menu) and More (Edit,
+  Rebase locally, Ready for review or Convert to draft, Open on GitHub) are below it. Merge and
+  Rebase ask first. When Merge is not available, a line tells why: the pull request is a draft, or
+  you cannot merge it in this repository.
+- Comment, Approve and Request changes open a form. Without a Pending Review, Comment posts a
+  comment. With one, each button submits it, and the message is optional. Discard deletes it.
+- The tabs are Threads, Files, Tour, Checks and Activity. Files shows the pull request range on
+  GitHub. A diff line has buttons to comment (into the Pending Review) and to Add to Draft, and
+  shows its open threads below it. Tour shows the Pull Request Tour. It starts when the tab opens
+  and there is none, and it is out of date when the head moved on. Activity shows the description,
+  then the comments and reviews.
+- Add to Draft shows only when an Agent Session can take the block. On the Pull Requests page that
+  is a live Agent Session whose branch has this pull request; the page then offers Open Agent
+  Session.
 - Refresh in the Git pane header reads the local Git State, the pull request and the open tab
   again.
 - Rebase changes only the local branch. It requires a clean Scope, aborts on a conflict and pushes

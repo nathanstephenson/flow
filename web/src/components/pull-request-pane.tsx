@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Bookmark, Check, ChevronDown, Clock, GitMerge, Info, Layers, LoaderCircle, MessageSquare, MessageSquarePlus, MoreHorizontal, TextQuote, X } from "lucide-react";
+import { AlertCircle, ArrowRight, Bookmark, Check, ChevronDown, Clock, GitMerge, Info, Layers, LoaderCircle, MessageSquare, MessageSquarePlus, MoreHorizontal, TextQuote, X } from "lucide-react";
+import { relativeTime } from "../../../src/client/relative-time.ts";
 import type { Command } from "../../../src/protocol/commands.ts";
 import type { DiffExcerpt, DiffLine, GitChanges, GitDiff, GitText, PullRequestSummary, TourView } from "../../../src/protocol/git.ts";
-import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestRef, PullRequestComment, PullRequestCommentInput, PullRequestDetails, PullRequestEditInput, PullRequestReview, PullRequestTarget, PullRequestThread, ReviewEvent } from "../../../src/protocol/pull-request.ts";
+import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestRef, PullRequestComment, PullRequestDetails, PullRequestEditInput, PullRequestReview, PullRequestTarget, PullRequestThread, ReviewEvent } from "../../../src/protocol/pull-request.ts";
 import type { StackView } from "../../../src/protocol/stack.ts";
 import { useHost } from "@/host.tsx";
 import type { AppendResult } from "@/components/composer.tsx";
@@ -14,13 +15,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
 import { ChangedFiles } from "@/components/changed-files.tsx";
-import { LineDecorationsProvider, type LineDecorations } from "@/components/numbered-diff.tsx";
+import { LineDecorationsProvider, NumberedDiff, type LineDecorations } from "@/components/numbered-diff.tsx";
 import { PullRequestIcon } from "@/components/pull-request-indicators.tsx";
 import { PullRequestMarkdown } from "@/components/pull-request-markdown.tsx";
 import { PullRequestStack } from "@/components/pull-request-stack.tsx";
 import { TourPane } from "@/components/tour-pane.tsx";
 import { failureText, pullRequestIndicators } from "@/presentation/git.ts";
-import { checkDraftBlock, checksSummary, conflictDraftBlock, failedCheck, failedRuns, lineDraftBlock, lineKey, matchesSummary, mergeUnavailable, methodLabels, orderedChecks, readableStatus, safePullRequestUrl, threadDraftBlock, threadsByLine, tourStale, type LinePlace } from "@/presentation/pull-request.ts";
+import { checkDraftBlock, checksSummary, conflictDraftBlock, failedCheck, failedRuns, lineDraftBlock, lineKey, matchesSummary, mergeUnavailable, methodLabels, orderedChecks, readableStatus, safePullRequestUrl, threadContext, threadDraftBlock, threadsByLine, tourStale, type LinePlace } from "@/presentation/pull-request.ts";
 
 /** Where the Stack card of a pull request comes from, and who can switch its branches. */
 export type StackSource = {
@@ -43,9 +44,11 @@ type Props = {
   onAddToDraft?: ((block: string) => AppendResult | Promise<AppendResult>) | undefined;
   stack?: StackSource | undefined;
   diffTarget?: DiffExcerpt | undefined;
+  headerAction?: ReactNode;
 };
 type Confirm = { action: "merge" | "rebase"; input: PullRequestActionInput };
 type Tab = "threads" | "files" | "tour" | "checks" | "activity";
+type Filter = "open" | "resolved" | "all";
 type Changes = { head: string; files: GitChanges["files"] } | { head: string; error: string };
 
 const notAdded: Record<Exclude<AppendResult, "added">, string> = {
@@ -69,13 +72,13 @@ function row(icon: ReactNode, text: ReactNode, onOpen?: () => void, action?: Rea
   return (
     <div className="flex min-w-0 items-center gap-2 py-1">
       <span className="flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5">{icon}</span>
-      {onOpen ? <button type="button" className="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" onClick={onOpen}>{text}</button> : <span className="min-w-0 flex-1 truncate">{text}</span>}
+      {onOpen ? <button type="button" className="min-w-0 flex-1 text-left underline-offset-2 hover:underline" onClick={onOpen}>{text}</button> : <span className="min-w-0 flex-1">{text}</span>}
       {action}
     </div>
   );
 }
 
-export function PullRequestPane({ target, number, revision = 0, summary, disabled = false, onAvailable, onRead, onAddToDraft, stack, diffTarget }: Props) {
+export function PullRequestPane({ target, number, revision = 0, summary, disabled = false, onAvailable, onRead, onAddToDraft, stack, diffTarget, headerAction }: Props) {
   const { connection } = useHost();
   const [pr, setPr] = useState<PullRequestDetails | null>();
   const [busy, setBusy] = useState(false);
@@ -85,6 +88,8 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
   const [tab, setTab] = useState<Tab>();
   const [jump, setJump] = useState(0);
   const [openThreads, setOpenThreads] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<Filter>("open");
+  const [replying, setReplying] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [lineForm, setLineForm] = useState<{ key: string; path: string; place: LinePlace }>();
   const [confirm, setConfirm] = useState<Confirm>();
@@ -231,15 +236,21 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
   const addedStatus = (key: string, className = "") => <span role="status" className={`text-xs text-muted-foreground ${className}`}>{added?.key === key ? added.text : ""}</span>;
   const draftButton = (key: string, block: () => string) => onAddToDraft ? <Button size="xs" variant="outline" onClick={() => void addToDraft(key, block())}>Add to Draft</Button> : null;
 
-  function commentForm(key: string, label: string, input: Omit<PullRequestCommentInput, "body">) {
+  function replyBox(thread: PullRequestThread, place: string, pr: PullRequestRef) {
+    const key = `thread:${thread.id}`;
     const text = drafts[key] ?? "";
+    const close = () => { setDrafts(current => ({ ...current, [key]: "" })); setReplying(current => ({ ...current, [thread.id]: false })); };
+    if (!replying[thread.id] && !text) return <Button size="sm" variant="outline" className="w-full justify-start border-dashed font-normal text-muted-foreground" disabled={locked} onClick={() => setReplying(current => ({ ...current, [thread.id]: true }))}>Reply…</Button>;
     return (
-      <form aria-label={label} className="space-y-2" onSubmit={(event) => {
+      <form aria-label={`Reply to thread in ${place}`} className="space-y-2" onSubmit={(event) => {
         event.preventDefault();
-        if (!locked && text.trim()) void write({ type: "comment_pull_request", ...target, input: { ...input, body: text } }, "Comment posted.", () => setDrafts(current => ({ ...current, [key]: "" })));
+        if (!locked && text.trim()) void write({ type: "comment_pull_request", ...target, input: { pr, threadId: thread.id, body: text } }, "Comment posted.", close);
       }}>
-        <label className="block space-y-1"><span className="text-xs font-medium">{label}</span><Textarea value={text} onChange={(event) => setDrafts(current => ({ ...current, [key]: event.target.value }))} disabled={locked} /></label>
-        <Button type="submit" size="sm" disabled={locked || !text.trim()}>Reply</Button>
+        <Textarea aria-label={`Reply to thread in ${place}`} placeholder={`Reply to ${[...new Set(thread.comments.map(comment => comment.author))].join(" and ")}`} value={text} onChange={(event) => setDrafts(current => ({ ...current, [key]: event.target.value }))} disabled={locked} />
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={locked} onClick={close}>Cancel</Button>
+          <Button type="submit" size="sm" disabled={locked || !text.trim()}>Reply</Button>
+        </div>
       </form>
     );
   }
@@ -260,20 +271,43 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
         {item.body ? markdown(item.body) : null}
       </article>
     );
-    const threadActions = (thread: PullRequestThread, place: string) => (<>
-      <div className="flex flex-wrap items-center gap-2">
-        {draftButton(`thread:${thread.id}`, () => threadDraftBlock(thread))}
-        {(thread.isResolved ? thread.viewerCanUnresolve : thread.viewerCanResolve) ? (
+    const conversation = (thread: PullRequestThread) => (
+      <ol className="space-y-3">
+        {thread.comments.map(comment => (
+          <li key={comment.id} className="flex gap-2.5">
+            <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground">{comment.author.slice(0, 1).toUpperCase()}</span>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-baseline gap-2 text-xs"><strong>{comment.author}</strong><span className="text-muted-foreground">{link(comment.url, <time dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>{relativeTime(comment.createdAt)}</time>)}</span></div>
+              {markdown(comment.body)}
+            </div>
+          </li>
+        ))}
+      </ol>
+    );
+    const threadCard = (thread: PullRequestThread, place: string, inline: boolean) => (<>
+      {!inline ? threadContext(thread.diffHunk).map((hunk, index) => <pre key={index} aria-label="Diff context" className="mx-3 my-0 overflow-x-auto rounded-md bg-muted py-1.5 font-mono text-[11px] leading-5"><NumberedDiff hunks={[hunk]} deleted={false} marked={hunk.lines.length - 1} /></pre>) : null}
+      <div className="space-y-3 p-3">
+        {inline && thread.pending ? <p className="text-xs text-muted-foreground">Pending · only you see this</p> : null}
+        {conversation(thread)}
+        {thread.viewerCanReply && !thread.pending ? replyBox(thread, place, ref) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-xs">
+        {thread.pending ? <span className="px-2 text-muted-foreground">Sent when you submit the review.</span> : null}
+        {!thread.pending && (thread.isResolved ? thread.viewerCanUnresolve : thread.viewerCanResolve) ? (
           <Button size="xs" variant="ghost" disabled={locked} onClick={() => void write({ type: "resolve_pull_request_thread", ...target, input: { pr: ref, threadId: thread.id, resolved: !thread.isResolved } }, thread.isResolved ? "Thread reopened." : "Thread resolved.")}>
-            {thread.isResolved ? "Reopen thread" : "Resolve thread"}
+            <Check aria-hidden className="text-muted-foreground" />{thread.isResolved ? "Reopen thread" : "Resolve thread"}
           </Button>
         ) : null}
+        {onAddToDraft ? <Button size="xs" variant="ghost" onClick={() => void addToDraft(`thread:${thread.id}`, threadDraftBlock(thread))}><TextQuote aria-hidden className="text-muted-foreground" />Add to Draft</Button> : null}
         {addedStatus(`thread:${thread.id}`)}
+        {!inline && thread.line !== null && !thread.isOutdated ? <Button size="xs" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => openExcerpt({ path: thread.path, view: "branch", line: thread.line!, deleted: false, head: pr.headRefOid, hunks: [] })}>View in Files<ArrowRight aria-hidden /></Button> : null}
       </div>
-      {thread.viewerCanReply && !thread.pending ? commentForm(`thread:${thread.id}`, `Reply to thread in ${place}`, { pr: ref, threadId: thread.id }) : null}
     </>);
 
     const threads = [...pr.threads].sort((a, b) => Number(a.isResolved) - Number(b.isResolved));
+    const resolvedCount = threads.filter(thread => thread.isResolved).length;
+    const listed = threads.filter(thread => filter === "all" || (filter === "resolved") === thread.isResolved);
+    const expanded = listed.filter(thread => openThreads[thread.id] ?? !(thread.isResolved || thread.isOutdated)).map(thread => thread.id);
     const discussion = [...pr.comments, ...pr.reviews].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const atLine = threadsByLine(pr.threads);
     const pending = pr.threads.filter(thread => thread.pending).length;
@@ -299,13 +333,9 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
           {onAddToDraft ? <Button size="icon-xs" variant="outline" aria-label={`Add ${where} to Draft`} title="Add line to Draft" onClick={() => void addToDraft(`line:${key}`, lineDraftBlock(path, place, line.text))}><TextQuote aria-hidden /></Button> : null}
         </>,
         below: (atLine.has(key) || lineForm?.key === key || added?.key === `line:${key}`) ? (
-          <span className="block space-y-2 border-y bg-background p-2">
+          <span className="block space-y-2 p-2">
             {(atLine.get(key) ?? []).map(thread => (
-              <span key={thread.id} className="block space-y-2">
-                {thread.pending ? <span className="block text-xs text-muted-foreground">Pending</span> : null}
-                {thread.comments.map(comment => <span key={comment.id} className="block space-y-1"><span className="block text-xs"><strong>{comment.author}</strong></span>{markdown(comment.body)}</span>)}
-                {threadActions(thread, where)}
-              </span>
+              <span key={thread.id} className={`block overflow-hidden rounded-lg border bg-background ${thread.pending ? "border-dashed" : ""}`}>{threadCard(thread, where, true)}</span>
             ))}
             {lineForm?.key === key ? (
               <form aria-label={`Comment on ${where}`} className="block space-y-2" onSubmit={(event) => {
@@ -430,92 +460,118 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
     const files = changes && changes.head === pr.headRefOid ? changes : undefined;
     const tabs: [Tab, string, number | undefined][] = [["threads", "Threads", unresolved], ["files", "Files", files && "files" in files ? files.files.length : undefined], ["tour", "Tour", undefined], ["checks", "Checks", failed], ["activity", "Activity", undefined]];
     return (
-      <div className="min-w-0 space-y-3">
-        <header className="space-y-1">
-          <div className="flex items-start gap-2">
-            <PullRequestIcon indicator={state} className="mt-0.5 size-4" />
-            <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug">{link(pr.url, pr.title)} <span className="font-normal text-muted-foreground">#{pr.number}</span></h3>
-          </div>
-          <p className="truncate pl-6 font-mono text-xs text-muted-foreground">{pr.headRefName} → {pr.baseRefName} · {pr.author}</p>
-        </header>
-        {stackView && stack ? <PullRequestStack view={stackView} sessionId={stack.sessionId} changed={stack.changed ?? false} disabled={locked} onChange={stack.onChange} onOpen={stack.onOpen} /> : null}
-        {summaryBox}
-        {reviewBar}
-        <Tabs value={shown} onValueChange={(value: Tab) => go(value)}>
-          <div ref={tabBar} className="scroll-mt-2">
-            <TabsList aria-label="Pull request views" className="flex w-full min-w-0">
-              {tabs.map(([value, label, count]) => (
-                <TabsTrigger key={value} value={value} className="min-w-0 flex-1 shrink gap-1 px-1.5">
-                  {label}{count ? <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">{count}</span> : null}{value === "tour" && stale ? <Clock aria-label="Out of date" className="size-3 text-status-active" /> : null}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
-          <LineDecorationsProvider value={decorate}>
-            <TabsContent value="threads" className="pt-3">
-              {threads.length ? (
-                <Accordion
-                  aria-label="Review threads"
-                  multiple
-                  value={threads.filter(thread => openThreads[thread.id] ?? !thread.isResolved).map(thread => thread.id)}
-                  onValueChange={(value: string[]) => setOpenThreads(Object.fromEntries(threads.map(thread => [thread.id, value.includes(thread.id)])))}
-                >
-                  {threads.map(thread => {
-                    const place = `${thread.path}${thread.line === null ? "" : ` line ${thread.line}`}`;
-                    return (
-                      <AccordionItem key={thread.id} value={thread.id} className="border-b last:border-b-0">
-                        <AccordionTrigger className="min-w-0 gap-3 py-1.5 text-left font-mono text-xs font-normal">
-                          <span className="min-w-0 break-all">{place}</span>
-                          <span className="shrink-0 font-sans text-muted-foreground">{thread.pending ? "Pending" : thread.isResolved ? "Resolved" : "Unresolved"}{thread.isOutdated ? " · Outdated" : ""}</span>
-                        </AccordionTrigger>
-                        <AccordionContent className="space-y-3">
-                          {thread.diffHunk ? <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs" aria-label="Diff context"><code>{thread.diffHunk}</code></pre> : null}
-                          {thread.comments.map(entry)}
-                          {threadActions(thread, place)}
-                        </AccordionContent>
-                      </AccordionItem>
-                    );
-                  })}
-                </Accordion>
-              ) : <p className="text-muted-foreground">No review threads.</p>}
+      <div className="@container min-w-0">
+        <div className="grid min-w-0 gap-3 @3xl:grid-cols-[minmax(0,1fr)_20rem] @3xl:items-start @3xl:gap-x-6">
+          <header className="min-w-0 space-y-1">
+            <div className="flex items-start gap-2">
+              <PullRequestIcon indicator={state} className="mt-0.5 size-4" />
+              <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug">{link(pr.url, pr.title)} <span className="font-normal text-muted-foreground">#{pr.number}</span></h3>
+              {headerAction}
+            </div>
+            <p className="truncate pl-6 font-mono text-xs text-muted-foreground">{pr.headRefName} → {pr.baseRefName} · {pr.author}</p>
+          </header>
+          <aside className="min-w-0 space-y-3 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
+            {stackView && stack ? <PullRequestStack view={stackView} sessionId={stack.sessionId} changed={stack.changed ?? false} disabled={locked} onChange={stack.onChange} onOpen={stack.onOpen} /> : null}
+            {summaryBox}
+          </aside>
+          <div className="min-w-0 space-y-3 @3xl:col-start-1">
+            {reviewBar}
+            <Tabs value={shown} onValueChange={(value: Tab) => go(value)}>
+              <div ref={tabBar} className="scroll-mt-2">
+                <TabsList aria-label="Pull request views" className="flex w-full min-w-0">
+                  {tabs.map(([value, label, count]) => (
+                    <TabsTrigger key={value} value={value} className="min-w-0 flex-1 shrink gap-1 px-1.5">
+                      {label}{count ? <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">{count}</span> : null}{value === "tour" && stale ? <Clock aria-label="Out of date" className="size-3 text-status-active" /> : null}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
+              <LineDecorationsProvider value={decorate}>
+                <TabsContent value="threads" className="space-y-4 pt-3">
+              {threads.length ? (<>
+                <Tabs value={filter} onValueChange={(value: Filter) => setFilter(value)}>
+                  <TabsList aria-label="Thread filter">
+                    {([["open", "Open", threads.length - resolvedCount], ["resolved", "Resolved", resolvedCount], ["all", "All", undefined]] as const).map(([value, label, count]) => (
+                      <TabsTrigger key={value} value={value} className="gap-1 px-2 text-xs">{label}{count === undefined ? null : <span className="text-muted-foreground tabular-nums">{count}</span>}</TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+                {listed.length ? (
+                  <Accordion
+                    aria-label="Review threads"
+                    multiple
+                    className="space-y-4"
+                    value={expanded}
+                    onValueChange={(value: string[]) => setOpenThreads(current => ({ ...current, ...Object.fromEntries(listed.map(thread => [thread.id, value.includes(thread.id)])) }))}
+                  >
+                    {[...new Set(listed.map(thread => thread.path))].map(path => [path, listed.filter(thread => thread.path === path)] as const).map(([path, group]) => (
+                      <section key={path} aria-label={path} className="space-y-2">
+                        <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+                          <span className="min-w-0 truncate">{path.slice(0, path.lastIndexOf("/") + 1)}<span className="text-foreground">{path.slice(path.lastIndexOf("/") + 1)}</span></span>
+                          <span className="ml-auto shrink-0 font-sans">{group.length} {group.length === 1 ? "thread" : "threads"}</span>
+                        </div>
+                        {group.map(thread => {
+                          const place = `${thread.path}${thread.line === null ? "" : ` line ${thread.line}`}`;
+                          const first = thread.comments[0];
+                          return (
+                            <AccordionItem key={thread.id} value={thread.id} className={`overflow-hidden rounded-lg border bg-background ${thread.pending ? "border-dashed" : ""}`}>
+                              <AccordionTrigger className="min-w-0 gap-2 px-3 py-2 text-left text-xs font-normal">
+                                <span className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span className={`shrink-0 font-mono ${thread.isOutdated ? "text-muted-foreground line-through" : ""}`}>{thread.line === null ? "File" : `Line ${thread.line}`}</span>
+                                  <span className="shrink-0 text-muted-foreground">{thread.pending ? "Pending · only you see this" : thread.isResolved ? "Resolved" : "Unresolved"}{thread.isOutdated ? " · Outdated" : ""}</span>
+                                  {!expanded.includes(thread.id) && first ? <span className="min-w-0 truncate text-muted-foreground"><strong className="font-medium text-foreground">{first.author}</strong> {first.body}</span> : null}
+                                </span>
+                                <span className="flex shrink-0 items-center gap-1 text-muted-foreground"><MessageSquare aria-hidden className="size-3.5" />{thread.comments.length}</span>
+                              </AccordionTrigger>
+                              <AccordionContent className="pb-0">{threadCard(thread, place, false)}</AccordionContent>
+                            </AccordionItem>
+                          );
+                        })}
+                      </section>
+                    ))}
+                  </Accordion>
+                ) : <p className="text-muted-foreground">No {filter === "resolved" ? "resolved" : "open"} threads.</p>}
+              </>) : <p className="text-muted-foreground">No review threads.</p>}
             </TabsContent>
             <TabsContent value="files" className="space-y-2 pt-3">
-              {!files ? <p>Reading changes…</p>
-                : "error" in files ? <p role="status" className="text-muted-foreground">{files.error}</p>
-                : !files.files.length ? <p>No changed files.</p>
-                : <ChangedFiles files={files.files} target={excerpt} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", ...target, pr: ref, path })} />}
-            </TabsContent>
-            <TabsContent value="tour" className="pt-3">
-              {shown === "tour" ? <TourPane target={{ ...target, pr: ref }} head={pr.headRefOid} onView={setTour} onOpenDiff={openExcerpt} /> : null}
-            </TabsContent>
-          </LineDecorationsProvider>
-          <TabsContent value="checks" className="space-y-2 pt-3">
-            <ul aria-label="Checks" className="space-y-1">
-              {orderedChecks(pr.checks).map((check, index) => {
-                const key = `check:${check.name}:${check.url}`;
-                return (
-                  <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    {link(check.url, check.name)}
-                    <span className="ml-auto flex items-center gap-2">
-                      {failedCheck(check) && onAddToDraft ? <Button size="xs" variant="outline" disabled={readingLogs.current.has(key)} onClick={() => void addCheck(key, check, ref)}>Add to Draft</Button> : null}
-                      <span>{readableStatus(check.status)}</span>
-                    </span>
-                    {addedStatus(key, "basis-full")}
-                  </li>
-                );
-              })}
-            </ul>
-            {pr.checks.length ? null : <p className="text-muted-foreground">No checks reported.</p>}
-          </TabsContent>
-          <TabsContent value="activity" className="space-y-3 pt-3">
-            <article className="min-w-0 space-y-2 rounded-md border p-3">
-              <div className="text-xs text-muted-foreground"><strong>{pr.author}</strong> opened this pull request</div>
-              {pr.body ? markdown(pr.body) : <p className="text-muted-foreground">No description.</p>}
-            </article>
-            {discussion.map(entry)}
-            {link(pr.url, "Continue on GitHub")}
-          </TabsContent>
-        </Tabs>
+                  {!files ? <p>Reading changes…</p>
+                    : "error" in files ? <p role="status" className="text-muted-foreground">{files.error}</p>
+                    : !files.files.length ? <p>No changed files.</p>
+                    : <ChangedFiles files={files.files} target={excerpt} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", ...target, pr: ref, path })} />}
+                </TabsContent>
+                <TabsContent value="tour" className="pt-3">
+                  {shown === "tour" ? <TourPane target={{ ...target, pr: ref }} head={pr.headRefOid} onView={setTour} onOpenDiff={openExcerpt} /> : null}
+                </TabsContent>
+              </LineDecorationsProvider>
+              <TabsContent value="checks" className="space-y-2 pt-3">
+                <ul aria-label="Checks" className="space-y-1">
+                  {orderedChecks(pr.checks).map((check, index) => {
+                    const key = `check:${check.name}:${check.url}`;
+                    return (
+                      <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        {link(check.url, check.name)}
+                        <span className="ml-auto flex items-center gap-2">
+                          {failedCheck(check) && onAddToDraft ? <Button size="xs" variant="outline" disabled={readingLogs.current.has(key)} onClick={() => void addCheck(key, check, ref)}>Add to Draft</Button> : null}
+                          <span>{readableStatus(check.status)}</span>
+                        </span>
+                        {addedStatus(key, "basis-full")}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {pr.checks.length ? null : <p className="text-muted-foreground">No checks reported.</p>}
+              </TabsContent>
+              <TabsContent value="activity" className="space-y-3 pt-3">
+                <article className="min-w-0 space-y-2 rounded-md border p-3">
+                  <div className="text-xs text-muted-foreground"><strong>{pr.author}</strong> opened this pull request</div>
+                  {pr.body ? markdown(pr.body) : <p className="text-muted-foreground">No description.</p>}
+                </article>
+                {discussion.map(entry)}
+                {link(pr.url, "Continue on GitHub")}
+              </TabsContent>
+            </Tabs>
+          </div>
+        </div>
       </div>
     );
   };

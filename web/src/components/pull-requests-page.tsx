@@ -5,7 +5,7 @@ import type { StackView } from "../../../src/protocol/stack.ts";
 import { useAgentSessions } from "@/agent-sessions.tsx";
 import type { DraftStash } from "@/drafts.ts";
 import { useHost } from "@/host.tsx";
-import { appendToComposer, type AppendResult } from "@/components/composer.tsx";
+import { appendToComposer } from "@/components/composer.tsx";
 import { CreatingAgentSession, ProjectPicker, type Creating } from "@/components/new-agent-session-page.tsx";
 import { PullRequestPane } from "@/components/pull-request-pane.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -33,12 +33,12 @@ export function PullRequestsPage({ project, pullRequest, drafts, onNavigate, onS
   return (
     <main ref={main} className={cn("@container/pull-requests relative min-h-0 overflow-y-auto p-4 pt-12 sm:p-8", creating && "overflow-hidden")} aria-label="Pull Requests">
       {creating ? <CreatingAgentSession {...creating} /> : null}
-      <div inert={creating !== undefined} className={cn("mx-auto grid max-w-3xl grid-cols-1 gap-6", creating && "animate-out fade-out-0 fill-mode-forwards")}>
+      <div inert={creating !== undefined} className={cn("mx-auto grid max-w-3xl grid-cols-1 gap-6", project && pullRequest && "max-w-6xl", creating && "animate-out fade-out-0 fill-mode-forwards")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="relative flex items-center gap-2">
             {project && pullRequest ? (
               <Tooltip>
-                <TooltipTrigger render={<Button size="icon-sm" variant="ghost" className="@min-[57rem]/pull-requests:absolute @min-[57rem]/pull-requests:right-full @min-[57rem]/pull-requests:mr-2" onClick={() => onNavigate(project)} />}>
+                <TooltipTrigger render={<Button size="icon-sm" variant="ghost" className="@min-[81rem]/pull-requests:absolute @min-[81rem]/pull-requests:right-full @min-[81rem]/pull-requests:mr-2" onClick={() => onNavigate(project)} />}>
                   <ChevronLeft aria-hidden />
                   <span className="sr-only">All pull requests</span>
                 </TooltipTrigger>
@@ -47,7 +47,7 @@ export function PullRequestsPage({ project, pullRequest, drafts, onNavigate, onS
             ) : null}
             <h1 className="text-2xl font-semibold">Pull Requests</h1>
           </div>
-          {projects.length > 0 ? (
+          {projects.length > 0 && !(project && pullRequest) ? (
             <ProjectPicker
               groups={groupProjects(projects)}
               projects={projects}
@@ -134,27 +134,24 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating, onO
 }) {
   const { connection } = useHost();
   const { sessions, nudge } = useAgentSessions();
-  const [started, setStarted] = useState<{ sessionId: string; block?: string }>();
+  const [started, setStarted] = useState<string>();
   const [pr, setPr] = useState<PullRequestDetails | null>();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const ref = pr ? { repo: pr.repo, number: pr.number, id: pr.id } : undefined;
   const fork = Boolean(pr && pr.headRepository?.toLowerCase() !== pr.repo.toLowerCase());
+  const session = pr ? sessions.find(({ git }) => git?.pr?.number === pr.number && git.pr.url.toLowerCase().startsWith(`https://github.com/${pr.repo.toLowerCase()}/pull/`)) : undefined;
 
   useEffect(() => {
-    if (!started || !sessions.some((session) => session.id === started.sessionId)) return;
-    if (started.block) appendToComposer(null, drafts, started.sessionId, started.block);
-    onSession(started.sessionId);
-  }, [sessions, started, drafts, onSession]);
+    if (started && sessions.some((session) => session.id === started)) onSession(started);
+  }, [sessions, started, onSession]);
 
-  async function start(block?: string): Promise<AppendResult> {
+  async function start() {
     setStarting(true);
-    onCreating(block ?? "");
+    onCreating("");
     try {
-      const sessionId = await connection.command<string>({ type: "start_pull_request_session", project, pr: ref! });
-      setStarted({ sessionId, ...(block ? { block } : {}) });
+      setStarted(await connection.command<string>({ type: "start_pull_request_session", project, pr: ref! }));
       nudge();
-      return "added";
     } catch (failure) {
       setStarting(false);
       onCreating(undefined);
@@ -164,16 +161,15 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating, onO
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 text-sm">
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!ref || fork || starting} onClick={() => {
-          setError("");
-          start().catch((failure: unknown) => setError(failureText(failure)));
-        }}>Start Agent Session</Button>
-      </div>
       {fork ? <p className="text-xs text-muted-foreground">This pull request comes from a fork. Flow can start an Agent Session only on a branch in the base repository.</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-      <PullRequestPane target={{ project }} number={number} disabled={starting} onRead={setPr} onAddToDraft={fork ? undefined : start}
-        stack={{ read: (pr) => connection.command<StackView | null>({ type: "pull_request_stack", project, pr }).then(view => view ?? undefined), onOpen }} />
+      <PullRequestPane target={{ project }} number={number} disabled={starting} onRead={setPr}
+        headerAction={session ? <Button size="sm" className="shrink-0" onClick={() => onSession(session.id)}>Open Agent Session</Button> : <Button size="sm" className="shrink-0" disabled={!ref || fork || starting} onClick={() => {
+          setError("");
+          start().catch((failure: unknown) => setError(failureText(failure)));
+        }}>Start Agent Session</Button>}
+        onAddToDraft={session ? (block) => appendToComposer(null, drafts, session.id, block) : undefined}
+        stack={{ read: (pr) => connection.command<StackView | null>({ type: "pull_request_stack", project, pr }).then(view => view ?? undefined), sessionId: session?.id, changed: (session?.git?.changed ?? 0) > 0, onOpen }} />
     </div>
   );
 }
