@@ -27,7 +27,7 @@ export function NumberedDiff({ hunks, deleted, path }: { hunks: DiffHunk[]; dele
               {line.text}
             </span>
             {"\n"}
-            {decorations?.below ? <span className="block font-sans text-sm whitespace-normal text-foreground">{decorations.below}</span> : null}
+            {decorations?.below ? <span className="sticky left-0 block w-[100cqw] font-sans text-sm whitespace-normal text-foreground">{decorations.below}</span> : null}
           </Fragment>
         );
       })}

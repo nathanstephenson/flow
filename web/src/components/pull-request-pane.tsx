@@ -69,7 +69,7 @@ function row(icon: ReactNode, text: ReactNode, onOpen?: () => void, action?: Rea
   return (
     <div className="flex min-w-0 items-center gap-2 py-1">
       <span className="flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5">{icon}</span>
-      {onOpen ? <button type="button" className="min-w-0 flex-1 truncate text-left underline-offset-2 hover:underline" onClick={onOpen}>{text}</button> : <span className="min-w-0 flex-1 truncate">{text}</span>}
+      {onOpen ? <button type="button" className="min-w-0 flex-1 text-left underline-offset-2 hover:underline" onClick={onOpen}>{text}</button> : <span className="min-w-0 flex-1">{text}</span>}
       {action}
     </div>
   );

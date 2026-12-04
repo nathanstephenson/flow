@@ -23,7 +23,7 @@ export function TourDiff({ excerpt, openDiff }: { excerpt: DiffExcerpt; openDiff
         <span className="min-w-0 break-all">{excerpt.path}</span>
         {openDiff ? <Button size="xs" variant="link" className="h-auto px-0" onClick={() => openDiff(excerpt)}>Open in diff</Button> : null}
       </div>
-      <pre className="overflow-x-auto p-3">
+      <pre className="@container overflow-x-auto p-3">
         <code className="font-mono text-sm">
           <NumberedDiff hunks={excerpt.hunks} deleted={excerpt.deleted} path={excerpt.path} />
         </code>
