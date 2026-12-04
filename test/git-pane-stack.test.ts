@@ -14,6 +14,7 @@ function managedStack(branches: { name: string; pr?: { number: number; state?: s
 type Element = { type: string; key?: string; props: Record<string, any> };
 let gitState: unknown;
 let repositoryState: boolean | undefined = true;
+let agentSessions: unknown[] = [];
 function component(file: string, command: (input: any) => Promise<any>, globals: Record<string, unknown> = {}) {
   const states: any[] = [];
   let index = 0;
@@ -29,7 +30,9 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
       useRef: (initial: any) => { const slot = index++; if (!(slot in states)) states[slot] = { current: initial }; return states[slot]; },
     };
     if (name === "react/jsx-runtime") return require(name);
-    if (name === "@/host.tsx") return { useHost: () => ({ connection: { command } }) };
+    if (name === "@/host.tsx") return { useHost: () => ({ connection: { command }, config: { projectList: [{ path: "/repo" }] } }) };
+    if (name === "@/agent-sessions.tsx") return { useAgentSessions: () => ({ sessions: agentSessions, nudge() {} }) };
+    if (name === "@/lib/utils.ts") return require("../web/src/lib/utils.ts");
     if (name === "@/git-state.ts") return { useGitState: () => ({ git: gitState, repository: repositoryState }) };
     if (name === "@/presentation/git.ts") return require("../web/src/presentation/git.ts");
     if (name === "@/presentation/pull-request.ts") return require("../web/src/presentation/pull-request.ts");
@@ -1654,4 +1657,23 @@ it("Stack card offers Merge stack only when every branch can merge, and merges a
     { type: "prepare_stack", sessionId: "session", action: "merge" },
     { type: "change_stack", sessionId: "session", input: { action: "merge", token: "t", method: "SQUASH" } },
   ]);
+});
+
+it("Pull Requests page uses a live Agent Session of the pull request for Add to Draft and the Stack, and hides the Project picker", () => {
+  const opened: string[] = [];
+  const page = component("pull-requests-page", async () => undefined);
+  const show = () => page.render("PullRequestsPage", { project: "/repo", pullRequest: 1, drafts: {}, onNavigate() {}, onSession: (id: string) => opened.push(id) });
+  assert.throws(() => find(show(), "ProjectPicker"));
+  const walk = (node: any): any[] => node && typeof node === "object" ? [...(node.type?.name === "PullRequestDetail" ? [node] : []), ...[node.props?.children].flat(Infinity).flatMap(walk)] : [];
+  const render = () => { const element = walk(show())[0]; return element.type(element.props); };
+  find(render(), "PullRequestPane").props.onRead(prDetails());
+  assert.equal(find(render(), "PullRequestPane").props.onAddToDraft, undefined);
+  assert.equal(find(render(), "PullRequestPane").props.stack.sessionId, undefined);
+  findButton(render(), "Start Agent Session");
+  agentSessions = [{ id: "live", git: { changed: 2, pr: { number: 1, url: "https://github.com/test/repo/pull/1" } } }];
+  assert.equal(typeof find(render(), "PullRequestPane").props.onAddToDraft, "function");
+  assert.deepEqual(JSON.parse(JSON.stringify(find(render(), "PullRequestPane").props.stack)), { sessionId: "live", changed: true });
+  findButton(render(), "Open Agent Session").props.onClick();
+  assert.deepEqual(opened, ["live"]);
+  agentSessions = [];
 });

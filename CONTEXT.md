@@ -101,7 +101,7 @@ _Avoid_: slash command, action, tool
 **Skill**: A named prompt expanded by the backend at the start of a message. Unlike a Command, it enters both records as an ordinary user turn.
 _Avoid_: command, prompt template, macro
 
-**Tour**: A read-only, markdown walk through a branch's committed changes, started from the Git pane or the Pull Requests page. From the Git pane, a Subagent writes it on the Agent Session's Backend Session, and its Spend counts on the Agent Session. From the Pull Requests page, there is no Agent Session: a Backend Session of the Session Host writes it from a read-only copy of the Pull Request head, and its Spend is a Pull Request Tour. Unlike a Command, it does not occupy the Agent Session and does not enter the Presentation Transcript. The Session Host keeps only the latest Tour per Agent Session and per Pull Request, in memory.
+**Tour**: A read-only, markdown walk through a branch's committed changes, started from the Git pane or the Pull Requests page. For a branch without a Pull Request, a Subagent writes it from the Git pane on the Agent Session's Backend Session, and its Spend counts on the Agent Session. A branch with a Pull Request has only the Pull Request Tour, which the Git pane and the Pull Requests page share: a Backend Session of the Session Host writes it from a read-only copy of the Pull Request head, and its Spend is a Pull Request Tour. Unlike a Command, it does not occupy the Agent Session and does not enter the Presentation Transcript. The Session Host keeps only the latest Tour per Agent Session and per Pull Request, in memory.
 _Avoid_: review, summary, walkthrough
 
 **Diff Excerpt**: The hunks a Tour or an agent message shows for one file and line range that it names. The Session Host reads them from git; the model does not write diff text. A Tour reads the branch's committed changes at its head. A message reads the uncommitted changes when the file has them, else the branch's committed changes, when the message is complete. A Diff Excerpt is outdated when the current diff no longer contains its hunks unchanged.
@@ -207,6 +207,9 @@ _Avoid_: merge request, review, change
 
 **Review**: A verdict submitted on a Pull Request: Approve, Request changes or Comment.
 _Avoid_: Tour, approval, check
+
+**Pending Review**: The viewer's Review on GitHub that is not submitted yet. Line comments go into it. Only the viewer sees them until a Review submits it; Discard deletes it.
+_Avoid_: draft review, Draft
 
 **Base Branch**: The branch a Pull Request merges into: the parent branch when the branch is in a Stack, otherwise the default branch of the base repository.
 _Avoid_: target branch, trunk, upstream
