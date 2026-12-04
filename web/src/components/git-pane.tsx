@@ -37,6 +37,8 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
   const [notice, setNotice] = useState<Notice>();
   const [available, setAvailable] = useState({ pullRequest: false, stack: false });
   const [tab, setTab] = useState<Tab>("Changes");
+  const [prExcerpt, setPrExcerpt] = useState<DiffExcerpt>();
+  const hasPullRequest = Boolean(git?.pr);
   const tabs: Tab[] = ["Changes", ...(git?.pr || available.pullRequest ? ["Pull request" as const] : []), ...(available.stack ? ["Stack" as const] : [])];
   if (!tabs.includes(tab)) setTab("Changes");
   const selected = tabs.includes(tab) ? tab : "Changes";
@@ -48,10 +50,15 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
   }, [canShowPullRequest, onPullRequestShown, pullRequest]);
   useEffect(() => {
     if (!diffTarget) return;
-    setTab("Changes");
-    setView(diffTarget.view);
+    if (diffTarget.view === "branch" && hasPullRequest) {
+      setTab("Pull request");
+      setPrExcerpt(diffTarget);
+    } else {
+      setTab("Changes");
+      setView(diffTarget.view);
+    }
     onDiffShown?.();
-  }, [diffTarget, onDiffShown]);
+  }, [diffTarget, onDiffShown, hasPullRequest]);
   const steps = gitSteps(git);
   const pullOffer = pullStep(git);
 
@@ -166,9 +173,10 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
         <GitChanges
           sessionId={sessionId}
           revision={`${git?.revision}:${reads.changes}`}
-          view={view ?? "uncommitted"}
+          view={hasPullRequest ? "uncommitted" : view ?? "uncommitted"}
+          branch={!hasPullRequest}
           onViewChange={setView}
-          diffTarget={diffTarget}
+          diffTarget={diffTarget?.view === "branch" && hasPullRequest ? undefined : diffTarget}
           onCommitted={(commit) => setNotice({ text: `Committed ${commit.slice(0, 7)}.` })}
         />
       </TabsContent>
@@ -176,7 +184,7 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
         <StackPane key={sessionId} sessionId={sessionId} git={git} refresh={reads.stack} disabled={busy} onAvailable={(stack: boolean) => setAvailable(current => current.stack === stack ? current : { ...current, stack })} onChange={() => reread("mount")} />
       </TabsContent>
       <TabsContent value="Pull request" keepMounted>
-        <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft}
+        <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft} diffTarget={prExcerpt}
           stack={{ sessionId, changed: (git?.changed ?? 0) > 0, read: () => connection.command<StackStatus>({ type: "stack_status", sessionId }).then(status => status.view), onChange: () => reread("mount", "stack", "changes") }} />
       </TabsContent>
     </Tabs>
