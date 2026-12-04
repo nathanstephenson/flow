@@ -332,7 +332,7 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
           {onAddToDraft ? <Button size="icon-xs" variant="outline" aria-label={`Add ${where} to Draft`} title="Add line to Draft" onClick={() => void addToDraft(`line:${key}`, lineDraftBlock(path, place, line.text))}><TextQuote aria-hidden /></Button> : null}
         </>,
         below: (atLine.has(key) || lineForm?.key === key || added?.key === `line:${key}`) ? (
-          <span className="block space-y-2 border-y bg-background p-2">
+          <span className="block space-y-2 p-2">
             {(atLine.get(key) ?? []).map(thread => (
               <span key={thread.id} className={`block overflow-hidden rounded-lg border bg-background ${thread.pending ? "border-dashed" : ""}`}>{threadCard(thread, where, true)}</span>
             ))}
