@@ -1679,11 +1679,11 @@ it("Pull Requests page uses a live Agent Session of the pull request for Add to 
   find(render(), "PullRequestPane").props.onRead(prDetails());
   assert.equal(find(render(), "PullRequestPane").props.onAddToDraft, undefined);
   assert.equal(find(render(), "PullRequestPane").props.stack.sessionId, undefined);
-  findButton(render(), "Start Agent Session");
+  findButton(find(render(), "PullRequestPane").props.headerAction, "Start Agent Session");
   agentSessions = [{ id: "live", git: { changed: 2, pr: { number: 1, url: "https://github.com/test/repo/pull/1" } } }];
   assert.equal(typeof find(render(), "PullRequestPane").props.onAddToDraft, "function");
   assert.deepEqual(JSON.parse(JSON.stringify(find(render(), "PullRequestPane").props.stack)), { sessionId: "live", changed: true });
-  findButton(render(), "Open Agent Session").props.onClick();
+  findButton(find(render(), "PullRequestPane").props.headerAction, "Open Agent Session").props.onClick();
   assert.deepEqual(opened, ["live"]);
   agentSessions = [];
 });

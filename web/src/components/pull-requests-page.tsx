@@ -161,15 +161,13 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating, onO
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 text-sm">
-      <div className="flex flex-wrap gap-2">
-        {session ? <Button size="sm" onClick={() => onSession(session.id)}>Open Agent Session</Button> : <Button size="sm" disabled={!ref || fork || starting} onClick={() => {
-          setError("");
-          start().catch((failure: unknown) => setError(failureText(failure)));
-        }}>Start Agent Session</Button>}
-      </div>
       {fork ? <p className="text-xs text-muted-foreground">This pull request comes from a fork. Flow can start an Agent Session only on a branch in the base repository.</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       <PullRequestPane target={{ project }} number={number} disabled={starting} onRead={setPr}
+        headerAction={session ? <Button size="sm" className="shrink-0" onClick={() => onSession(session.id)}>Open Agent Session</Button> : <Button size="sm" className="shrink-0" disabled={!ref || fork || starting} onClick={() => {
+          setError("");
+          start().catch((failure: unknown) => setError(failureText(failure)));
+        }}>Start Agent Session</Button>}
         onAddToDraft={session ? (block) => appendToComposer(null, drafts, session.id, block) : undefined}
         stack={{ read: (pr) => connection.command<StackView | null>({ type: "pull_request_stack", project, pr }).then(view => view ?? undefined), sessionId: session?.id, changed: (session?.git?.changed ?? 0) > 0, onOpen }} />
     </div>

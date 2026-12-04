@@ -44,6 +44,7 @@ type Props = {
   onAddToDraft?: ((block: string) => AppendResult | Promise<AppendResult>) | undefined;
   stack?: StackSource | undefined;
   diffTarget?: DiffExcerpt | undefined;
+  headerAction?: ReactNode;
 };
 type Confirm = { action: "merge" | "rebase"; input: PullRequestActionInput };
 type Tab = "threads" | "files" | "tour" | "checks" | "activity";
@@ -77,7 +78,7 @@ function row(icon: ReactNode, text: ReactNode, onOpen?: () => void, action?: Rea
   );
 }
 
-export function PullRequestPane({ target, number, revision = 0, summary, disabled = false, onAvailable, onRead, onAddToDraft, stack, diffTarget }: Props) {
+export function PullRequestPane({ target, number, revision = 0, summary, disabled = false, onAvailable, onRead, onAddToDraft, stack, diffTarget, headerAction }: Props) {
   const { connection } = useHost();
   const [pr, setPr] = useState<PullRequestDetails | null>();
   const [busy, setBusy] = useState(false);
@@ -465,6 +466,7 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
             <div className="flex items-start gap-2">
               <PullRequestIcon indicator={state} className="mt-0.5 size-4" />
               <h3 className="min-w-0 flex-1 text-sm font-semibold leading-snug">{link(pr.url, pr.title)} <span className="font-normal text-muted-foreground">#{pr.number}</span></h3>
+              {headerAction}
             </div>
             <p className="truncate pl-6 font-mono text-xs text-muted-foreground">{pr.headRefName} → {pr.baseRefName} · {pr.author}</p>
           </header>
