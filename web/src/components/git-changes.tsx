@@ -16,12 +16,13 @@ type Props = {
   sessionId: string;
   revision: string;
   view: ChangesView;
+  branch?: boolean;
   onViewChange: (view: ChangesView) => void;
   onCommitted: (commit: string) => void;
   diffTarget?: DiffExcerpt | undefined;
 };
 
-export function GitChanges({ sessionId, revision, view, onViewChange, onCommitted, diffTarget }: Props) {
+export function GitChanges({ sessionId, revision, view, branch = true, onViewChange, onCommitted, diffTarget }: Props) {
   const { connection } = useHost();
   const [read, setRead] = useState<{ view: ChangesView; changes: Changes }>();
   const changes = read?.view === view ? read.changes : undefined;
@@ -69,7 +70,7 @@ export function GitChanges({ sessionId, revision, view, onViewChange, onCommitte
 
   return (
     <section aria-label="Changes" className="min-w-0 space-y-3">
-      <Tabs
+      {branch ? <Tabs
         value={view}
         onValueChange={(value: ChangesView) => {
           onViewChange(value);
@@ -80,7 +81,7 @@ export function GitChanges({ sessionId, revision, view, onViewChange, onCommitte
           <TabsTrigger value="uncommitted">Uncommitted</TabsTrigger>
           <TabsTrigger value="branch">Branch</TabsTrigger>
         </TabsList>
-      </Tabs>
+      </Tabs> : null}
       {view === "branch" ? (
         <Tabs value={branchView} onValueChange={(value: BranchView) => showBranchView(value)}>
           <TabsList aria-label="Branch views">
