@@ -13,6 +13,7 @@ export type AnchorRect = { id: string; top: number; left: number; width: number;
 /** What the bridge in the frame may say. Anything else is dropped. */
 export type BridgeMessage =
   | { type: "ready" }
+  | { type: "press" }
   | { type: "select"; anchor: ArtifactAnchor }
   | { type: "element"; anchor: ArtifactAnchor }
   | { type: "located"; missing: string[] }
@@ -30,6 +31,8 @@ export function bridgeMessage(data: unknown, nonce: string): BridgeMessage | und
   switch (message.type) {
     case "ready":
       return { type: "ready" };
+    case "press":
+      return { type: "press" };
     case "select":
     case "element": {
       const anchor = parseArtifactAnchor(message.anchor);

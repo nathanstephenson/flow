@@ -10,7 +10,7 @@ import { cssPath, locateTextAnchor, textAnchorAt, textSnippet } from "./artifact
  * with `textContent`, never as HTML.
  *
  * Messages, all `{ flow: "artifact", nonce, type, ... }`:
- * - to the parent: `ready`; `select` with a text anchor when a selection ends; `element` with an
+ * - to the parent: `ready`; `press` on every pointer press, so the parent can close its popovers; `select` with a text anchor when a selection ends; `element` with an
  *   element anchor on Alt-click or a click in element mode; `located` with the ids of anchors it
  *   could not find; `rects` (`[{ id, top, left, width, height }]`) with where each located anchor is
  *   in the frame's viewport, and the target picked last under the id `""`, sent again on scroll and
@@ -109,6 +109,7 @@ function reportSelection() {
   post({ type: "select", anchor: anchor });
   scheduleRects();
 }
+document.addEventListener("pointerdown", function () { post({ type: "press" }); }, true);
 document.addEventListener("mouseup", function () { setTimeout(reportSelection, 0); });
 function pickable(target) {
   return target.closest("mark[data-flow-anchor]") ? target.parentElement || target : target;

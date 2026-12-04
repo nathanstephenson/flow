@@ -104,6 +104,7 @@ export function ArtifactViewer({
   const [filter, setFilter] = useState<ThreadFilter>("open");
   const [rects, setRects] = useState<AnchorRect[]>([]);
   const [openPin, setOpenPin] = useState<string>();
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const [hoverPin, setHoverPin] = useState<string>();
   const pendingAnchor = useRef<HTMLDivElement>(null);
 
@@ -138,6 +139,11 @@ export function ArtifactViewer({
       const message = bridgeMessage(event.data, document.nonce);
       if (!message) return;
       if (message.type === "ready") setReady(true);
+      else if (message.type === "press") {
+        setOpenPin(undefined);
+        setPending(undefined);
+        setCommentsOpen(false);
+      }
       else if (message.type === "located") setOutdated(new Set(message.missing));
       else if (message.type === "select" || message.type === "element") setPending(message.anchor);
       else if (message.type === "rects") setRects(message.rects);
@@ -198,6 +204,10 @@ export function ArtifactViewer({
       key={thread.id}
       thread={thread}
       outdated={outdated.has(thread.id)}
+      onOpenRevision={thread.revision === shownRevision ? undefined : () => {
+        setCommentsOpen(false);
+        onRevision(thread.revision === latest ? undefined : thread.revision);
+      }}
       onReply={async (body) => {
         if (shownRevision === undefined) return false;
         const updated = await run(() => replyToThread(sessionId, artifactId, thread.id, { body, revision: shownRevision }));
@@ -254,7 +264,7 @@ export function ArtifactViewer({
         ) : shownRevision !== undefined ? (
           <span className="shrink-0 text-xs text-muted-foreground">Revision {shownRevision}</span>
         ) : null}
-        <Popover>
+        <Popover open={commentsOpen} onOpenChange={setCommentsOpen}>
           <PopoverTrigger
             render={(
               <Button variant="ghost" size="sm" aria-label={`Comments, ${open} open`} title="Comments">
@@ -459,12 +469,14 @@ function NewComment({
 function ThreadView({
   thread,
   outdated,
+  onOpenRevision,
   onReply,
   onResolve,
   onDelete,
 }: {
   thread: ArtifactThread;
   outdated: boolean;
+  onOpenRevision: (() => void) | undefined;
   onReply: (body: string) => Promise<boolean>;
   onResolve: (resolved: boolean) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
@@ -476,6 +488,7 @@ function ThreadView({
       <div className="mb-1.5 flex items-start gap-2">
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{anchorLabel(thread.anchor)}</span>
         {outdated ? <Badge variant="outline" title="Not found in this revision">Outdated</Badge> : null}
+        {outdated && onOpenRevision ? <Button variant="link" size="xs" className="h-auto p-0" onClick={onOpenRevision}>Open revision {thread.revision}</Button> : null}
         {thread.resolved ? <Badge variant="secondary">Resolved</Badge> : null}
       </div>
       <ul className="flex flex-col gap-1.5">

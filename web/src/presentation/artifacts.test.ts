@@ -14,6 +14,7 @@ describe("messages from an Artifact's frame", () => {
 
   it("believes only well-formed messages carrying this render's nonce", () => {
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "ready" }, nonce), { type: "ready" });
+    assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "press" }, nonce), { type: "press" });
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "located", missing: ["a"] }, nonce), { type: "located", missing: ["a"] });
     const anchor = { kind: "text", quote: "q", prefix: "p", suffix: "s" };
     assert.deepEqual(bridgeMessage({ flow: "artifact", nonce, type: "select", anchor }, nonce), { type: "select", anchor });
