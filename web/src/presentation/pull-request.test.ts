@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkDraftBlock, checksSummary, failedCheck, failedRuns, matchesSummary, mergeUnavailable, orderedChecks, pullRequestNumber, readableStatus, safePullRequestUrl, threadDraftBlock, linePlace, lineKey, threadsByLine, lineDraftBlock, tourStale, stackMergeable } from "./pull-request.ts";
+import { checkDraftBlock, checksSummary, failedCheck, failedRuns, matchesSummary, mergeUnavailable, orderedChecks, pullRequestNumber, readableStatus, safePullRequestUrl, threadDraftBlock, linePlace, lineKey, threadsByLine, lineDraftBlock, tourStale, stackMergeable, threadContext } from "./pull-request.ts";
 
 const check = (name: string, status: string, runId?: number) => ({ name, status, url: "", ...(runId === undefined ? {} : { runId, jobId: 1 }) });
 
@@ -119,4 +119,10 @@ describe("Draft blocks", () => {
     assert.equal(stackMergeable(view(branch(1), branch(2, { isDraft: true }))), false);
     assert.equal(stackMergeable(view({ ...branch(1, { checks: "failing" }), isMerged: true }, branch(2))), true);
   });
+});
+
+it("keeps the last numbered lines of a thread's diff hunk", () => {
+  const [hunk] = threadContext("@@ -1,3 +1,4 @@\n a\n-b\n+c\n+d\n e", 3);
+  assert.deepEqual(hunk!.lines.map(line => [line.kind, line.old, line.new]), [["added", undefined, 2], ["added", undefined, 3], ["context", 3, 4]]);
+  assert.deepEqual(threadContext(""), []);
 });

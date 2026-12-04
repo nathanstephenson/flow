@@ -37,6 +37,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
     if (name === "@/presentation/git.ts") return require("../web/src/presentation/git.ts");
     if (name === "@/presentation/pull-request.ts") return require("../web/src/presentation/pull-request.ts");
     if (name === "../../../src/protocol/stack.ts") return require("../src/protocol/stack.ts");
+    if (name === "../../../src/client/relative-time.ts") return require("../src/client/relative-time.ts");
     return new Proxy({}, { get: (_target, key) => key });
   } });
   return { render: (name: string, props: any) => { index = 0; return module.exports[name]!(props); }, effects: effects as ((() => void) & { deps?: unknown[] })[] };
@@ -473,12 +474,14 @@ function prPane(details: Record<string, unknown> = prDetails(), read?: () => Pro
 const tab = (tree: Element, value: string) => find(tree, "TabsContent", node => node.props.value === value);
 const menuItem = (tree: Element, label: string) => find(tree, "DropdownMenuItem", node => textContent(node.props.children) === label);
 const trigger = (tree: Element, label: string) => { try { return findButton(tree, label); } catch { return menuItem(tree, label); } };
+const startReply = (tree: Element, id: string) => findButton(find(tree, "AccordionItem", node => node.props.value === id), "Reply…").props.onClick();
+const threadFilter = (tree: Element, value: string) => find(tree, "Tabs", node => find(node, "TabsList").props["aria-label"] === "Thread filter").props.onValueChange(value);
 const reviewForm = (tree: Element, label: string) => find(tree, "form", node => node.props["aria-label"] === label);
 
 it("shows the pull request in tabs with counts, failing checks first and resolved threads collapsed", async () => {
   const { render, load } = prPane();
   await load();
-  assert.deepEqual(findAll(render(), "TabsTrigger").map(node => node.props.value), ["threads", "files", "tour", "checks", "activity"]);
+  assert.deepEqual(findAll(find(render(), "TabsList", node => node.props["aria-label"] === "Pull request views"), "TabsTrigger").map(node => node.props.value), ["threads", "files", "tour", "checks", "activity"]);
   assert.equal(find(render(), "Tabs").props.value, "threads");
   assert.equal(textContent(find(render(), "TabsTrigger", node => node.props.value === "checks")), "Checks4");
   const checks = tab(render(), "checks");
@@ -486,6 +489,8 @@ it("shows the pull request in tabs with counts, failing checks first and resolve
   assert.equal(find(checks, "a", node => textContent(node) === "external").props.href, "https://ci.example.com/1");
   assert.match(textContent(find(render(), "section", node => node.props["aria-label"] === "Merge summary")), /1 passed · 4 failed · 0 pending/);
   assert.match(textContent(tab(render(), "activity")), /^user opened this pull request/);
+  assert.deepEqual(findAll(find(render(), "Accordion", node => node.props["aria-label"] === "Review threads"), "AccordionItem").map(node => node.props.value), ["T_open"]);
+  threadFilter(render(), "all");
   const threads = find(render(), "Accordion", node => node.props["aria-label"] === "Review threads");
   assert.deepEqual([...threads.props.value], ["T_open"]);
   assert.deepEqual(findAll(threads, "AccordionItem").map(node => node.props.value), ["T_open", "T_resolved"]);
@@ -602,6 +607,7 @@ it("adds a check with its name and URL only when the log cannot be read", async 
 it("keeps typed reply and comment text across a reload", async () => {
   const { render, load, flush, calls } = prPane();
   await load();
+  startReply(render(), "T_open");
   const reply = () => find(find(render(), "form", node => node.props["aria-label"] === "Reply to thread in b.ts line 2"), "Textarea");
   findButton(render(), "Comment").props.onClick();
   const comment = () => find(reviewForm(render(), "Comment"), "Textarea");
@@ -614,7 +620,7 @@ it("keeps typed reply and comment text across a reload", async () => {
   find(render(), "form", node => node.props["aria-label"] === "Reply to thread in b.ts line 2").props.onSubmit({ preventDefault() {} });
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(call => call.type === "comment_pull_request"))), { type: "comment_pull_request", sessionId: "session", input: { pr: prRef, body: "typed reply", threadId: "T_open" } });
-  assert.equal(reply().props.value, "");
+  assert.equal(findButton(find(render(), "AccordionItem", node => node.props.value === "T_open"), "Reply…").props.disabled, false);
   assert.equal(comment().props.value, "typed comment");
   assert.equal(calls.filter(call => call.type === "pull_request").length, 3);
 });
@@ -868,11 +874,12 @@ it("disables every action while a write is in flight", async () => {
   let release!: () => void;
   const { render, load, flush } = prPane(undefined, undefined, () => new Promise<void>(resolve => { release = resolve; }));
   await load();
+  startReply(render(), "T_open");
   find(find(render(), "form", node => node.props["aria-label"] === "Reply to thread in b.ts line 2"), "Textarea").props.onChange({ target: { value: "reply" } });
   menuItem(render(), "Convert to draft").props.onClick();
   const buttons = findAll(render(), "Button");
   assert.ok(buttons.length >= 9);
-  for (const button of buttons) assert.equal(Boolean(button.props.disabled), textContent(button.props.children) !== "Add to Draft", textContent(button.props.children));
+  for (const button of buttons) assert.equal(Boolean(button.props.disabled), !["Add to Draft", "View in Files"].includes(textContent(button.props.children)), textContent(button.props.children));
   for (const field of findAll(render(), "Textarea")) assert.equal(field.props.disabled, true);
   release();
   await flush();
@@ -931,6 +938,8 @@ it("keeps a typed reply on its thread when a reload reorders the threads", async
   let details = prDetails();
   const { render, load } = prPane(undefined, async () => details);
   await load();
+  threadFilter(render(), "all");
+  startReply(render(), "T_open");
   const reply = (place: string) => find(find(render(), "form", node => node.props["aria-label"] === `Reply to thread in ${place}`), "Textarea");
   reply("b.ts line 2").props.onChange({ target: { value: "on b" } });
   const threads = (details as any).threads as any[];
@@ -938,6 +947,7 @@ it("keeps a typed reply on its thread when a reload reorders the threads", async
   await load(1);
   assert.deepEqual(findAll(find(render(), "Accordion", node => node.props["aria-label"] === "Review threads"), "AccordionItem").map(node => node.props.value), ["T_resolved", "T_open"]);
   assert.equal(reply("b.ts line 2").props.value, "on b");
+  startReply(render(), "T_resolved");
   assert.equal(reply("a.ts line 1").props.value, "");
 });
 
@@ -1676,4 +1686,11 @@ it("Pull Requests page uses a live Agent Session of the pull request for Add to 
   findButton(render(), "Open Agent Session").props.onClick();
   assert.deepEqual(opened, ["live"]);
   agentSessions = [];
+});
+
+it("opens a thread's line in the Files tab", async () => {
+  const { render, load } = prPane();
+  await load();
+  findButton(find(render(), "AccordionItem", node => node.props.value === "T_open"), "View in Files").props.onClick();
+  assert.equal(find(render(), "Tabs").props.value, "files");
 });

@@ -11,7 +11,7 @@ const LineDecorationsContext = createContext<LineDecorations | undefined>(undefi
 export const LineDecorationsProvider = LineDecorationsContext.Provider;
 
 /** Lives inside a pre. Line numbers are not selectable, so copied text is the diff only. */
-export function NumberedDiff({ hunks, deleted, path }: { hunks: DiffHunk[]; deleted: boolean; path?: string }) {
+export function NumberedDiff({ hunks, deleted, path, marked }: { hunks: DiffHunk[]; deleted: boolean; path?: string; marked?: number }) {
   const decorate = useContext(LineDecorationsContext);
   return (
     <span className="inline-block min-w-full align-top">
@@ -20,7 +20,7 @@ export function NumberedDiff({ hunks, deleted, path }: { hunks: DiffHunk[]; dele
         const decorations = place && decorate!(path!, line, place);
         return (
           <Fragment key={index}>
-            <span data-line={deleted ? line.old : line.new} className={cn("group/line relative inline-block min-w-full", diffLineClass(line.kind))}>
+            <span data-line={deleted ? line.old : line.new} className={cn("group/line relative inline-block min-w-full", diffLineClass(line.kind), index === marked && "shadow-[inset_2px_0_0_currentColor]")}>
               {decorations?.actions ? <span className="absolute top-0 left-0.5 z-10 flex gap-0.5 opacity-0 group-hover/line:opacity-100 focus-within:opacity-100">{decorations.actions}</span> : null}
               <span className="inline-block w-10 select-none pr-2 text-right tabular-nums text-muted-foreground">{line.old}</span>
               <span className="inline-block w-10 select-none pr-2 text-right tabular-nums text-muted-foreground">{line.new}</span>
