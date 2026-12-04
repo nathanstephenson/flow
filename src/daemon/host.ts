@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:
 import { isAbsolute, join, resolve } from "node:path";
 import { validateFilesystemScope } from "../isolation/filesystem.ts";
 import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, remoteUrl, submitReview, commentPullRequestLine, discardPendingReview, type Find } from "./pull-request.ts";
-import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods } from "./stack.ts";
+import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods, pullRequestStack } from "./stack.ts";
 import type { StackInput, StackReview, StackReviewAction, StackStatus } from "../protocol/stack.ts";
 import { changes, changesText, commitContext, diff, fileDiff, rangeChanges } from "./changes.ts";
 import { gh } from "./github.ts";
@@ -3017,6 +3017,10 @@ export class SessionHost {
           const range = await pullRequestRange(scope, command.pr);
           return command.type === "pull_request_diff" ? await fileDiff(scope, command.path, range.base, range.head) : await rangeChanges(scope, range.base, range.head);
         });
+      }
+      case "pull_request_stack": {
+        const scope = this.projectScope(command.project);
+        return await this.readGit(async () => pullRequestStack(scope, (await projectTarget(scope, command.pr, gh)).headRefName));
       }
       case "start_pull_request_session":
         return await this.startPullRequestSession(command.project, command.pr);
