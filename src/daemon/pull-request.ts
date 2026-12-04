@@ -5,18 +5,19 @@ import { pushTarget, remoteHead } from "./push.ts";
 import { localStack, stackParent } from "./stack-metadata.ts";
 import type { PullRequestInput } from "../protocol/git.ts";
 import { head, isRepository, run, GIT_READ_TIMEOUT_MS, GIT_WRITE_TIMEOUT_MS } from "./git.ts";
-import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestComment, PullRequestCommentInput, PullRequestDetails, PullRequestDraftInput, PullRequestEditInput, PullRequestListItem, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestThread, PullRequestThreadInput } from "../protocol/pull-request.ts";
+import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestComment, PullRequestCommentInput, PullRequestDetails, PullRequestDraftInput, PullRequestEditInput, PullRequestLineCommentInput, PullRequestListItem, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestThread, PullRequestThreadInput, DiffSide } from "../protocol/pull-request.ts";
 
 const commentFields = "id author{login} body url createdAt";
-const threadFields = "id path line isOutdated isResolved viewerCanReply viewerCanResolve viewerCanUnresolve";
-const threadCommentFields = `${commentFields} diffHunk`;
+const threadFields = "id path line diffSide isOutdated isResolved viewerCanReply viewerCanResolve viewerCanUnresolve";
+const threadCommentFields = `${commentFields} diffHunk state`;
 const checkFields = "... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}";
 const detailsQuery = `query($id:ID!){node(id:$id){... on PullRequest{id number url title body state isDraft reviewDecision updatedAt author{login} headRefName headRefOid headRepository{id nameWithOwner} baseRefName mergeable mergeStateStatus locked repository{${mergeSettingsFields}} comments(first:100){nodes{${commentFields}} ${page}} reviews(first:100){nodes{${commentFields} state} ${page}} reviewThreads(first:100){nodes{${threadFields} comments(first:100){nodes{${threadCommentFields}} ${page}}} ${page}} commits(last:1){nodes{commit{statusCheckRollup{id contexts(first:100){nodes{${checkFields}} ${page}}}}}}}}}`;
 
 type Comment = Omit<PullRequestComment, "author"> & { author: { login: string } | null };
-type ThreadNode = Omit<PullRequestThread, "comments" | "diffHunk"> & { comments: Connection<Comment & { diffHunk: string }> };
+type ThreadNode = Omit<PullRequestThread, "comments" | "diffHunk" | "side" | "pending"> & { diffSide: DiffSide; comments: Connection<ThreadComment> };
+type ThreadComment = Comment & { diffHunk: string; state: string };
 type CheckNode = { name?: string; context?: string; status?: string; conclusion?: string | null; state?: string; detailsUrl?: string | null; targetUrl?: string | null };
-type DetailsNode = Omit<PullRequestDetails, "repo" | "author" | "headRepository" | "viewerCanComment" | "mergeMethods" | "checks" | "comments" | "reviews" | "threads"> & {
+type DetailsNode = Omit<PullRequestDetails, "repo" | "author" | "headRepository" | "viewerCanComment" | "mergeMethods" | "checks" | "comments" | "reviews" | "threads" | "pendingReviewId"> & {
   author: { login: string } | null;
   headRepository: { id: string; nameWithOwner: string } | null;
   locked: boolean;
@@ -41,18 +42,20 @@ async function details(scope: string, ref: Pick<PullRequestRef, "repo" | "id">, 
   if (!node) return undefined;
   const { author, headRepository, locked, repository, comments, reviews, reviewThreads, commits, ...fields } = node;
   const threads: PullRequestThread[] = [];
-  for (const { comments: entries, ...thread } of await connection(scope, github, reviewThreads, id, "PullRequest", "reviewThreads", `${threadFields} comments(first:100){nodes{${threadCommentFields}} ${page}}`)) {
+  for (const { comments: entries, diffSide, ...thread } of await connection(scope, github, reviewThreads, id, "PullRequest", "reviewThreads", `${threadFields} comments(first:100){nodes{${threadCommentFields}} ${page}}`)) {
     const all = await connection(scope, github, entries, thread.id, "PullRequestReviewThread", "comments", threadCommentFields);
-    threads.push({ ...thread, diffHunk: all[0]?.diffHunk ?? "", comments: all.map(comment) });
+    threads.push({ ...thread, diffHunk: all[0]?.diffHunk ?? "", side: diffSide, pending: all[0]?.state === "PENDING", comments: all.map(({ diffHunk: _, state: __, ...value }) => comment(value)) });
   }
+  const allReviews = (await connection(scope, github, reviews, id, "PullRequest", "reviews", `${commentFields} state`)).map(value => ({ ...comment(value), state: value.state }));
   const rollup = commits.nodes[0]?.commit.statusCheckRollup;
   return { headRepositoryId: headRepository?.id, pr: {
     ...fields, repo: ref.repo, author: author?.login ?? "[deleted]", mergeMethods: mergeMethods(repository),
     ...(headRepository ? { headRepository: headRepository.nameWithOwner } : {}),
     viewerCanComment: !repository.isArchived && (!locked || writers.includes(repository.viewerPermission ?? "")),
     comments: (await connection(scope, github, comments, id, "PullRequest", "comments", commentFields)).map(comment),
-    reviews: (await connection(scope, github, reviews, id, "PullRequest", "reviews", `${commentFields} state`)).map(value => ({ ...comment(value), state: value.state })),
+    reviews: allReviews.filter(review => review.state !== "PENDING"),
     threads,
+    pendingReviewId: allReviews.find(review => review.state === "PENDING")?.id ?? null,
     checks: rollup ? (await connection(scope, github, rollup.contexts, rollup.id, "StatusCheckRollup", "contexts", checkFields)).map(check) : [],
   } };
 }
@@ -283,10 +286,35 @@ export async function checkLog(scope: string, ref: PullRequestRef, jobId: number
 
 const reviewEvents = ["APPROVE", "REQUEST_CHANGES", "COMMENT"];
 
+/** The viewer's Pending Review: GitHub shows a PENDING review only to its author, and allows one per pull request. */
+async function pendingReview(scope: string, pr: ResolvedPullRequest, github: Gh): Promise<string | undefined> {
+  const data = await api<{ node: { reviews: { nodes: { id: string }[] } } | null }>(scope, github, "query($id:ID!){node(id:$id){... on PullRequest{reviews(first:1,states:PENDING){nodes{id}}}}}", { id: pr.id });
+  return data.node?.reviews.nodes[0]?.id;
+}
+
 export async function submitReview(scope: string, input: PullRequestReviewInput, github: Gh = gh, find: Find = target): Promise<void> {
   validate(input?.pr);
   if (!reviewEvents.includes(input.event) || typeof input.body !== "string") throw new Error("Invalid review input.");
-  if (input.event !== "APPROVE" && !input.body.trim()) throw new Error("Enter a comment for this review.");
   const pr = await find(scope, input.pr, github);
-  await api(scope, github, "mutation($id:ID!,$event:PullRequestReviewEvent!,$body:String){addPullRequestReview(input:{pullRequestId:$id,event:$event,body:$body}){pullRequestReview{id}}}", { id: pr.id, event: input.event, body: input.body });
+  const pending = await pendingReview(scope, pr, github);
+  if (!pending && input.event !== "APPROVE" && !input.body.trim()) throw new Error("Enter a comment for this review.");
+  if (pending) await api(scope, github, "mutation($review:ID!,$event:PullRequestReviewEvent!,$body:String){submitPullRequestReview(input:{pullRequestReviewId:$review,event:$event,body:$body}){pullRequestReview{id}}}", { review: pending, event: input.event, body: input.body });
+  else await api(scope, github, "mutation($id:ID!,$event:PullRequestReviewEvent!,$body:String){addPullRequestReview(input:{pullRequestId:$id,event:$event,body:$body}){pullRequestReview{id}}}", { id: pr.id, event: input.event, body: input.body });
+}
+
+export async function commentPullRequestLine(scope: string, input: PullRequestLineCommentInput, github: Gh = gh, find: Find = target): Promise<void> {
+  validate(input?.pr);
+  if (typeof input.path !== "string" || !input.path || !Number.isSafeInteger(input.line) || input.line < 1 || (input.side !== "LEFT" && input.side !== "RIGHT") || typeof input.body !== "string" || !input.body.trim()) throw new Error("Invalid line comment input.");
+  const pr = await find(scope, input.pr, github);
+  const review = await pendingReview(scope, pr, github) ?? (await api<{ addPullRequestReview: { pullRequestReview: { id: string } } }>(scope, github,
+    "mutation($id:ID!,$head:GitObjectID!){addPullRequestReview(input:{pullRequestId:$id,commitOID:$head}){pullRequestReview{id}}}", { id: pr.id, head: pr.headRefOid })).addPullRequestReview.pullRequestReview.id;
+  await api(scope, github, "mutation($review:ID!,$path:String!,$line:Int!,$side:DiffSide!,$body:String!){addPullRequestReviewThread(input:{pullRequestReviewId:$review,path:$path,line:$line,side:$side,body:$body,subjectType:LINE}){thread{id}}}",
+    { review, path: input.path, line: input.line, side: input.side, body: input.body });
+}
+
+export async function discardPendingReview(scope: string, ref: PullRequestRef, github: Gh = gh, find: Find = target): Promise<void> {
+  validate(ref);
+  const pending = await pendingReview(scope, await find(scope, ref, github), github);
+  if (!pending) throw new Error("There is no pending review. Reload the pull request.");
+  await api(scope, github, "mutation($review:ID!){deletePullRequestReview(input:{pullRequestReviewId:$review}){pullRequestReview{id}}}", { review: pending });
 }

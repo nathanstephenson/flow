@@ -3,7 +3,7 @@ import type { IncomingAttachment } from "./attachments.ts";
 import type { Capabilities, EffortLevel, AgentPermissionMode, PermissionDecision, RewindRestore } from "./events.ts";
 import type { Branch, ChangesView, CommitInput, GitState, GitTextKind, PullRequestInput, PushInput } from "./git.ts";
 import type { ImportMode } from "./imports.ts";
-import type { PullRequestActionInput, PullRequestCommentInput, PullRequestDraftInput, PullRequestEditInput, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestTarget, PullRequestThreadInput } from "./pull-request.ts";
+import type { PullRequestActionInput, PullRequestCommentInput, PullRequestDraftInput, PullRequestEditInput, PullRequestLineCommentInput, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestTarget, PullRequestThreadInput } from "./pull-request.ts";
 import type { StackInput, StackReviewAction } from "./stack.ts";
 
 export type SendWhen = "now" | "after_turn";
@@ -217,6 +217,8 @@ export type Command =
   | ({ type: "rerun_pull_request_checks"; input: PullRequestRerunInput } & PullRequestTarget)
   | ({ type: "pull_request_check_log"; pr: PullRequestRef; jobId: number } & PullRequestTarget)
   | ({ type: "submit_pull_request_review"; input: PullRequestReviewInput } & PullRequestTarget)
+  | ({ type: "comment_pull_request_line"; input: PullRequestLineCommentInput } & PullRequestTarget)
+  | ({ type: "discard_pull_request_review"; pr: PullRequestRef } & PullRequestTarget)
   | { type: "project_pull_requests"; project: string; query?: string }
   | ({ type: "pull_request_changes"; pr: PullRequestRef } & PullRequestTarget)
   | ({ type: "pull_request_diff"; pr: PullRequestRef; path: string } & PullRequestTarget)

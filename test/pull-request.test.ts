@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { git, repository } from "./git-fixture.ts";
 import { FakeBackend } from "../src/backend/fake/index.ts";
 import type { MergeMethod, PullRequestDetails, PullRequestRef } from "../src/protocol/pull-request.ts";
-import { pullRequest, commentPullRequest, resolvePullRequestThread, changePullRequest, pullBranch, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, submitReview } from "../src/daemon/pull-request.ts";
+import { pullRequest, commentPullRequest, resolvePullRequestThread, changePullRequest, pullBranch, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, submitReview, commentPullRequestLine, discardPendingReview } from "../src/daemon/pull-request.ts";
 import { resolveRepository } from "../src/daemon/repository.ts";
 import { CommandRefused, SessionHost } from "../src/daemon/host.ts";
 import type { Gh } from "../src/daemon/github.ts";
@@ -582,6 +582,52 @@ test("a Review is one mutation, and needs a comment unless it approves", async (
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
+test("a line comment starts a Pending Review at the head, or adds to the one there is", async () => {
+  const path = await scope();
+  try {
+    const fresh = mock();
+    await commentPullRequestLine(path, { pr: ref, path: "a.ts", line: 3, side: "LEFT", body: "Why?" }, fresh.github, projectTarget);
+    assert.equal(fresh.mutations.length, 2);
+    assert.match(fresh.mutations[0]!.join(" "), /addPullRequestReview\(input:\{pullRequestId:\$id,commitOID/);
+    assert.ok(fresh.mutations[0]!.includes(`head=${"a".repeat(40)}`));
+    assert.match(fresh.mutations[1]!.join(" "), /addPullRequestReviewThread/);
+    assert.ok(["review=PRR_new", "path=a.ts", "line=3", "side=LEFT", "body=Why?"].every(arg => fresh.mutations[1]!.includes(arg)));
+    const existing = mock({ pending: "PRR_mine" });
+    await commentPullRequestLine(path, { pr: ref, path: "a.ts", line: 3, side: "RIGHT", body: "Why?" }, existing.github, projectTarget);
+    assert.equal(existing.mutations.length, 1);
+    assert.ok(existing.mutations[0]!.includes("review=PRR_mine"));
+    await assert.rejects(commentPullRequestLine(path, { pr: ref, path: "a.ts", line: 0, side: "RIGHT", body: "x" }, existing.github, projectTarget), /Invalid line comment/);
+    await assert.rejects(commentPullRequestLine(path, { pr: ref, path: "a.ts", line: 1, side: "UP" as "LEFT", body: "x" }, existing.github, projectTarget), /Invalid line comment/);
+    assert.equal(existing.mutations.length, 1);
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+test("a Review submits the Pending Review, with no comment needed, and Discard deletes it", async () => {
+  const path = await scope();
+  try {
+    const { github, mutations } = mock({ pending: "PRR_mine" });
+    await submitReview(path, { pr: ref, event: "REQUEST_CHANGES", body: "" }, github, projectTarget);
+    assert.match(mutations[0]!.join(" "), /submitPullRequestReview/);
+    assert.ok(mutations[0]!.includes("review=PRR_mine") && mutations[0]!.includes("event=REQUEST_CHANGES"));
+    await discardPendingReview(path, ref, github, projectTarget);
+    assert.match(mutations[1]!.join(" "), /deletePullRequestReview/);
+    await assert.rejects(discardPendingReview(path, ref, mock().github, projectTarget), /no pending review/);
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+test("shows the Pending Review apart from the submitted reviews, and the side of each thread", async () => {
+  const path = await scope();
+  try {
+    const pr = await projectPullRequest(path, 1, mock({ pending: "PRR_mine" }).github);
+    assert.equal(pr?.pendingReviewId, "PRR_mine");
+    assert.deepEqual(pr?.reviews.map(review => review.state), ["APPROVED"]);
+    assert.equal(pr?.threads[0]?.side, "RIGHT");
+    assert.equal(pr?.threads[0]?.pending, false);
+    assert.equal(Object.hasOwn(pr!.threads[0]!.comments[0]!, "diffHunk"), false);
+    assert.equal((await projectPullRequest(path, 1, mock().github))?.pendingReviewId, null);
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
 test("a pull request range fetches missing commits once and writes no refs", async () => {
   const parent = await mkdtemp(join(tmpdir(), "flow-pr-range-"));
   try {
@@ -627,19 +673,19 @@ const repositoryView = (args: string[]) => JSON.stringify(args[2] === "base/repo
   ? { id: "R_base", defaultBranchRef: { name: "main" }, isFork: false }
   : { id: "R_source", defaultBranchRef: { name: "main" }, isFork: true, parent: { name: "repo", owner: { login: "base" } } });
 const entry = { id: "C_one", author: { login: "user" }, body: "![image](url)", url: "url", createdAt: "2025-01-01", diffHunk: "@@ -1 +1 @@" };
-type Options = { list?: object[]; baseOid?: string; candidates?: readonly object[]; fail?: boolean; locked?: boolean; archived?: boolean; permission?: string; state?: string; methods?: MergeMethod[]; headOid?: string; baseBranch?: string; draft?: boolean; elsewhere?: string; threads?: number; checks?: number; checkNodes?: object[]; more?: "comments" | "reviews" | "threads" | "thread" | "checks" | "nested"; threadPr?: string; runSha?: string; log?: string | Error; later?: object; headRepositoryId?: string };
+type Options = { list?: object[]; baseOid?: string; candidates?: readonly object[]; fail?: boolean; locked?: boolean; archived?: boolean; permission?: string; state?: string; methods?: MergeMethod[]; headOid?: string; baseBranch?: string; draft?: boolean; elsewhere?: string; threads?: number; checks?: number; checkNodes?: object[]; more?: "comments" | "reviews" | "threads" | "thread" | "checks" | "nested"; threadPr?: string; runSha?: string; log?: string | Error; later?: object; headRepositoryId?: string; pending?: string };
 function mock(options: Options = {}) {
   const mutations: string[][] = [];
   const calls: string[][] = [];
   const connection = (nodes: unknown[], more = false) => ({ nodes, pageInfo: { hasNextPage: more, endCursor: more ? "next" : null } });
-  const threads = Array.from({ length: options.threads ?? 1 }, (_, index) => ({ id: `PRRT_${index}`, path: "a.ts", line: index + 1, isOutdated: false, isResolved: index > 0, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, comments: connection([entry], options.more === "thread" && index === 1) }));
+  const threads = Array.from({ length: options.threads ?? 1 }, (_, index) => ({ id: `PRRT_${index}`, path: "a.ts", line: index + 1, diffSide: "RIGHT", isOutdated: false, isResolved: index > 0, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, comments: connection([entry], options.more === "thread" && index === 1) }));
   const checks = options.checkNodes ?? Array.from({ length: options.checks ?? 1 }, (_, index) => ({ name: `check ${index}`, status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: `https://github.com/base/repo/actions/runs/9/job/${index}` }));
   const details = {
     ...ref, url: open.url, title: "Change", body: entry.body, state: options.state ?? "OPEN", isDraft: options.draft ?? false, reviewDecision: null, updatedAt: "2025-01-02", author: { login: "user" },
     headRefName: "feature", headRefOid: "a".repeat(40), headRepository: { id: options.headRepositoryId ?? "R_source", nameWithOwner: "fork/repo" }, baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", locked: options.locked ?? false,
     repository: { isArchived: options.archived ?? false, viewerPermission: options.permission ?? "READ", mergeCommitAllowed: options.methods?.includes("MERGE") ?? false, squashMergeAllowed: options.methods?.includes("SQUASH") ?? false, rebaseMergeAllowed: options.methods?.includes("REBASE") ?? false },
     comments: connection([entry], options.more === "comments"),
-    reviews: connection([{ ...entry, state: "APPROVED" }], options.more === "reviews"),
+    reviews: connection([{ ...entry, state: "APPROVED" }, ...(options.pending ? [{ ...entry, id: options.pending, state: "PENDING" }] : [])], options.more === "reviews"),
     reviewThreads: connection(threads, options.more === "threads" || options.more === "nested"),
     commits: { nodes: [{ commit: { statusCheckRollup: { id: "rollup", contexts: connection(checks, options.more === "checks") } } }] },
   };
@@ -658,8 +704,9 @@ function mock(options: Options = {}) {
     if (query.includes("mutation(")) {
       mutations.push(args);
       if (options.fail) return JSON.stringify({ errors: [{ message: "denied" }] });
-      data = { result: {} };
-    } else if (query.includes("pullRequest(number:$number)")) data = { repository: { pullRequest: args.includes("number=1") ? { ...open, headRefName: "feature", baseRefOid: options.baseOid ?? "b".repeat(40), headRefOid: options.headOid ?? open.headRefOid } : null } };
+      data = query.includes("commitOID") ? { addPullRequestReview: { pullRequestReview: { id: "PRR_new" } } } : { result: {} };
+    } else if (query.includes("states:PENDING")) data = { node: { reviews: { nodes: options.pending ? [{ id: options.pending }] : [] } } };
+    else if (query.includes("pullRequest(number:$number)")) data = { repository: { pullRequest: args.includes("number=1") ? { ...open, headRefName: "feature", baseRefOid: options.baseOid ?? "b".repeat(40), headRefOid: options.headOid ?? open.headRefOid } : null } };
     else if (query.includes("search(type:ISSUE")) data = { viewer: { login: "me" }, search: { nodes: options.list ?? [] } };
     else if (query.includes("pullRequests(states:OPEN")) data = { viewer: { login: "me" }, repository: { pullRequests: { nodes: options.list ?? [] } } };
     else if (query.includes("headRefName:$branch")) data = { repository: { pullRequests: { nodes: options.candidates ?? [{ ...open, state: options.state ?? "OPEN", isDraft: options.draft ?? false, headRefOid: options.headOid ?? open.headRefOid, baseRefName: options.baseBranch ?? "main", ...(resolved++ && options.later) }] } } };

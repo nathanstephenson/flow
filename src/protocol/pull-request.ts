@@ -19,8 +19,12 @@ export type PullRequestThread = {
   viewerCanResolve: boolean;
   viewerCanUnresolve: boolean;
   diffHunk: string;
+  side: DiffSide;
+  /** In the viewer's Pending Review: only the viewer sees it until the review is submitted. */
+  pending: boolean;
   comments: PullRequestComment[];
 };
+export type DiffSide = "LEFT" | "RIGHT";
 export type PullRequestCheck = { name: string; status: string; url: string; runId?: number; jobId?: number };
 export type PullRequestDetails = PullRequestRef & {
   url: string;
@@ -43,8 +47,11 @@ export type PullRequestDetails = PullRequestRef & {
   comments: PullRequestComment[];
   reviews: PullRequestReview[];
   threads: PullRequestThread[];
+  pendingReviewId: string | null;
 };
 export type PullRequestCommentInput = { pr: PullRequestRef; body: string; threadId?: string };
+/** A comment on one diff line, added to the viewer's Pending Review. */
+export type PullRequestLineCommentInput = { pr: PullRequestRef; path: string; line: number; side: DiffSide; body: string };
 export type PullRequestThreadInput = { pr: PullRequestRef; threadId: string; resolved: boolean };
 export type PullRequestEditInput = { pr: PullRequestRef; title: string; body: string };
 export type PullRequestDraftInput = { pr: PullRequestRef; draft: boolean };
