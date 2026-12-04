@@ -467,20 +467,22 @@ function prPane(details: Record<string, unknown> = prDetails(), read?: () => Pro
   const load = async (revision = 0) => { props.revision = revision; render(); pane.effects.at(-1)!(); await flush(); };
   return { calls, props, render, flush, load, document, listeners, added, draft, effects: pane.effects, writes: () => calls.filter(call => call.type !== "pull_request") };
 }
-const section = (tree: Element, value: string) => find(tree, "AccordionItem", node => node.props.value === value);
+const tab = (tree: Element, value: string) => find(tree, "TabsContent", node => node.props.value === value);
+const menuItem = (tree: Element, label: string) => find(tree, "DropdownMenuItem", node => textContent(node.props.children) === label);
+const trigger = (tree: Element, label: string) => { try { return findButton(tree, label); } catch { return menuItem(tree, label); } };
+const reviewForm = (tree: Element, label: string) => find(tree, "form", node => node.props["aria-label"] === label);
 
-it("shows the pull request in sections with counts, failing checks first and resolved threads collapsed", async () => {
+it("shows the pull request in tabs with counts, failing checks first and resolved threads collapsed", async () => {
   const { render, load } = prPane();
   await load();
-  const sections = find(render(), "Accordion", node => node.props["aria-label"] === "Pull request sections");
-  assert.deepEqual(findAll(sections, "AccordionItem").filter(node => ["overview", "checks", "threads", "discussion"].includes(node.props.value)).map(node => node.props.value), ["overview", "checks", "threads", "discussion"]);
-  assert.equal(textContent(find(section(render(), "checks"), "AccordionTrigger")), "Checks (5)");
-  assert.equal(textContent(find(section(render(), "threads"), "AccordionTrigger")), "Review threads (2)");
-  assert.equal(textContent(find(section(render(), "discussion"), "AccordionTrigger")), "Comments and reviews (2)");
-  const checks = find(section(render(), "checks"), "AccordionContent");
-  assert.equal(textContent(find(checks, "p")), "1 passed · 4 failed · 0 pending");
+  assert.deepEqual(findAll(render(), "TabsTrigger").map(node => node.props.value), ["threads", "files", "tour", "checks", "activity"]);
+  assert.equal(find(render(), "Tabs").props.value, "threads");
+  assert.equal(textContent(find(render(), "TabsTrigger", node => node.props.value === "checks")), "Checks4");
+  const checks = tab(render(), "checks");
   assert.deepEqual(findAll(find(checks, "ul"), "a").map(textContent), ["test a", "test b", "deploy", "external", "lint"]);
   assert.equal(find(checks, "a", node => textContent(node) === "external").props.href, "https://ci.example.com/1");
+  assert.match(textContent(find(render(), "section", node => node.props["aria-label"] === "Merge summary")), /1 passed · 4 failed · 0 pending/);
+  assert.match(textContent(tab(render(), "activity")), /^user opened this pull request/);
   const threads = find(render(), "Accordion", node => node.props["aria-label"] === "Review threads");
   assert.deepEqual([...threads.props.value], ["T_open"]);
   assert.deepEqual(findAll(threads, "AccordionItem").map(node => node.props.value), ["T_open", "T_resolved"]);
@@ -488,16 +490,28 @@ it("shows the pull request in sections with counts, failing checks first and res
   assert.deepEqual([...find(render(), "Accordion", node => node.props["aria-label"] === "Review threads").props.value], ["T_open", "T_resolved"]);
 });
 
-it("shows one re-run button for each failed GitHub Actions run", async () => {
-  const { render, load, writes } = prPane();
+it("opens the tab of a summary row and scrolls the tab bar to the top", async () => {
+  const { render, load, effects } = prPane();
   await load();
-  const buttons = findAll(render(), "Button", node => textContent(node.props.children) === "Re-run failed jobs");
-  assert.equal(buttons.length, 2);
-  buttons[0]!.props.onClick();
-  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "rerun_pull_request_checks", sessionId: "session", input: { pr: prRef, runId: 7 } }]);
+  const scrolled: unknown[] = [];
+  const summary = find(render(), "section", node => node.props["aria-label"] === "Merge summary");
+  find(summary, "button", node => textContent(node) === "1 passed · 4 failed · 0 pending").props.onClick();
+  find(render(), "div", node => node.props.className === "scroll-mt-2").props.ref.current = { scrollIntoView: (options: unknown) => scrolled.push(options) };
+  render();
+  effects.findLast(effect => typeof effect.deps?.[0] === "number" && effect.deps.length === 1)!();
+  assert.equal(find(render(), "Tabs").props.value, "checks");
+  assert.deepEqual(JSON.parse(JSON.stringify(scrolled)), [{ block: "start", behavior: "smooth" }]);
 });
 
-const checkRow = (tree: Element, name: string) => findAll(find(section(tree, "checks"), "ul"), "li").find(node => textContent(find(node, "a")) === name)!;
+it("re-runs each failed GitHub Actions run once", async () => {
+  const { render, load, flush, writes } = prPane();
+  await load();
+  findButton(render(), "Re-run failed").props.onClick();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [7, 8].map(runId => ({ type: "rerun_pull_request_checks", sessionId: "session", input: { pr: prRef, runId } })));
+});
+
+const checkRow = (tree: Element, name: string) => findAll(find(tab(tree, "checks"), "ul"), "li").find(node => textContent(find(node, "a")) === name)!;
 const rowStatus = (row: Element) => textContent(find(row, "span", node => node.props.role === "status"));
 
 it("adds a review thread to the Draft and sends nothing", async () => {
@@ -586,7 +600,8 @@ it("keeps typed reply and comment text across a reload", async () => {
   const { render, load, flush, calls } = prPane();
   await load();
   const reply = () => find(find(render(), "form", node => node.props["aria-label"] === "Reply to thread in b.ts line 2"), "Textarea");
-  const comment = () => find(find(render(), "form", node => node.props["aria-label"] === "Add comment"), "Textarea");
+  findButton(render(), "Comment").props.onClick();
+  const comment = () => find(reviewForm(render(), "Comment"), "Textarea");
   reply().props.onChange({ target: { value: "typed reply" } });
   comment().props.onChange({ target: { value: "typed comment" } });
   await load(1);
@@ -604,7 +619,7 @@ it("keeps typed reply and comment text across a reload", async () => {
 it("edits the title and body, and fills them from Suggest only on click", async () => {
   const { render, load, flush, writes } = prPane();
   await load();
-  findButton(render(), "Edit").props.onClick();
+  menuItem(render(), "Edit title and body").props.onClick();
   const form = () => find(render(), "form", node => node.props["aria-label"] === "Edit pull request");
   const title = () => find(form(), "Input");
   const body = () => find(form(), "Textarea");
@@ -629,7 +644,7 @@ it("edits the title and body, and fills them from Suggest only on click", async 
 for (const draft of [true, false]) it(`${draft ? "marks a draft ready for review" : "converts an open pull request to a draft"}`, async () => {
   const { render, load, writes } = prPane(prDetails({ isDraft: draft }));
   await load();
-  findButton(render(), draft ? "Ready for review" : "Convert to draft").props.onClick();
+  menuItem(render(), draft ? "Ready for review" : "Convert to draft").props.onClick();
   assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "set_pull_request_draft", sessionId: "session", input: { pr: prRef, draft: !draft } }]);
 });
 
@@ -637,7 +652,7 @@ for (const action of ["merge", "rebase"]) it(`PR ${action} requires confirmation
   let details = prDetails();
   const { render, load, flush, writes } = prPane(undefined, async () => details);
   await load();
-  findButton(render(), action === "merge" ? "Merge" : "Rebase").props.onClick();
+  trigger(render(), action === "merge" ? "Squash and merge" : "Rebase locally").props.onClick();
   assert.deepEqual(writes(), []);
   assert.throws(() => find(render(), "select"));
   if (action === "merge") {
@@ -658,46 +673,102 @@ it("reads a project pull request by number, hides Rebase and Suggest, and sends 
   Object.assign(props, { target: { project: "/repo" }, number: 1 });
   await load();
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { type: "pull_request", project: "/repo", number: 1 });
-  assert.throws(() => findButton(render(), "Rebase"));
-  findButton(render(), "Edit").props.onClick();
+  assert.throws(() => menuItem(render(), "Rebase locally"));
+  menuItem(render(), "Edit title and body").props.onClick();
   assert.throws(() => findButton(render(), "Suggest"));
-  findButton(render(), "Convert to draft").props.onClick();
+  menuItem(render(), "Convert to draft").props.onClick();
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "set_pull_request_draft", project: "/repo", input: { pr: prRef, draft: true } }]);
 });
 
-it("submits a review, with a body unless it approves", async () => {
+it("posts a comment, and submits a review with a body unless it approves", async () => {
   const { render, load, flush, writes } = prPane();
   await load();
-  const form = () => find(render(), "form", node => node.props["aria-label"] === "Review");
-  assert.equal(findButton(form(), "Submit review").props.disabled, true);
-  find(form(), "Select").props.onValueChange("APPROVE");
-  assert.equal(findButton(form(), "Submit review").props.disabled, false);
-  find(form(), "Select").props.onValueChange("REQUEST_CHANGES");
-  find(form(), "Textarea").props.onChange({ target: { value: "Fix this." } });
-  form().props.onSubmit({ preventDefault() {} });
+  assert.throws(() => reviewForm(render(), "Approve"));
+  findButton(render(), "Approve").props.onClick();
+  assert.equal(findButton(reviewForm(render(), "Approve"), "Approve").props.disabled, false);
+  findButton(render(), "Request changes").props.onClick();
+  assert.throws(() => reviewForm(render(), "Approve"));
+  assert.equal(findButton(reviewForm(render(), "Request changes"), "Request changes").props.disabled, true);
+  find(reviewForm(render(), "Request changes"), "Textarea").props.onChange({ target: { value: "Fix this." } });
+  reviewForm(render(), "Request changes").props.onSubmit({ preventDefault() {} });
   await flush();
-  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "submit_pull_request_review", sessionId: "session", input: { pr: prRef, event: "REQUEST_CHANGES", body: "Fix this." } }]);
-  assert.equal(find(form(), "Textarea").props.value, "");
+  assert.throws(() => reviewForm(render(), "Request changes"));
+  findButton(render(), "Comment").props.onClick();
+  assert.equal(findButton(reviewForm(render(), "Comment"), "Post comment").props.disabled, true);
+  find(reviewForm(render(), "Comment"), "Textarea").props.onChange({ target: { value: "Looks fine." } });
+  reviewForm(render(), "Comment").props.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [
+    { type: "submit_pull_request_review", sessionId: "session", input: { pr: prRef, event: "REQUEST_CHANGES", body: "Fix this." } },
+    { type: "comment_pull_request", sessionId: "session", input: { pr: prRef, body: "Looks fine." } },
+  ]);
 });
 
-it("disables Add to Draft without a handler and shows a refusal from the handler", async () => {
-  const { render, load, flush, props } = prPane();
+it("submits the pending review from any review button without a message, or discards it", async () => {
+  const pending = { ...prDetails().threads[1], id: "T_pending", pending: true };
+  const { render, load, flush, writes } = prPane(prDetails({ threads: [pending], pendingReviewId: "PRR_1" }));
+  await load();
+  assert.match(textContent(find(render(), "section", node => node.props["aria-label"] === "Review")), /1 pending comment/);
+  assert.throws(() => find(render(), "form", node => node.props["aria-label"] === "Reply to thread in b.ts line 2"));
+  findButton(render(), "Comment").props.onClick();
+  reviewForm(render(), "Comment").props.onSubmit({ preventDefault() {} });
+  await flush();
+  findButton(render(), "Discard").props.onClick();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [
+    { type: "submit_pull_request_review", sessionId: "session", input: { pr: prRef, event: "COMMENT", body: "" } },
+    { type: "discard_pull_request_review", sessionId: "session", pr: prRef },
+  ]);
+});
+
+it("adds a line comment to the pending review and shows open threads under their line", async () => {
+  const { render, load, flush, writes, added } = prPane();
+  await load();
+  const decorate = () => find(render(), "LineDecorationsProvider").props.value;
+  const line = { kind: "added", old: undefined, new: 2, text: "+const b = 2;" };
+  const place = { side: "RIGHT", line: 2 };
+  const parts = () => decorate()("b.ts", line, place);
+  assert.match(textContent(parts().below), /Resolve thread/);
+  find(parts().actions, "Button", node => node.props["aria-label"] === "Comment on b.ts new line 2").props.onClick();
+  const form = () => find(parts().below, "form", node => node.props["aria-label"] === "Comment on b.ts new line 2");
+  find(form(), "Textarea").props.onChange({ target: { value: "Why?" } });
+  form().props.onSubmit({ preventDefault() {} });
+  await flush();
+  find(parts().actions, "Button", node => node.props["aria-label"] === "Add b.ts new line 2 to Draft").props.onClick();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "comment_pull_request_line", sessionId: "session", input: { pr: prRef, path: "b.ts", line: 2, side: "RIGHT", body: "Why?" } }]);
+  assert.deepEqual(added, ["b.ts new line 2:\n\n```diff\n+const b = 2;\n```"]);
+  assert.equal(decorate()("c.ts", line, place).below, undefined);
+});
+
+it("reads the files of the pull request only when the Files tab shows", async () => {
+  const { render, load, flush, writes, effects } = prPane(prDetails({ threads: [] }), undefined, async () => ({ files: [] }));
+  await load();
+  assert.equal(find(render(), "Tabs").props.value, "files");
+  effects.findLast(effect => effect.deps?.[0] === "files")!();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "pull_request_changes", sessionId: "session", pr: prRef }]);
+});
+
+it("hides Add to Draft without a handler and shows a refusal from the handler", async () => {
+  const { render, load, flush, props } = prPane(prDetails({ mergeable: "CONFLICTING" }));
   await load();
   const item = () => find(render(), "AccordionItem", node => node.props.value === "T_open");
   props.onAddToDraft = undefined;
-  assert.equal(findButton(item(), "Add to Draft").props.disabled, true);
+  assert.throws(() => findButton(render(), "Add to Draft"));
   props.onAddToDraft = async () => { throw new Error("409 Conflict: This pull request is not open."); };
   findButton(item(), "Add to Draft").props.onClick();
   await flush();
   assert.equal(rowStatus(item()), "This pull request is not open.");
+  findButton(find(render(), "section", node => node.props["aria-label"] === "Merge summary"), "Add to Draft");
 });
 
 it("PR merge is unavailable without a permitted method or for a draft", async () => {
   for (const extra of [{ mergeMethods: [] }, { mergeMethods: ["MERGE"], isDraft: true }]) {
     const { render, load } = prPane(prDetails(extra));
     await load();
-    assert.equal(findButton(render(), "Merge").props.disabled, true);
+    assert.equal(find(render(), "Button", node => ["Merge", "Merge commit"].includes(textContent(node.props.children))).props.disabled, true);
   }
 });
 
@@ -714,20 +785,21 @@ it("sends one pull_request read after a comment, an edit and a manual Refresh", 
   const summarize = async (summary: Record<string, unknown> = {}) => {
     props.summary = { number: 1, url: details.url, state: details.state, isDraft: details.isDraft, checks: "failing", checksCompleted: 5, reviewDecision: null, unresolvedThreads: 1, updatedAt: details.updatedAt, ...summary };
     render();
-    effects.at(-2)!();
+    effects.findLast(effect => /^(\{|null$)/.test(String(effect.deps?.[0])))!();
     await flush();
   };
   await summarize();
   await load();
   assert.equal(reads(), 1);
   details = { ...details, updatedAt: "u1" };
-  find(find(render(), "form", node => node.props["aria-label"] === "Add comment"), "Textarea").props.onChange({ target: { value: "typed comment" } });
-  find(render(), "form", node => node.props["aria-label"] === "Add comment").props.onSubmit({ preventDefault() {} });
+  findButton(render(), "Comment").props.onClick();
+  find(reviewForm(render(), "Comment"), "Textarea").props.onChange({ target: { value: "typed comment" } });
+  reviewForm(render(), "Comment").props.onSubmit({ preventDefault() {} });
   await flush();
   await summarize();
   assert.equal(reads(), 2);
   details = { ...details, updatedAt: "u2", title: "Final" };
-  findButton(render(), "Edit").props.onClick();
+  menuItem(render(), "Edit title and body").props.onClick();
   find(render(), "form", node => node.props["aria-label"] === "Edit pull request").props.onSubmit({ preventDefault() {} });
   await flush();
   await summarize();
@@ -769,7 +841,7 @@ it("prefixes only a failed read with the last-read notice", async () => {
   let fail = false;
   const { render, load, flush } = prPane(undefined, async () => { if (fail) throw new Error("409 Conflict: offline"); return prDetails(); }, async () => { throw new Error("409 Conflict: denied"); });
   await load();
-  findButton(render(), "Convert to draft").props.onClick();
+  menuItem(render(), "Convert to draft").props.onClick();
   await flush();
   assert.equal(textContent(find(render(), "p", node => node.props.role === "alert")), "denied");
   fail = true;
@@ -780,7 +852,8 @@ it("prefixes only a failed read with the last-read notice", async () => {
 it("keeps typed comment text and shows the error when the comment fails", async () => {
   const { render, load, flush } = prPane(undefined, undefined, async () => { throw new Error("locked"); });
   await load();
-  const form = () => find(render(), "form", node => node.props["aria-label"] === "Add comment");
+  findButton(render(), "Comment").props.onClick();
+  const form = () => reviewForm(render(), "Comment");
   find(form(), "Textarea").props.onChange({ target: { value: "typed comment" } });
   form().props.onSubmit({ preventDefault() {} });
   await flush();
@@ -793,20 +866,20 @@ it("disables every action while a write is in flight", async () => {
   const { render, load, flush } = prPane(undefined, undefined, () => new Promise<void>(resolve => { release = resolve; }));
   await load();
   find(find(render(), "form", node => node.props["aria-label"] === "Reply to thread in b.ts line 2"), "Textarea").props.onChange({ target: { value: "reply" } });
-  findButton(render(), "Convert to draft").props.onClick();
+  menuItem(render(), "Convert to draft").props.onClick();
   const buttons = findAll(render(), "Button");
   assert.ok(buttons.length >= 9);
   for (const button of buttons) assert.equal(Boolean(button.props.disabled), textContent(button.props.children) !== "Add to Draft", textContent(button.props.children));
   for (const field of findAll(render(), "Textarea")) assert.equal(field.props.disabled, true);
   release();
   await flush();
-  assert.equal(findButton(render(), "Convert to draft").props.disabled, false);
+  assert.equal(findButton(render(), "Comment").props.disabled, false);
 });
 
 it("shows an alert and keeps the typed title and body when Suggest fails", async () => {
   const { render, load, flush } = prPane(undefined, undefined, async () => { throw new Error("409 Conflict: no model"); });
   await load();
-  findButton(render(), "Edit").props.onClick();
+  menuItem(render(), "Edit title and body").props.onClick();
   const form = () => find(render(), "form", node => node.props["aria-label"] === "Edit pull request");
   find(form(), "Input").props.onChange({ target: { value: "Typed title" } });
   find(form(), "Textarea").props.onChange({ target: { value: "Typed body" } });
@@ -821,24 +894,24 @@ it("closes the Edit form on Cancel and opens it again with the current title and
   let details = prDetails();
   const { render, load } = prPane(undefined, async () => details);
   await load();
-  findButton(render(), "Edit").props.onClick();
+  menuItem(render(), "Edit title and body").props.onClick();
   const form = () => find(render(), "form", node => node.props["aria-label"] === "Edit pull request");
   find(form(), "Input").props.onChange({ target: { value: "Discarded" } });
   findButton(form(), "Cancel").props.onClick();
   assert.throws(() => form());
   details = prDetails({ title: "Renamed", body: "New body" });
   await load(1);
-  findButton(render(), "Edit").props.onClick();
+  menuItem(render(), "Edit title and body").props.onClick();
   assert.equal(find(form(), "Input").props.value, "Renamed");
   assert.equal(find(form(), "Textarea").props.value, "New body");
 });
 
 for (const next of [null, "other"]) it(`closes the Merge, Rebase and Edit forms when the pull request becomes ${next ?? "absent"}`, async () => {
-  for (const [button, label] of [["Merge", "Confirm merge"], ["Rebase", "Confirm rebase"], ["Edit", "Edit pull request"]]) {
+  for (const [button, label] of [["Squash and merge", "Confirm merge"], ["Rebase locally", "Confirm rebase"], ["Edit title and body", "Edit pull request"]]) {
     let details: unknown = prDetails();
     const { render, load } = prPane(undefined, async () => details);
     await load();
-    findButton(render(), button!).props.onClick();
+    trigger(render(), button!).props.onClick();
     find(render(), "form", node => node.props["aria-label"] === label);
     details = next === null ? null : prDetails({ id: "PR_two", number: 2 });
     await load(1);
@@ -874,7 +947,7 @@ it("keeps the newest pull request read when an older response arrives last", asy
   await flush();
   pending[0]!(prDetails({ title: "Oldest" }));
   await flush();
-  const overview = textContent(section(render(), "overview"));
+  const overview = textContent(find(render(), "header"));
   assert.match(overview, /Newest/);
   assert.doesNotMatch(overview, /Oldest/);
 });
@@ -1538,4 +1611,47 @@ it("says Draft for a draft pull request in the Stack list", async () => {
   const items = findAll(find(draft.render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li");
   assert.match(textContent(items[1]), /#7 Draft/);
   assert.match(textContent(findAll(find(render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li")[1]), /#7 Open/);
+});
+
+const cardView = (checks = "passing") => ({
+  trunk: "main", currentBranch: "b",
+  branches: [
+    { name: "a", isCurrent: false, isMerged: false, isQueued: false, needsRebase: false, pr: { number: 1, title: "A", state: "OPEN", checks: "passing" } },
+    { name: "b", isCurrent: true, isMerged: false, isQueued: false, needsRebase: false, pr: { number: 2, title: "B", state: "OPEN", checks } },
+  ],
+});
+function stackCard(props: Record<string, unknown>, answer: (input: any) => unknown = () => undefined) {
+  const calls: any[] = [];
+  const pane = component("pull-request-stack", async input => { calls.push(input); return answer(input); });
+  const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  return { calls, flush, render: () => pane.render("PullRequestStack", props) };
+}
+const cardRow = (tree: Element, title: string) => find(find(tree, "ol"), "Button", node => textContent(node).endsWith(title));
+
+it("Stack card switches branch with an Agent Session and opens the pull request without one", async () => {
+  let changed = 0;
+  const withSession = stackCard({ view: cardView(), sessionId: "session", onChange: () => { changed++; } });
+  assert.equal(cardRow(withSession.render(), "B").props.disabled, true);
+  cardRow(withSession.render(), "A").props.onClick();
+  await withSession.flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(withSession.calls)), [{ type: "change_stack", sessionId: "session", input: { action: "checkout", branches: ["a"] } }]);
+  assert.equal(changed, 1);
+  const opened: number[] = [];
+  const without = stackCard({ view: cardView(), onOpen: (number: number) => opened.push(number) });
+  cardRow(without.render(), "A").props.onClick();
+  assert.deepEqual(opened, [1]);
+  assert.throws(() => findButton(without.render(), "Merge stack"));
+});
+
+it("Stack card offers Merge stack only when every branch can merge, and merges after confirmation", async () => {
+  assert.throws(() => findButton(stackCard({ view: cardView("failing"), sessionId: "session" }).render(), "Merge stack"));
+  const { calls, flush, render } = stackCard({ view: cardView(), sessionId: "session" }, input => input.type === "prepare_stack" ? { token: "t", mergeMethods: ["SQUASH", "MERGE"] } : undefined);
+  findButton(render(), "Merge stack").props.onClick();
+  await flush();
+  find(render(), "form", node => node.props["aria-label"] === "Confirm merge stack").props.onSubmit({ preventDefault() {} });
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    { type: "prepare_stack", sessionId: "session", action: "merge" },
+    { type: "change_stack", sessionId: "session", input: { action: "merge", token: "t", method: "SQUASH" } },
+  ]);
 });

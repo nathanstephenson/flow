@@ -25,7 +25,7 @@ export function TourDiff({ excerpt, openDiff }: { excerpt: DiffExcerpt; openDiff
       </div>
       <pre className="overflow-x-auto p-3">
         <code className="font-mono text-sm">
-          <NumberedDiff hunks={excerpt.hunks} deleted={excerpt.deleted} />
+          <NumberedDiff hunks={excerpt.hunks} deleted={excerpt.deleted} path={excerpt.path} />
         </code>
       </pre>
     </div>

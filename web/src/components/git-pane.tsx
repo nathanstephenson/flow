@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChangesView, DiffExcerpt, PushState } from "../../../src/protocol/git.ts";
+import type { StackStatus } from "../../../src/protocol/stack.ts";
 import { useHost } from "@/host.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { StackPane } from "@/components/stack-pane.tsx";
@@ -175,7 +176,8 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
         <StackPane key={sessionId} sessionId={sessionId} git={git} refresh={reads.stack} disabled={busy} onAvailable={(stack: boolean) => setAvailable(current => current.stack === stack ? current : { ...current, stack })} onChange={() => reread("mount")} />
       </TabsContent>
       <TabsContent value="Pull request" keepMounted>
-        <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft} />
+        <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft}
+          stack={{ sessionId, changed: (git?.changed ?? 0) > 0, read: () => connection.command<StackStatus>({ type: "stack_status", sessionId }).then(status => status.view), onChange: () => reread("mount", "stack", "changes") }} />
       </TabsContent>
     </Tabs>
   );

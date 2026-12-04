@@ -1,19 +1,16 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { DiffExcerpt, GitChanges, GitDiff } from "../../../src/protocol/git.ts";
 import type { PullRequestDetails, PullRequestListItem } from "../../../src/protocol/pull-request.ts";
+import type { StackView } from "../../../src/protocol/stack.ts";
 import { useAgentSessions } from "@/agent-sessions.tsx";
 import type { DraftStash } from "@/drafts.ts";
 import { useHost } from "@/host.tsx";
 import { appendToComposer, type AppendResult } from "@/components/composer.tsx";
-import { ChangedFiles } from "@/components/changed-files.tsx";
 import { CreatingAgentSession, ProjectPicker, type Creating } from "@/components/new-agent-session-page.tsx";
 import { PullRequestPane } from "@/components/pull-request-pane.tsx";
-import { TourPane } from "@/components/tour-pane.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { failureText } from "@/presentation/git.ts";
 import { groupProjects } from "@/presentation/projects.ts";
@@ -70,6 +67,7 @@ export function PullRequestsPage({ project, pullRequest, drafts, onNavigate, onS
             number={pullRequest}
             drafts={drafts}
             onSession={onSession}
+            onOpen={(other) => onNavigate(project, other)}
             onCreating={(text) => setCreating(text === undefined ? undefined : { text, attachments: [], from: document.activeElement?.getBoundingClientRect(), scrolled: main.current?.scrollTop ?? 0 })}
           />
         ) : (
@@ -126,35 +124,22 @@ function PullRequestList({ project, onOpen }: { project: string; onOpen: (number
   );
 }
 
-function PullRequestDetail({ project, number, drafts, onSession, onCreating }: {
+function PullRequestDetail({ project, number, drafts, onSession, onCreating, onOpen }: {
   project: string;
   number: number;
   drafts: DraftStash;
   onSession: (sessionId: string) => void;
+  onOpen: (number: number) => void;
   onCreating: (text: string | undefined) => void;
 }) {
   const { connection } = useHost();
   const { sessions, nudge } = useAgentSessions();
   const [started, setStarted] = useState<{ sessionId: string; block?: string }>();
   const [pr, setPr] = useState<PullRequestDetails | null>();
-  const [changes, setChanges] = useState<GitChanges>();
-  const [changesError, setChangesError] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
-  const [view, setView] = useState<"diff" | "tour">("diff");
-  const [target, setTarget] = useState<DiffExcerpt>();
   const ref = pr ? { repo: pr.repo, number: pr.number, id: pr.id } : undefined;
   const fork = Boolean(pr && pr.headRepository?.toLowerCase() !== pr.repo.toLowerCase());
-
-  useEffect(() => {
-    if (!ref) return;
-    let cancelled = false;
-    void connection.command<GitChanges>({ type: "pull_request_changes", project, pr: ref }).then(
-      (value) => { if (!cancelled) { setChanges(value); setChangesError(""); } },
-      (failure: unknown) => { if (!cancelled) setChangesError(failureText(failure)); },
-    );
-    return () => { cancelled = true; };
-  }, [connection, project, pr?.id, pr?.headRefOid]);
 
   useEffect(() => {
     if (!started || !sessions.some((session) => session.id === started.sessionId)) return;
@@ -187,21 +172,8 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating }: {
       </div>
       {fork ? <p className="text-xs text-muted-foreground">This pull request comes from a fork. Flow can start an Agent Session only on a branch in the base repository.</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-      <PullRequestPane target={{ project }} number={number} disabled={starting} onRead={setPr} onAddToDraft={fork ? undefined : start} />
-      {ref ? (
-        <section aria-label="Changed files" className="space-y-3">
-          <h2 className="font-medium">Changed files</h2>
-          <Tabs value={view} onValueChange={(value: "diff" | "tour") => { setTarget(undefined); setView(value); }}>
-            <TabsList aria-label="Change views">
-              <TabsTrigger value="diff">Diff</TabsTrigger>
-              <TabsTrigger value="tour">Tour</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {view === "tour" ? <TourPane key={`${project}:${ref.number}`} target={{ project, pr: ref }} onOpenDiff={(excerpt) => { setTarget(excerpt); setView("diff"); }} /> : changesError ? <p role="status" className="text-muted-foreground">{changesError}</p> : !changes ? <p>Reading changes…</p> : changes.files.length === 0 ? <p>No changed files.</p> : (
-            <ChangedFiles files={changes.files} target={target} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", project, pr: ref, path })} />
-          )}
-        </section>
-      ) : null}
+      <PullRequestPane target={{ project }} number={number} disabled={starting} onRead={setPr} onAddToDraft={fork ? undefined : start}
+        stack={{ read: (pr) => connection.command<StackView | null>({ type: "pull_request_stack", project, pr }).then(view => view ?? undefined), onOpen }} />
     </div>
   );
 }
