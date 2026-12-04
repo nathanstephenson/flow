@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkDraftBlock, checksSummary, failedCheck, failedRuns, matchesSummary, mergeUnavailable, orderedChecks, pullRequestNumber, readableStatus, safePullRequestUrl, threadDraftBlock } from "./pull-request.ts";
+import { checkDraftBlock, checksSummary, failedCheck, failedRuns, matchesSummary, mergeUnavailable, orderedChecks, pullRequestNumber, readableStatus, safePullRequestUrl, threadDraftBlock, linePlace, lineKey, threadsByLine, lineDraftBlock, tourStale, stackMergeable } from "./pull-request.ts";
 
 const check = (name: string, status: string, runId?: number) => ({ name, status, url: "", ...(runId === undefined ? {} : { runId, jobId: 1 }) });
 
@@ -85,5 +85,38 @@ describe("Draft blocks", () => {
   it("reads a pull request number from a number or a GitHub URL", () => {
     for (const text of ["42", " #42 ", "https://github.com/o/r/pull/42", "https://github.com/o/r/pull/42/files", "https://github.com/o/r/pull/42#discussion"]) assert.equal(pullRequestNumber(text), 42, text);
     for (const text of ["", "0", "abc", "4 2", "https://github.com/o/r/issues/42", "https://example.com/o/r/pull/42"]) assert.equal(pullRequestNumber(text), undefined, text);
+  });
+
+  it("places a comment on the old side of a removed line and the new side of the others, and none on a hunk header", () => {
+    assert.deepEqual(linePlace({ kind: "removed", text: "-a", old: 4 }), { side: "LEFT", line: 4 });
+    assert.deepEqual(linePlace({ kind: "added", text: "+a", new: 5 }), { side: "RIGHT", line: 5 });
+    assert.deepEqual(linePlace({ kind: "context", text: " a", old: 3, new: 6 }), { side: "RIGHT", line: 6 });
+    assert.equal(linePlace({ kind: "context", text: "@@ -1 +1 @@" }), undefined);
+    assert.equal(lineDraftBlock("a.ts", { side: "LEFT", line: 4 }, "-a"), "a.ts old line 4:\n\n```diff\n-a\n```");
+  });
+
+  it("puts open threads at their line and leaves out resolved and outdated ones", () => {
+    const base = { ...thread(), comments: [] };
+    const found = threadsByLine([base, { ...base, id: "T2" }, { ...base, id: "T3", isResolved: true }, { ...base, id: "T4", line: null }, { ...base, id: "T5", side: "LEFT" }]);
+    assert.deepEqual(found.get(lineKey("src/a.ts", { side: "RIGHT", line: 4 }))?.map(item => item.id), ["T1", "T2"]);
+    assert.deepEqual(found.get(lineKey("src/a.ts", { side: "LEFT", line: 4 }))?.map(item => item.id), ["T5"]);
+    assert.equal(found.size, 2);
+  });
+
+  it("calls a Tour stale only when it is done at another head", () => {
+    const done = { state: "done" as const, text: "", branch: "b", head: "h1", repo: "o/r", excerpts: {} };
+    assert.equal(tourStale(done, "h1"), false);
+    assert.equal(tourStale(done, "h2"), true);
+    assert.equal(tourStale({ state: "running" }, "h2"), false);
+    assert.equal(tourStale(undefined, "h2"), false);
+  });
+
+  it("lets a Stack merge only when every open branch has a ready pull request with no failing or waiting checks", () => {
+    const branch = (number: number, extra: object = {}) => ({ name: `b${number}`, isCurrent: false, isMerged: false, isQueued: false, needsRebase: false, pr: { number, state: "OPEN", checks: "passing" as const, ...extra } });
+    const view = (...branches: ReturnType<typeof branch>[]) => ({ trunk: "main", currentBranch: "b1", branches });
+    assert.equal(stackMergeable(view(branch(1), branch(2, { checks: "none" }))), true);
+    assert.equal(stackMergeable(view(branch(1), branch(2, { checks: "pending" }))), false);
+    assert.equal(stackMergeable(view(branch(1), branch(2, { isDraft: true }))), false);
+    assert.equal(stackMergeable(view({ ...branch(1, { checks: "failing" }), isMerged: true }, branch(2))), true);
   });
 });

@@ -28,6 +28,7 @@ function component(file: string, command: (input: any) => Promise<any>) {
     if (name === "@/host.tsx") return { useHost: () => ({ connection: { command } }) };
     if (name === "@/git-state.ts") return { useGitState: () => ({ git: gitState, repository: repositoryState }) };
     if (name === "@/presentation/git.ts") return require("../web/src/presentation/git.ts");
+    if (name === "@/presentation/pull-request.ts") return require("../web/src/presentation/pull-request.ts");
     return new Proxy({}, { get: (_target, key) => key });
   } });
   return { render: (name: string, props: any) => { index = 0; effects.length = 0; return module.exports[name]!(props); }, effects, timers };
@@ -190,4 +191,24 @@ it("starts and cancels a tour", async () => {
   await settle();
   assert.deepEqual(sent, ["tour", "start_tour", "cancel_tour"]);
   assert.throws(() => find(render(), "Button", node => textContent(node) === "Cancel"));
+});
+
+it("starts a Pull Request Tour when none exists, and marks it out of date when the head moved on", async () => {
+  const pr = { repo: "owner/repo", number: 1, id: "PR_1" };
+  const sent: any[] = [];
+  const views: unknown[] = [{ state: "idle" }, { state: "running" }];
+  const pane = component("tour-pane", async input => { sent.push(input); return views.shift(); });
+  const props = { target: { sessionId: "session", pr }, head: "b".repeat(40) };
+  pane.render("TourPane", props);
+  pane.effects[0]!();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ type: "tour", sessionId: "session", pr }, { type: "start_tour", sessionId: "session", pr }]);
+  views.push({ state: "done", text: "# Walk", excerpts: [], branch: "feature", head: "a".repeat(40), repo: "owner/repo" });
+  find(pane.render("TourPane", props), "Button", node => textContent(node.props.children) === "Cancel");
+  pane.effects[1]!();
+  pane.timers.at(-1)!.run();
+  await settle();
+  const tree = pane.render("TourPane", props);
+  assert.match(textContent(tree), /^Run tour againOut of date\. Made for feature at aaaaaaaa\. The head is now bbbbbbbb\./);
+  assert.equal(find(tree, "div", node => node.props.className === "opacity-60").type, "div");
 });

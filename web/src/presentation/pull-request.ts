@@ -1,5 +1,6 @@
-import type { PullRequestSummary } from "../../../src/protocol/git.ts";
-import type { MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestThread } from "../../../src/protocol/pull-request.ts";
+import type { DiffLine, PullRequestSummary, TourView } from "../../../src/protocol/git.ts";
+import type { DiffSide, MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestThread } from "../../../src/protocol/pull-request.ts";
+import { stackMergeBlock, type StackView } from "../../../src/protocol/stack.ts";
 
 export const methodLabels: Record<MergeMethod, string> = { MERGE: "Merge commit", SQUASH: "Squash and merge", REBASE: "Rebase and merge" };
 
@@ -82,4 +83,40 @@ export function pullRequestNumber(text: string): number | undefined {
   const match = /^\s*#?(\d+)\s*$/.exec(text) ?? /^\s*https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)(?:[/?#].*)?\s*$/.exec(text);
   const number = Number(match?.[1]);
   return number > 0 ? number : undefined;
+}
+
+export type LinePlace = { side: DiffSide; line: number };
+
+/** Where a review comment on a diff line goes: the old side for a removed line, else the new side. */
+export function linePlace(line: DiffLine): LinePlace | undefined {
+  if (line.kind === "removed") return line.old === undefined ? undefined : { side: "LEFT", line: line.old };
+  return line.new === undefined ? undefined : { side: "RIGHT", line: line.new };
+}
+
+export const lineKey = (path: string, place: LinePlace): string => `${path}\0${place.side}\0${place.line}`;
+
+/** Open threads by the line they are on. Resolved threads stay in the Threads tab. */
+export function threadsByLine(threads: PullRequestThread[]): Map<string, PullRequestThread[]> {
+  const found = new Map<string, PullRequestThread[]>();
+  for (const thread of threads) {
+    if (thread.isResolved || thread.line === null) continue;
+    const key = lineKey(thread.path, { side: thread.side, line: thread.line });
+    found.set(key, [...found.get(key) ?? [], thread]);
+  }
+  return found;
+}
+
+export function lineDraftBlock(path: string, place: LinePlace, text: string): string {
+  return `${path} ${place.side === "LEFT" ? "old" : "new"} line ${place.line}:\n\n${fenced(text, "diff")}`;
+}
+
+export function conflictDraftBlock(pr: Pick<PullRequestDetails, "number" | "headRefName" | "baseRefName">): string {
+  return `Pull request #${pr.number} (${pr.headRefName}) has merge conflicts with ${pr.baseRefName}. Bring in ${pr.baseRefName} and resolve them.`;
+}
+
+export const tourStale = (view: TourView | undefined, head: string): boolean => view?.state === "done" && view.head !== head;
+
+/** Every branch of the Stack can merge: each open one has an open, ready pull request whose checks do not fail or wait. */
+export function stackMergeable(view: StackView): boolean {
+  return !stackMergeBlock(view) && view.branches.every(branch => branch.isMerged || !branch.pr?.checks || branch.pr.checks === "passing" || branch.pr.checks === "none");
 }

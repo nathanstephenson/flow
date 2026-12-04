@@ -92,7 +92,7 @@ function FileDiff({ path, diff }: { path: string; diff: GitDiff | { error: strin
   if (!numbered?.hunks.length) return <p className="text-xs text-muted-foreground">{diffNotice(diff, path)}</p>;
   return (
     <pre className="m-0 max-h-[32rem] overflow-auto rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre text-foreground">
-      <NumberedDiff hunks={numbered.hunks} deleted={numbered.deleted} />
+      <NumberedDiff hunks={numbered.hunks} deleted={numbered.deleted} path={path} />
     </pre>
   );
 }
