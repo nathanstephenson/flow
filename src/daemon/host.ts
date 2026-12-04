@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { validateFilesystemScope } from "../isolation/filesystem.ts";
-import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, remoteUrl, submitReview, type Find } from "./pull-request.ts";
+import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, remoteUrl, submitReview, commentPullRequestLine, discardPendingReview, type Find } from "./pull-request.ts";
 import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods } from "./stack.ts";
 import type { StackInput, StackReview, StackReviewAction, StackStatus } from "../protocol/stack.ts";
 import { changes, changesText, commitContext, diff, fileDiff, rangeChanges } from "./changes.ts";
@@ -2997,6 +2997,14 @@ export class SessionHost {
         const { scope, find } = this.pullRequestPlace(command);
         return await this.afterPullRequestWrite(scope, submitReview(scope, command.input, gh, find));
       }
+      case "comment_pull_request_line": {
+        const { scope, find } = this.pullRequestPlace(command);
+        return await this.afterPullRequestWrite(scope, commentPullRequestLine(scope, command.input, gh, find));
+      }
+      case "discard_pull_request_review": {
+        const { scope, find } = this.pullRequestPlace(command);
+        return await this.afterPullRequestWrite(scope, discardPendingReview(scope, command.pr, gh, find));
+      }
       case "project_pull_requests": {
         const scope = this.projectScope(command.project);
         const query = typeof command.query === "string" ? command.query.trim() : "";
@@ -4251,7 +4259,7 @@ function errorMessage(error: unknown): string {
 }
 
 const READ_ONLY_REFUSED = new Set<Command["type"]>([
-  "switch_branch", "pull_branch", "change_pull_request", "comment_pull_request", "submit_pull_request_review", "resolve_pull_request_thread",
+  "switch_branch", "pull_branch", "change_pull_request", "comment_pull_request", "comment_pull_request_line", "discard_pull_request_review", "submit_pull_request_review", "resolve_pull_request_thread",
   "edit_pull_request", "set_pull_request_draft", "rerun_pull_request_checks", "prepare_stack", "change_stack",
   "assist_stack", "commit", "push", "create_pull_request", "start_tour",
 ]);

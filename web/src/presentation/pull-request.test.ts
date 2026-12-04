@@ -6,7 +6,7 @@ const check = (name: string, status: string, runId?: number) => ({ name, status,
 
 describe("pull request presentation", () => {
   it("matches a loaded pull request to a summary by update time, state and checks", () => {
-    const thread = (isResolved: boolean) => ({ id: "T", path: "a.ts", line: 1, isOutdated: false, isResolved, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, diffHunk: "", comments: [] });
+    const thread = (isResolved: boolean) => ({ id: "T", path: "a.ts", line: 1, isOutdated: false, isResolved, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, diffHunk: "", side: "RIGHT" as const, pending: false, comments: [] });
     const loaded = { number: 4, updatedAt: "u1", state: "OPEN" as const, isDraft: false, reviewDecision: null, threads: [thread(false), thread(true)], checks: [check("a", "SUCCESS"), check("b", "IN_PROGRESS")] };
     const summary = { number: 4, url: "", updatedAt: "u1", state: "OPEN" as const, isDraft: false, checks: "pending" as const, checksCompleted: 1, reviewDecision: null, unresolvedThreads: 1 };
     assert.equal(matchesSummary(loaded, summary), true);
@@ -47,7 +47,7 @@ describe("pull request presentation", () => {
 
 const thread = (extra: object = {}) => ({
   id: "T1", path: "src/a.ts", line: 4, isOutdated: false, isResolved: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true,
-  diffHunk: "@@ -1,2 +1,2 @@\n-old\n+new",
+  diffHunk: "@@ -1,2 +1,2 @@\n-old\n+new", side: "RIGHT" as const, pending: false,
   comments: [{ id: "C1", author: "alice", body: "Rename this.", url: "", createdAt: "" }],
   ...extra,
 });
