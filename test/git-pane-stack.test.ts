@@ -22,6 +22,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
   const exports: Record<string, (props: any) => Element> = {};
   const module = { exports };
   const require = createRequire(import.meta.url);
+  const memories = new Map<string, object>();
   const code = transformSync(readFileSync(new URL(`../web/src/components/${file}.tsx`, import.meta.url), "utf8"), { loader: "tsx", format: "cjs", jsx: "automatic" }).code;
   runInNewContext(code, { ...globals, module, exports, require: (name: string) => {
     if (name === "react") return {
@@ -33,6 +34,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
     if (name === "@/host.tsx") return { useHost: () => ({ connection: { command }, config: { projectList: [{ path: "/repo" }] } }) };
     if (name === "@/agent-sessions.tsx") return { useAgentSessions: () => ({ sessions: agentSessions, nudge() {} }) };
     if (name === "@/lib/utils.ts") return require("../web/src/lib/utils.ts");
+    if (name === "@/git-pane-memory.ts") return { gitPaneMemory: (sessionId: string) => memories.get(sessionId) ?? memories.set(sessionId, {}).get(sessionId) };
     if (name === "@/git-state.ts") return { useGitState: () => ({ git: gitState, repository: repositoryState }) };
     if (name === "@/presentation/git.ts") return require("../web/src/presentation/git.ts");
     if (name === "@/presentation/pull-request.ts") return require("../web/src/presentation/pull-request.ts");
