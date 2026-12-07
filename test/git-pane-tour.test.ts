@@ -16,6 +16,7 @@ function component(file: string, command: (input: any) => Promise<any>) {
   const timers: { run: () => void; delay: number }[] = [];
   const module = { exports: {} as Record<string, (props: any) => Element> };
   const require = createRequire(import.meta.url);
+  const memories = new Map<string, object>();
   const code = transformSync(readFileSync(new URL(`../web/src/components/${file}.tsx`, import.meta.url), "utf8"), { loader: "tsx", format: "cjs", jsx: "automatic" }).code;
   const window = { setTimeout: (run: () => void, delay: number) => timers.push({ run, delay }), clearTimeout() {}, localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) } };
   runInNewContext(code, { window, module, exports: module.exports, require: (name: string) => {
@@ -26,6 +27,7 @@ function component(file: string, command: (input: any) => Promise<any>) {
     };
     if (name === "react/jsx-runtime") return require(name);
     if (name === "@/host.tsx") return { useHost: () => ({ connection: { command } }) };
+    if (name === "@/git-pane-memory.ts") return { gitPaneMemory: (sessionId: string) => memories.get(sessionId) ?? memories.set(sessionId, {}).get(sessionId) };
     if (name === "@/git-state.ts") return { useGitState: () => ({ git: gitState, repository: repositoryState }) };
     if (name === "@/presentation/git.ts") return require("../web/src/presentation/git.ts");
     if (name === "@/presentation/pull-request.ts") return require("../web/src/presentation/pull-request.ts");

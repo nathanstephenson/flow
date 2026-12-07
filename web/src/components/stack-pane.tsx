@@ -4,6 +4,7 @@ import { stackMergeBlock, type StackCreate, type StackInput, type StackReview, t
 import type { MergeMethod } from "../../../src/protocol/pull-request.ts";
 import type { GitState } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
+import { gitPaneMemory } from "@/git-pane-memory.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
@@ -35,8 +36,10 @@ function moved(list: string[], from: number, to: number): string[] {
 
 export function StackPane({ sessionId, git, refresh = 0, disabled = false, onChange, onAvailable, onSwitched }: { sessionId: string; git?: GitState | undefined; refresh?: number; disabled?: boolean; onChange: () => void; onAvailable?: (available: boolean) => void; onSwitched?: (branch: Branch) => void }) {
   const { connection } = useHost();
-  const [status, setStatus] = useState<StackStatus>();
-  const [available, setAvailable] = useState(false);
+  const memory = gitPaneMemory(sessionId);
+  const remembered = memory.stack?.branch === git?.branch ? memory.stack?.status : undefined;
+  const [status, setStatus] = useState(remembered);
+  const [available, setAvailable] = useState(remembered?.available ?? false);
   const [readError, setReadError] = useState("");
   const [form, setForm] = useState<Form>();
   const [review, setReview] = useState<StackReview>();
@@ -60,6 +63,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
     loadedBranch.current = git?.branch;
     return connection.command<StackStatus>({ type: "stack_status", sessionId }).then(value => {
       if (generation !== requestGeneration.current) return;
+      memory.stack = { branch: loadedBranch.current, status: value };
       setReadError("");
       setStatus(value);
       setReview(current => current && stackKey(current.view) === stackKey(value.view) ? current : undefined);
