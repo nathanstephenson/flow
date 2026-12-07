@@ -10,7 +10,7 @@ export const TOUR_INSTRUCTIONS = [
   "Do not copy diff text. To show a diff, write an empty fence that names the file and a range of line numbers in the new file (old file for a deleted file):",
   "```flow-diff path=src/example.ts lines=40-72",
   "```",
-  "Flow replaces each fence with the complete hunks that overlap the range. Without lines=, Flow shows all hunks of the file.",
+  "Flow replaces each fence with the changes in the range and 3 lines of context. Give lines= for each change you discuss. Without lines=, Flow shows all changes in the file.",
   "The input has the branch, its base, the commits and the diff. Read files in the Scope only when the diff is not enough.",
   "Read only: do not edit, write, run commands or ask questions.",
   'Write the tour as markdown and return it as {"tour":"<markdown>"}.',
