@@ -111,6 +111,45 @@ export function lineDraftBlock(path: string, place: LinePlace, text: string): st
   return `${path} ${place.side === "LEFT" ? "old" : "new"} line ${place.line}:\n\n${fenced(text, "diff")}`;
 }
 
+type Span = { from: number; to: number; source: string };
+export type DraftReference = Span & (
+  | { kind: "line"; path: string; side: "old" | "new"; line: number; diff: string }
+  | { kind: "thread"; path: string; line?: number; outdated: boolean; diff?: string; comments: { author: string; body: string }[] }
+  | { kind: "check"; name: string; url?: string; log?: PullRequestCheckLog }
+  | { kind: "conflict"; number: number; head: string; base: string }
+);
+
+const FENCE = (info: string, group: number) => `(\`{3,})${info}\\n([\\s\\S]*?)\\n\\${group}`;
+const LINE_BLOCK = new RegExp(`^(.+) (old|new) line (\\d+):\\n\\n${FENCE("diff", 4)}$`, "gm");
+const THREAD_BLOCK = new RegExp(`^Review thread on (.+?)(?: line (\\d+))?:(\\nThis thread is outdated\\.)?(?:\\n\\n${FENCE("diff", 4)})?((?:\\n\\nComment by .+:\\n>.*(?:\\n>.*)*)*)$`, "gm");
+const CHECK_BLOCK = new RegExp(`^Failed check: (.+)(?:\\nURL: (.+))?(?:\\n\\n(Job log|Part of the job log):\\n${FENCE("text", 4)})?$`, "gm");
+const CONFLICT_BLOCK = /^Pull request #(\d+) \((.+)\) has merge conflicts with (.+)\. Bring in \3 and resolve them\.$/gm;
+
+function unquoted(text: string): string {
+  return text.split("\n").map(line => line.slice(2)).join("\n");
+}
+
+function comments(text: string): { author: string; body: string }[] {
+  return [...text.matchAll(/\n\nComment by (.+):\n(>.*(?:\n>.*)*)/g)].map(([, author, body]) => ({ author: author!, body: unquoted(body!) }));
+}
+
+/** Reads back the blocks `lineDraftBlock`, `threadDraftBlock`, `checkDraftBlock` and `conflictDraftBlock` write. */
+export function draftReferences(text: string): DraftReference[] {
+  const span = (match: RegExpMatchArray): Span => ({ from: match.index!, to: match.index! + match[0].length, source: match[0] });
+  return [
+    ...[...text.matchAll(LINE_BLOCK)].map(match => ({ ...span(match), kind: "line" as const, path: match[1]!, side: match[2] as "old" | "new", line: Number(match[3]), diff: match[5]! })),
+    ...[...text.matchAll(THREAD_BLOCK)].map(match => ({
+      ...span(match), kind: "thread" as const, path: match[1]!, outdated: match[3] !== undefined, comments: comments(match[6]!),
+      ...(match[2] ? { line: Number(match[2]) } : {}), ...(match[5] === undefined ? {} : { diff: match[5] }),
+    })),
+    ...[...text.matchAll(CHECK_BLOCK)].map(match => ({
+      ...span(match), kind: "check" as const, name: match[1]!,
+      ...(match[2] ? { url: match[2] } : {}), ...(match[3] ? { log: { text: match[5]!, truncated: match[3] !== "Job log" } } : {}),
+    })),
+    ...[...text.matchAll(CONFLICT_BLOCK)].map(match => ({ ...span(match), kind: "conflict" as const, number: Number(match[1]), head: match[2]!, base: match[3]! })),
+  ].sort((a, b) => a.from - b.from);
+}
+
 export function conflictDraftBlock(pr: Pick<PullRequestDetails, "number" | "headRefName" | "baseRefName">): string {
   return `Pull request #${pr.number} (${pr.headRefName}) has merge conflicts with ${pr.baseRefName}. Bring in ${pr.baseRefName} and resolve them.`;
 }

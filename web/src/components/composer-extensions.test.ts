@@ -7,6 +7,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import {
   composerExtensions,
   hintFor,
+  referenceRemoval,
   setCatalogue,
   type ComposerExtensionOptions,
   type MenuKeys,
@@ -76,6 +77,7 @@ function options(over: Partial<ComposerExtensionOptions> = {}): ComposerExtensio
     onSubmit: () => {},
     onChange: () => {},
     onPasteFiles: () => true,
+    mountReference: () => () => {},
     ...over,
   };
 }
@@ -250,5 +252,38 @@ describe("the Composer's extensions", () => {
 
     assert.equal(ended.facet(EditorState.readOnly), true);
     assert.equal(ended.facet(EditorView.editable), false);
+  });
+});
+
+describe("removing a draft reference", () => {
+  const block = "a.ts new line 1:\n\n```diff\n+a\n```";
+  const remove = (text: string): string => {
+    const from = text.indexOf(block);
+    const range = referenceRemoval(text, from, from + block.length);
+    return text.slice(0, range.from) + text.slice(range.to);
+  };
+
+  it("takes the blank lines that separate it from the text after it", () => {
+    assert.equal(remove(`before\n\n${block}\n\nafter`), "before\n\nafter");
+  });
+
+  it("takes the blank lines before it when nothing follows", () => {
+    assert.equal(remove(`before\n\n${block}`), "before");
+    assert.equal(remove(block), "");
+  });
+});
+
+describe("typing next to a draft reference", () => {
+  const block = "a.ts new line 1:\n\n```diff\n+a\n```";
+  const typed = (doc: string, caret: number, at: number): string =>
+    stateFrom({ onSubmit: undefined }).update({ changes: { from: 0, insert: doc }, selection: { anchor: caret } }).state
+      .update({ changes: { from: at, insert: "x" }, userEvent: "input.type" }).state.doc.toString();
+
+  it("puts the text on its own line after the card, where the caret is, not where the browser put it", () => {
+    assert.equal(typed(`intro\n\n${block}`, 7 + block.length, 5), `intro\n\n${block}\nx`);
+  });
+
+  it("puts the text on its own line before the card", () => {
+    assert.equal(typed(block, 0, 3), `x\n${block}`);
   });
 });

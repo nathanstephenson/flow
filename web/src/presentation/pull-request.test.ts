@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkDraftBlock, checksSummary, failedCheck, failedRuns, matchesSummary, mergeUnavailable, orderedChecks, pullRequestNumber, readableStatus, safePullRequestUrl, threadDraftBlock, linePlace, lineKey, threadsByLine, lineDraftBlock, tourStale, stackMergeable, threadContext } from "./pull-request.ts";
+import { checkDraftBlock, checksSummary, failedCheck, failedRuns, matchesSummary, mergeUnavailable, orderedChecks, pullRequestNumber, readableStatus, safePullRequestUrl, threadDraftBlock, linePlace, lineKey, threadsByLine, lineDraftBlock, tourStale, stackMergeable, threadContext, conflictDraftBlock, draftReferences } from "./pull-request.ts";
 
 const check = (name: string, status: string, runId?: number) => ({ name, status, url: "", ...(runId === undefined ? {} : { runId, jobId: 1 }) });
 
@@ -125,4 +125,41 @@ it("keeps the last numbered lines of a thread's diff hunk", () => {
   const [hunk] = threadContext("@@ -1,3 +1,4 @@\n a\n-b\n+c\n+d\n e", 3);
   assert.deepEqual(hunk!.lines.map(line => [line.kind, line.old, line.new]), [["added", undefined, 2], ["added", undefined, 3], ["context", 3, 4]]);
   assert.deepEqual(threadContext(""), []);
+});
+
+describe("draft references", () => {
+  const thread = { id: "T", path: "src/a.ts", line: 14, isOutdated: true, isResolved: false, viewerCanReply: true, viewerCanResolve: true, viewerCanUnresolve: true, diffHunk: "@@ -1 +1 @@\n-a\n+b", side: "RIGHT" as const, pending: false, comments: [{ id: "C1", url: "", createdAt: "", author: "jdoe", body: "Use the constant.\n\nPlease." }, { id: "C2", url: "", createdAt: "", author: "nathan", body: "Done" }] };
+  const read = (block: string) => {
+    const text = `before\n\n${block}\n\nafter`;
+    const [reference, ...rest] = draftReferences(text);
+    assert.equal(rest.length, 0);
+    assert.equal(text.slice(reference!.from, reference!.to), block);
+    const { from: _from, to: _to, source, ...fields } = reference!;
+    assert.equal(source, block);
+    return fields;
+  };
+
+  it("reads back a line block, with a fence longer than any backticks in it", () => {
+    assert.deepEqual(read(lineDraftBlock("a/b.ts", { side: "RIGHT", line: 26 }, "+const s = '```'")), { kind: "line", path: "a/b.ts", side: "new", line: 26, diff: "+const s = '```'" });
+  });
+
+  it("reads back a thread block with its hunk and comments", () => {
+    assert.deepEqual(read(threadDraftBlock(thread)), { kind: "thread", path: "src/a.ts", line: 14, outdated: true, diff: "@@ -1 +1 @@\n-a\n+b", comments: thread.comments.map(({ author, body }) => ({ author, body })) });
+    assert.deepEqual(read(threadDraftBlock({ ...thread, line: null, isOutdated: false, diffHunk: "", comments: [] })), { kind: "thread", path: "src/a.ts", outdated: false, comments: [] });
+  });
+
+  it("reads back a check block with and without a log", () => {
+    const failed = { name: "test / unit", status: "FAILURE", url: "https://github.com/o/r/actions/runs/1" };
+    assert.deepEqual(read(checkDraftBlock(failed, { text: "FAIL a\nTests: 1 failed", truncated: true })), { kind: "check", name: "test / unit", url: failed.url, log: { text: "FAIL a\nTests: 1 failed", truncated: true } });
+    assert.deepEqual(read(checkDraftBlock({ ...failed, url: "" })), { kind: "check", name: "test / unit" });
+  });
+
+  it("reads back a conflict block", () => {
+    assert.deepEqual(read(conflictDraftBlock({ number: 482, headRefName: "feature", baseRefName: "main" })), { kind: "conflict", number: 482, head: "feature", base: "main" });
+  });
+
+  it("does not read a block that someone has changed", () => {
+    assert.deepEqual(draftReferences("a.ts new line 4:\n\n```diff\n+a\n```x"), []);
+    assert.deepEqual(draftReferences("see a.ts new line 4:"), []);
+  });
 });
