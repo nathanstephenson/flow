@@ -11,9 +11,9 @@ import type { AppendResult } from "@/components/composer.tsx";
 import { safePullRequestUrl } from "@/presentation/pull-request.ts";
 import { branchLine, failureText, gitStateLine, gitSteps, pullRequestLine, pullStep, stepLabels, type GitStep } from "@/presentation/git.ts";
 import { useGitState } from "@/git-state.ts";
+import { gitPaneMemory, type GitTab as Tab } from "@/git-pane-memory.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 
-type Tab = "Changes" | "Pull request" | "Stack";
 type Reads = { changes: number; stack: number; pullRequest: number; mount: number };
 type Step = { kind: "replace"; state: PushState } | { kind: "pull_request"; head: string };
 type Notice = { text: string; url?: string };
@@ -28,6 +28,8 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
 }) {
   const { connection } = useHost();
   const { git, repository } = useGitState(sessionId);
+  const memory = gitPaneMemory(sessionId);
+  const rememberedPullRequest = memory.pullRequest && memory.pullRequest.number === git?.pr?.number ? memory.pullRequest : undefined;
   const [reads, setReads] = useState<Reads>({ changes: 0, stack: 0, pullRequest: 0, mount: 0 });
   const [view, setView] = useState<ChangesView>();
   if (!view && git) setView(git.changed === 0 ? "branch" : "uncommitted");
@@ -35,14 +37,15 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice>();
-  const [available, setAvailable] = useState({ pullRequest: false, stack: false });
-  const [tab, setTab] = useState<Tab>("Changes");
+  const [available, setAvailable] = useState({ pullRequest: Boolean(rememberedPullRequest), stack: memory.stack?.branch === git?.branch && Boolean(memory.stack?.status.available) });
+  const [tab, setTab] = useState<Tab>(memory.tab ?? "Changes");
   const [prExcerpt, setPrExcerpt] = useState<DiffExcerpt>();
   const [showPullRequest, setShowPullRequest] = useState(false);
   const hasPullRequest = Boolean(git?.pr);
   const tabs: Tab[] = ["Changes", ...(git?.pr || available.pullRequest ? ["Pull request" as const] : []), ...(available.stack ? ["Stack" as const] : [])];
   if (!tabs.includes(tab)) setTab("Changes");
   const selected = tabs.includes(tab) ? tab : "Changes";
+  memory.tab = selected;
   const canShowPullRequest = !busy && tabs.includes("Pull request");
   useEffect(() => {
     if (!(pullRequest || showPullRequest) || !canShowPullRequest) return;
@@ -186,7 +189,7 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
         <StackPane key={sessionId} sessionId={sessionId} git={git} refresh={reads.stack} disabled={busy} onAvailable={(stack: boolean) => setAvailable(current => current.stack === stack ? current : { ...current, stack })} onChange={() => reread("mount")} onSwitched={branch => { if (branch.pr?.state === "OPEN") setShowPullRequest(true); }} />
       </TabsContent>
       <TabsContent value="Pull request" keepMounted>
-        <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft} diffTarget={prExcerpt}
+        <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} initial={rememberedPullRequest} onRead={value => { memory.pullRequest = value; }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft} diffTarget={prExcerpt}
           stack={{ read: () => connection.command<StackStatus>({ type: "stack_status", sessionId }).then(status => status.view) }} />
       </TabsContent>
     </Tabs>

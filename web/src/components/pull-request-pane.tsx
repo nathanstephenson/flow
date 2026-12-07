@@ -35,6 +35,7 @@ export type StackSource = {
 type Props = {
   target: PullRequestTarget;
   number?: number;
+  initial?: PullRequestDetails | undefined;
   revision?: number;
   summary?: PullRequestSummary;
   disabled?: boolean;
@@ -78,9 +79,9 @@ function row(icon: ReactNode, text: ReactNode, onOpen?: () => void, action?: Rea
   );
 }
 
-export function PullRequestPane({ target, number, revision = 0, summary, disabled = false, onAvailable, onRead, onAddToDraft, stack, diffTarget, headerAction }: Props) {
+export function PullRequestPane({ target, number, initial, revision = 0, summary, disabled = false, onAvailable, onRead, onAddToDraft, stack, diffTarget, headerAction }: Props) {
   const { connection } = useHost();
-  const [pr, setPr] = useState<PullRequestDetails | null>();
+  const [pr, setPr] = useState<PullRequestDetails | null | undefined>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ text: string; read: boolean }>();
   const [notice, setNotice] = useState("");
