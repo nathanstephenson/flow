@@ -475,6 +475,14 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
             {summaryBox}
           </aside>
           <div className="min-w-0 space-y-3 @3xl:col-start-1">
+            <section aria-label="Description" className="min-w-0 rounded-lg border">
+              <Accordion defaultValue={["description"]}>
+                <AccordionItem value="description">
+                  <AccordionTrigger className="px-3 py-2 text-xs font-normal text-muted-foreground"><span><strong className="text-foreground">{pr.author}</strong> opened this pull request</span></AccordionTrigger>
+                  <AccordionContent className="min-w-0 border-t px-3 pt-2">{pr.body ? markdown(pr.body) : <p className="text-muted-foreground">No description.</p>}</AccordionContent>
+                </AccordionItem>
+              </Accordion>
+            </section>
             {reviewBar}
             <Tabs value={shown} onValueChange={(value: Tab) => go(value)}>
               <div ref={tabBar} className="scroll-mt-2">
@@ -562,10 +570,6 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
                 {pr.checks.length ? null : <p className="text-muted-foreground">No checks reported.</p>}
               </TabsContent>
               <TabsContent value="activity" className="space-y-3 pt-3">
-                <article className="min-w-0 space-y-2 rounded-md border p-3">
-                  <div className="text-xs text-muted-foreground"><strong>{pr.author}</strong> opened this pull request</div>
-                  {pr.body ? markdown(pr.body) : <p className="text-muted-foreground">No description.</p>}
-                </article>
                 {discussion.map(entry)}
                 {link(pr.url, "Continue on GitHub")}
               </TabsContent>
