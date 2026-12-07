@@ -23,7 +23,7 @@ import { TourPane } from "@/components/tour-pane.tsx";
 import { failureText, pullRequestIndicators } from "@/presentation/git.ts";
 import { checkDraftBlock, checksSummary, conflictDraftBlock, failedCheck, failedRuns, lineDraftBlock, lineKey, matchesSummary, mergeUnavailable, methodLabels, orderedChecks, readableStatus, safePullRequestUrl, threadContext, threadDraftBlock, threadsByLine, tourStale, type LinePlace } from "@/presentation/pull-request.ts";
 
-/** Where the Stack card of a pull request comes from, and who can switch its branches. */
+/** Where the Stack of a pull request comes from. With `onOpen`, the pane also shows the Stack card, and `sessionId` decides who can switch its branches. */
 export type StackSource = {
   read: (pr: PullRequestRef) => Promise<StackView | undefined>;
   sessionId?: string | undefined;
@@ -471,7 +471,7 @@ export function PullRequestPane({ target, number, revision = 0, summary, disable
             <p className="truncate pl-6 font-mono text-xs text-muted-foreground">{pr.headRefName} → {pr.baseRefName} · {pr.author}</p>
           </header>
           <aside className="min-w-0 space-y-3 @3xl:col-start-2 @3xl:row-span-2 @3xl:row-start-1">
-            {stackView && stack ? <PullRequestStack view={stackView} sessionId={stack.sessionId} changed={stack.changed ?? false} disabled={locked} onChange={stack.onChange} onOpen={stack.onOpen} /> : null}
+            {stackView && stack?.onOpen ? <PullRequestStack view={stackView} sessionId={stack.sessionId} changed={stack.changed ?? false} disabled={locked} onChange={stack.onChange} onOpen={stack.onOpen} /> : null}
             {summaryBox}
           </aside>
           <div className="min-w-0 space-y-3 @3xl:col-start-1">

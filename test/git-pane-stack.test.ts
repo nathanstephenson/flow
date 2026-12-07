@@ -60,6 +60,12 @@ function textContent(value: any): string {
 function findButton(element: Element, label: string): Element {
   return find(element, "Button", node => textContent(node.props.children) === label);
 }
+function stackRows(tree: Element): Element[] {
+  const walk = (node: any): any => !node || typeof node !== "object" ? undefined
+    : node.type === "StackBranches" || node.type?.name === "StackBranches" ? node : [node.props?.children].flat(Infinity).map(walk).find(Boolean);
+  const rows = component("pull-request-stack", async () => undefined).render("StackBranches", walk(tree).props);
+  return findAll(rows, "li");
+}
 
 it("shows Changes, Pull request, Stack in this order, each when it is available, and keeps Changes selected until a click", async () => {
   const pane = component("git-pane", async () => ({ files: [] }));
@@ -176,6 +182,24 @@ it("gives the Stack tab the Git State and no Git revision", () => {
   gitState = undefined;
 });
 
+for (const [pr, tab] of [[{ number: 4, state: "OPEN" }, "Pull request"], [{ number: 4, state: "MERGED" }, "Stack"], [undefined, "Stack"]] as const) it(`shows the ${tab} tab after a Stack switch to a branch with ${pr ? `a ${pr.state} pull request` : "no pull request"}`, () => {
+  const pane = component("git-pane", async () => undefined);
+  const render = () => pane.render("GitPane", { sessionId: "session" });
+  find(render(), "StackPane").props.onAvailable(true);
+  find(render(), "PullRequestPane").props.onAvailable(true);
+  find(render(), "Tabs").props.onValueChange("Stack");
+  find(render(), "StackPane").props.onSwitched({ name: "base", pr });
+  const from = pane.effects.length;
+  render();
+  for (const effect of pane.effects.slice(from)) effect();
+  assert.equal(find(render(), "Tabs").props.value, tab);
+});
+
+it("gives the Pull request tab the Stack read only, so it shows no Stack card", () => {
+  const pane = component("git-pane", async () => undefined);
+  assert.deepEqual(Object.keys(find(pane.render("GitPane", { sessionId: "session" }), "PullRequestPane").props.stack), ["read"]);
+});
+
 it("reloads the Stack tab from the header Refresh", () => {
   const pane = component("git-pane", async () => undefined);
   const render = () => pane.render("GitPane", { sessionId: "session" });
@@ -256,22 +280,22 @@ it("keeps Create stack unavailable until a trunk and a branch are chosen", async
   assert.equal(findButton(render(), "Create stack").props.disabled, true);
 });
 
-it("lists the registered branches from top to bottom with the trunk last and their states in words", async () => {
+it("lists the registered branches from top to bottom with the trunk last and their sync hints", async () => {
   const url = (number: number) => `https://github.com/test/repo/pull/${number}`;
   const { render } = await stackPane(async () => ({ available: true, conflicts: [], rebasing: false, view: { trunk: "main", currentBranch: "middle", branches: [
     { name: "bottom", isCurrent: false, isMerged: true, isQueued: false, needsRebase: false, pr: { number: 1, state: "MERGED", url: url(1), title: "Bottom change" } },
     { name: "middle", isCurrent: true, isMerged: false, isQueued: true, needsRebase: false, pr: { number: 2, state: "OPEN", url: url(2), title: "Middle change" } },
     { name: "top", isCurrent: false, isMerged: false, isQueued: false, needsRebase: true },
   ] } }));
-  const items = findAll(find(render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li");
+  const items = stackRows(render());
   assert.equal(items.length, 4);
-  assert.match(textContent(items[0]), /^top.*No pull request.*Needs rebase/);
-  assert.match(textContent(items[1]), /^middle.*Middle change.*#2 Open.*Queued.*Current/);
-  assert.match(textContent(items[2]), /^bottom.*Bottom change.*#1 Merged/);
+  assert.match(textContent(items[0]), /^topNeeds rebase$/);
+  assert.match(textContent(items[1]), /Open\..*#2Middle changeQueued$/);
+  assert.match(textContent(items[2]), /Merged\..*#1Bottom change$/);
   assert.match(textContent(items[3]), /^main.*Trunk/);
-  assert.equal(find(items[1]!, "a").props.href, url(2));
-  assert.equal(findButton(items[1]!, "Switch").props.disabled, true);
-  assert.equal(findButton(items[0]!, "Switch").props.disabled, false);
+  assert.equal(find(items[1]!, "Button").props["aria-current"], "true");
+  assert.equal(find(items[1]!, "Button").props.disabled, true);
+  assert.equal(find(items[0]!, "Button").props.disabled, false);
   for (const label of ["Rebase", "Submit stack", "Sync stack"]) findButton(render(), label);
   assert.throws(() => findButton(render(), "Create stack"));
 });
@@ -323,8 +347,7 @@ it("shows how far a stack branch is ahead of and behind its upstream", async () 
   const { view } = managedStack([{ name: "feature", pr: { number: 3 } }]);
   Object.assign(view.branches[0]!, { ahead: 2, behind: 1 });
   const { render } = await stackPane(async () => ({ available: true, conflicts: [], rebasing: false, view }));
-  const row = findAll(find(render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li")[0]!;
-  assert.match(textContent(row), /#3 Open · 2 ahead · 1 behind · Current/);
+  assert.match(textContent(stackRows(render())[0]), /#3feature2 ahead · 1 behind$/);
 });
 
 it("keeps the list and an open review when the same stack is read again", async () => {
@@ -339,7 +362,7 @@ it("keeps the list and an open review when the same stack is read again", async 
   findButton(render(), "Submit stack").props.onClick();
   await flush();
   pane.effects.at(-2)!();
-  assert.match(textContent(find(render(), "ol", node => node.props["aria-label"] === "Stack branches")), /feature/);
+  assert.match(textContent(stackRows(render())[0]), /feature/);
   resolveRead({ available: true, conflicts: [], rebasing: false, view: structuredClone(view) });
   await flush();
   find(render(), "section", node => node.props["aria-label"] === "Confirm Stack operation");
@@ -1149,11 +1172,7 @@ for (const fails of [false, true]) it(`Stack checkout invalidates Git state afte
   pane.effects[0]!();
   await Promise.resolve();
   const tree = pane.render("StackPane", { sessionId: "session", onChange: () => { changes++; } });
-  function switchButton(node: any): Element | undefined {
-    if (node?.type === "Button" && node.props.children === "Switch") return node;
-    for (const child of [node?.props?.children].flat(Infinity)) { if (child && typeof child === "object") { const found = switchButton(child); if (found) return found; } }
-  }
-  switchButton(tree)!.props.onClick();
+  find(stackRows(tree)[0]!, "Button").props.onClick();
   for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.equal(changes, 1);
 });
@@ -1172,7 +1191,7 @@ it("copies linked titles top to bottom", async () => {
   pane.effects[0]!();
   await Promise.resolve();
   const button = find(pane.render("StackPane", props), "Button", node => node.props["aria-label"] === "Copy stack");
-  assert.equal(button.props.size, "icon-sm");
+  assert.equal(button.props.size, "icon-xs");
   assert.equal(button.props.title, "Copy stack");
   assert.equal(find(button, "Copy").props["aria-hidden"], "true");
   assert.equal(button.props.disabled, false);
@@ -1182,22 +1201,9 @@ it("copies linked titles top to bottom", async () => {
   assert.equal(await copied[0].data["text/html"].text(), '<div><a href="https://github.com/test/repo/pull/2">Top change</a></div><div><a href="https://github.com/test/repo/pull/1">Base &lt;fix&gt; &amp; &quot;test&quot;</a></div>');
   assert.equal(await copied[0].data["text/plain"].text(), 'Top change\nBase <fix> & "test"');
   assert.match(JSON.stringify(pane.render("StackPane", props)), /Stack copied/);
-  for (const pr of prs) {
-    const single = find(pane.render("StackPane", props), "Button", node => node.props["aria-label"] === `Copy PR #${pr.number} link`);
-    assert.equal(single.props.disabled, false);
-    assert.equal(single.props.size, "icon-sm");
-    assert.equal(single.props.title, `Copy PR #${pr.number} link`);
-    assert.equal(find(single, "Copy").props["aria-hidden"], "true");
-    single.props.onClick();
-    await Promise.resolve();
-    const title = pr.number === 1 ? "Base &lt;fix&gt; &amp; &quot;test&quot;" : pr.title;
-    assert.equal(await copied[0].data["text/html"].text(), `<div><a href="${pr.url}">${title}</a></div>`);
-    assert.equal(await copied[0].data["text/plain"].text(), pr.title);
-    assert.match(JSON.stringify(pane.render("StackPane", props)), new RegExp(`PR #${pr.number} copied`));
-  }
 });
 
-for (const single of [false, true]) it(`reports clipboard failures for ${single ? "one PR" : "the stack"}`, async () => {
+it("reports clipboard failures for the stack", async () => {
   const pane = component("stack-pane", async () => ({ available: true, conflicts: [], rebasing: false,
     ...managedStack([{ name: "base", pr: { number: 1, title: "Base", url: "https://github.com/test/repo/pull/1" } }]),
   }), { Blob, ClipboardItem: class {}, navigator: { clipboard: { write: async () => { throw new Error("Permission denied"); } } } });
@@ -1205,7 +1211,7 @@ for (const single of [false, true]) it(`reports clipboard failures for ${single 
   pane.render("StackPane", props);
   pane.effects[0]!();
   await Promise.resolve();
-  find(pane.render("StackPane", props), "Button", node => single ? node.props["aria-label"] === "Copy PR #1 link" : node.props["aria-label"] === "Copy stack").props.onClick();
+  find(pane.render("StackPane", props), "Button", node => node.props["aria-label"] === "Copy stack").props.onClick();
   for (let i = 0; i < 5; i++) await Promise.resolve();
   assert.match(find(pane.render("StackPane", props), "p", node => node.props.role === "alert").props.children, /Could not copy .*Permission denied/);
 });
@@ -1221,9 +1227,6 @@ for (const pr of [undefined, { number: 1, state: "OPEN" }]) it(`does not copy wi
   const button = () => find(pane.render("StackPane", props), "Button", node => node.props["aria-label"] === "Copy stack");
   if (pr) assert.equal(button().props.disabled, true);
   else assert.throws(button, /Missing Button/);
-  const single = () => find(pane.render("StackPane", props), "Button", node => node.props["aria-label"] === "Copy PR #1 link");
-  if (pr) assert.equal(single().props.disabled, true);
-  else assert.throws(single, /Missing Button/);
 });
 
 it("keeps merged members from the tracked stack visible", async () => {
@@ -1234,8 +1237,7 @@ it("keeps merged members from the tracked stack visible", async () => {
   pane.effects[0]!();
   await Promise.resolve();
   const tree = pane.render("StackPane", props);
-  assert.match(JSON.stringify(tree), /merged-member/);
-  assert.match(JSON.stringify(tree), /#23 Merged/);
+  assert.match(textContent(stackRows(tree)[0]), /#23merged-member/);
   assert.throws(() => find(tree, "Button", node => node.props.children === "Create stack"));
 });
 
@@ -1554,24 +1556,24 @@ it("shows only the host's message when the Changes list or a commit is refused",
   assert.equal(textContent(find(form.render("GitCommitForm", all), "p", node => node.props.role === "alert")), "This Scope has uncommitted changes.");
 });
 
-it("disables Switch, Rebase, Submit stack and Sync stack while the Scope has uncommitted changes", async () => {
+it("disables switching, Rebase, Submit stack and Sync stack while the Scope has uncommitted changes, and says why", async () => {
   const status = { available: true, conflicts: [], rebasing: false, ...managedStack([{ name: "base" }, { name: "top" }]) };
   for (const changed of [0, 2]) {
     const { render } = await stackPane(async () => status, { git: { revision: "a", branch: "top", head: "h", changed, ahead: 0, behind: 0, upstream: true } });
     for (const label of ["Rebase", "Submit stack", "Sync stack"]) assert.equal(findButton(render(), label).props.disabled, changed > 0, label);
-    const base = findAll(find(render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li")[1]!;
-    assert.equal(findButton(base, "Switch").props.disabled, changed > 0);
-    find(render(), "p", node => /^Switching requires a clean Scope/.test(textContent(node)));
+    assert.equal(find(stackRows(render())[1]!, "Button").props.disabled, changed > 0);
+    assert.equal(findAll(render(), "p", node => /^Commit or discard the uncommitted changes/.test(textContent(node))).length, changed > 0 ? 1 : 0);
   }
 });
 
-it("says only which branch Switch moved to", async () => {
-  const status = { available: true, conflicts: [], rebasing: false, ...managedStack([{ name: "base" }, { name: "top" }]) };
-  const { render } = await stackPane(async input => input.type === "change_stack" ? "Switched to branch 'base'\nYour branch is up to date with 'origin/base'." : status);
-  const base = findAll(find(render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li")[1]!;
-  findButton(base, "Switch").props.onClick();
+it("says only which branch a row switched to, and reports the branch", async () => {
+  const status = { available: true, conflicts: [], rebasing: false, ...managedStack([{ name: "base", pr: { number: 7 } }, { name: "top" }]) };
+  const switched: unknown[] = [];
+  const { render } = await stackPane(async input => input.type === "change_stack" ? "Switched to branch 'base'\nYour branch is up to date with 'origin/base'." : status, { onSwitched: (branch: unknown) => switched.push(branch) });
+  find(stackRows(render())[1]!, "Button").props.onClick();
   for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.equal(textContent(find(render(), "pre", node => node.props.role === "status")), "Switched to base.");
+  assert.deepEqual(switched, [status.view.branches[0]]);
 });
 
 it("says why Merge is not available, near the actions", async () => {
@@ -1621,9 +1623,8 @@ it("says Draft for a draft pull request in the Stack list", async () => {
     Object.assign(value.view.branches[0]!.pr!, { isDraft: true });
     return value;
   });
-  const items = findAll(find(draft.render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li");
-  assert.match(textContent(items[1]), /#7 Draft/);
-  assert.match(textContent(findAll(find(render(), "ol", node => node.props["aria-label"] === "Stack branches"), "li")[1]), /#7 Open/);
+  assert.match(textContent(stackRows(draft.render())[1]), /#7\. Draft\./);
+  assert.match(textContent(stackRows(render())[1]), /#7\. Open\./);
 });
 
 const cardView = (checks = "passing") => ({
@@ -1639,7 +1640,7 @@ function stackCard(props: Record<string, unknown>, answer: (input: any) => unkno
   const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
   return { calls, flush, render: () => pane.render("PullRequestStack", props) };
 }
-const cardRow = (tree: Element, title: string) => find(find(tree, "ol"), "Button", node => textContent(node).endsWith(title));
+const cardRow = (tree: Element, title: string) => find(stackRows(tree).find(row => textContent(row).endsWith(title))!, "Button");
 
 it("Stack card switches branch with an Agent Session and opens the pull request without one", async () => {
   let changed = 0;

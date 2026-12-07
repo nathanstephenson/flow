@@ -33,7 +33,6 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
   const [review, setReview] = useState<StackReview>();
   const [method, setMethod] = useState<MergeMethod>();
   const branches = [...view.branches].reverse();
-  const position = branches.findIndex(branch => branch.isCurrent) + 1;
   const blocked = busy || disabled || changed;
 
   async function command(run: () => Promise<void>) {
@@ -63,42 +62,17 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
         <AccordionItem value="stack">
           <AccordionTrigger className="gap-2 px-3 py-2">
             <span className="flex min-w-0 flex-1 items-center gap-2">
-              <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="font-medium">Stack</span>
-              <span className="text-muted-foreground">{position} of {branches.length}</span>
+              <StackHeading branches={branches} />
               {open.length ? null : <span className="min-w-0 truncate font-mono font-normal text-muted-foreground">{chain}</span>}
             </span>
           </AccordionTrigger>
           <AccordionContent className="border-t p-1">
-            <ol aria-label="Stack pull requests">
-              {branches.map(branch => {
-                const pr = branch.pr;
-                const indicators = pr && states.includes(pr.state) ? pullRequestIndicators({ number: pr.number, state: pr.state as "OPEN", isDraft: pr.isDraft ?? false, checks: pr.checks ?? "none" }) : undefined;
-                const canSwitch = sessionId !== undefined && !branch.isCurrent && !branch.isMerged;
-                const label = sessionId !== undefined ? `Switch to ${branch.name}` : pr ? `Open #${pr.number}` : undefined;
-                return (
-                  <li key={branch.name}>
-                    <Button
-                      variant="ghost"
-                      className={`h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-left text-xs font-normal ${branch.isCurrent ? "bg-muted" : ""}`}
-                      title={branch.isCurrent ? undefined : label}
-                      aria-current={branch.isCurrent ? "true" : undefined}
-                      disabled={sessionId !== undefined ? !canSwitch || blocked : branch.isCurrent || !pr || !onOpen}
-                      onClick={() => { if (sessionId !== undefined) void change({ action: "checkout", branches: [branch.name] }); else if (pr) onOpen?.(pr.number); }}
-                    >
-                      <span className="flex shrink-0 items-center gap-0.5">
-                        {indicators ? <PullRequestIcon indicator={indicators.state} className="size-3" /> : null}
-                        {indicators?.checks ? <PullRequestIcon indicator={indicators.checks} className="size-3" /> : null}
-                        {indicators ? <span className="sr-only">{indicators.text}</span> : null}
-                      </span>
-                      {pr ? <span className="text-muted-foreground">#{pr.number}</span> : null}
-                      <span className={`min-w-0 flex-1 truncate ${branch.isCurrent ? "font-medium" : ""}`}>{pr?.title ?? branch.name}</span>
-                    </Button>
-                  </li>
-                );
-              })}
-              <li className="flex items-center gap-2 px-2 py-1.5 text-muted-foreground"><GitBranch aria-hidden className="size-3.5" /><span className="font-mono">{view.trunk}</span><span>Trunk</span></li>
-            </ol>
+            <StackBranches
+              view={view}
+              disabled={branch => sessionId !== undefined ? branch.isCurrent || branch.isMerged || blocked : branch.isCurrent || !branch.pr || !onOpen}
+              title={branch => sessionId !== undefined ? `Switch to ${branch.name}` : branch.pr ? `Open #${branch.pr.number}` : undefined}
+              onSelect={branch => { if (sessionId !== undefined) void change({ action: "checkout", branches: [branch.name] }); else if (branch.pr) onOpen?.(branch.pr.number); }}
+            />
             {sessionId !== undefined && changed ? <p className="px-2 pb-1 text-muted-foreground">Commit or discard the uncommitted changes to switch branch or merge the stack.</p> : null}
             {sessionId !== undefined && stackMergeable(view) && !review ? (
               <div className="border-t px-2 pt-2 pb-1">
@@ -124,5 +98,55 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
         </AccordionItem>
       </Accordion>
     </section>
+  );
+}
+
+type Branch = StackView["branches"][number];
+
+export function StackHeading({ branches }: { branches: Branch[] }) {
+  return <>
+    <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+    <span className="shrink-0 font-medium">Stack</span>
+    {branches.length ? <span className="shrink-0 whitespace-nowrap text-muted-foreground">{branches.findIndex(branch => branch.isCurrent) + 1} of {branches.length}</span> : null}
+  </>;
+}
+
+export function StackBranches({ view, disabled, title, onSelect, hint }: {
+  view: StackView;
+  disabled: (branch: Branch) => boolean;
+  title: (branch: Branch) => string | undefined;
+  onSelect: (branch: Branch) => void;
+  hint?: (branch: Branch) => string;
+}) {
+  return (
+    <ol aria-label="Stack pull requests">
+      {[...view.branches].reverse().map(branch => {
+        const pr = branch.pr;
+        const indicators = pr && states.includes(pr.state) ? pullRequestIndicators({ number: pr.number, state: pr.state as "OPEN", isDraft: pr.isDraft ?? false, checks: pr.checks ?? "none" }) : undefined;
+        const note = hint?.(branch);
+        return (
+          <li key={branch.name}>
+            <Button
+              variant="ghost"
+              className={`h-auto w-full min-w-0 justify-start gap-2 px-2 py-1.5 text-left text-xs font-normal ${branch.isCurrent ? "bg-muted disabled:opacity-100" : ""}`}
+              title={branch.isCurrent ? undefined : title(branch)}
+              aria-current={branch.isCurrent ? "true" : undefined}
+              disabled={disabled(branch)}
+              onClick={() => onSelect(branch)}
+            >
+              <span className="flex shrink-0 items-center gap-0.5">
+                {indicators ? <PullRequestIcon indicator={indicators.state} className="size-3" /> : null}
+                {indicators?.checks ? <PullRequestIcon indicator={indicators.checks} className="size-3" /> : null}
+                {indicators ? <span className="sr-only">{indicators.text}</span> : null}
+              </span>
+              {pr ? <span className="text-muted-foreground">#{pr.number}</span> : null}
+              <span className={`min-w-0 flex-1 truncate ${branch.isCurrent ? "font-medium" : ""}`}>{pr?.title ?? branch.name}</span>
+              {note ? <span className="shrink-0 text-muted-foreground">{note}</span> : null}
+            </Button>
+          </li>
+        );
+      })}
+      <li className="flex items-center gap-2 px-2 py-1.5 text-muted-foreground"><GitBranch aria-hidden className="size-3.5" /><span className="font-mono">{view.trunk}</span><span>Trunk</span></li>
+    </ol>
   );
 }
