@@ -1,6 +1,7 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
 
 import {
   composerExtensions,
@@ -10,11 +11,19 @@ import {
   type EnquiryKeys,
   type PermissionKeys,
   type MenuKeys,
+  type MountReference,
 } from "@/components/composer-extensions.ts";
+import { DraftReferenceCard } from "@/components/draft-reference-card.tsx";
 import type { Triggerable } from "@/presentation/composer-menu.ts";
 import { appendDraftText } from "@/presentation/drafts.ts";
 
 export type { EnquiryKeys, MenuKeys, PermissionKeys };
+
+const mountReference: MountReference = (element, reference, actions) => {
+  const root = createRoot(element);
+  root.render(<DraftReferenceCard reference={reference} onEdit={actions.edit} onRemove={actions.remove} />);
+  return () => queueMicrotask(() => root.unmount());
+};
 
 /**
  * The Composer's text box.
@@ -122,6 +131,7 @@ export function ComposerInput({
           ...(onSubmit ? { onSubmit: () => latest.current.onSubmit?.() } : {}),
           onChange: (text, caret) => latest.current.onChange(text, caret),
           onPasteFiles: (files) => latest.current.onPasteFiles(files),
+          mountReference,
         }),
       }),
     });
@@ -136,7 +146,8 @@ export function ComposerInput({
       append: (block) => {
         const text = editor.state.doc.toString();
         editor.focus();
-        editor.dispatch({ changes: { from: text.length, insert: appendDraftText(text, block).slice(text.length) } });
+        const next = appendDraftText(text, block);
+        editor.dispatch({ changes: { from: text.length, insert: next.slice(text.length) }, selection: { anchor: next.length } });
         editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.doc.length, { y: "nearest" }) });
       },
       caret: () => editor.state.selection.main.head,

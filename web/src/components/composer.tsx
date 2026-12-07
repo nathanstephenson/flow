@@ -12,6 +12,7 @@ import { ToolIcon } from "@/components/tool-icon.tsx";
 import type { Chrome } from "@/store/contract.ts";
 import { AttachmentTray } from "@/components/attachment-tray.tsx";
 import { ComposerInput, type ComposerInputHandle } from "@/components/composer-input.tsx";
+import { TextWithReferences } from "@/components/draft-reference-card.tsx";
 import { DictationButton } from "@/components/dictation-button.tsx";
 import { ComposerEnquiry } from "@/components/composer-enquiry.tsx";
 import { ComposerPermission } from "@/components/composer-permission.tsx";
@@ -865,7 +866,7 @@ export function Composer({
                       ))}
                     </div>
                   ) : null}
-                  {message.text ? <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{message.text}</p> : null}
+                  {message.text ? <div className="space-y-2 text-sm [overflow-wrap:anywhere]"><TextWithReferences text={message.text} /></div> : null}
                 </div>
               </div>
             ))}

@@ -2,13 +2,14 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { defineLanguageFacet, HighlightStyle, Language, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { parser as markdownParser } from "@lezer/markdown";
-import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
+import { Compartment, EditorState, MapMode, Prec, StateEffect, StateField, type Extension, type Range } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
   keymap,
   placeholder as placeholderExtension,
   ViewPlugin,
+  WidgetType,
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
@@ -19,6 +20,7 @@ import { menuAction, type MenuAction } from "../presentation/composer-keys.ts";
 import { enquiryAction, type EnquiryContext } from "../presentation/enquiry-keys.ts";
 import { permissionAction, type PermissionContext } from "../presentation/permission-keys.ts";
 import { leadingToken, triggeredBy, type Triggerable } from "../presentation/composer-menu.ts";
+import { draftReferences, type DraftReference } from "../presentation/pull-request.ts";
 
 /**
  * The Composer's editor, as data rather than as a component.
@@ -157,6 +159,99 @@ function pillsFor(state: EditorState): DecorationSet {
   return Decoration.set([
     Decoration.mark({ class: found.kind === "command" ? "gh-pill-command" : "gh-pill-skill" }).range(0, token.to),
   ]);
+}
+
+export type ReferenceActions = { edit: () => void; remove: () => void };
+export type MountReference = (element: HTMLElement, reference: DraftReference, actions: ReferenceActions) => () => void;
+
+const revealReference = StateEffect.define<number>();
+
+const revealedField = StateField.define<number[]>({
+  create: () => [],
+  update: (starts, transaction) => [
+    ...starts.flatMap((start) => transaction.changes.mapPos(start, 1, MapMode.TrackAfter) ?? []),
+    ...transaction.effects.filter((effect) => effect.is(revealReference)).map((effect) => effect.value),
+  ],
+});
+
+export function referenceRemoval(text: string, from: number, to: number): { from: number; to: number } {
+  const after = /^\n*/.exec(text.slice(to))![0].length;
+  if (to + after < text.length) return { from, to: to + after };
+  return { from: from - /\n*$/.exec(text.slice(0, from))![0].length, to: text.length };
+}
+
+const unmounts = new WeakMap<HTMLElement, () => void>();
+
+class ReferenceWidget extends WidgetType {
+  readonly reference: DraftReference;
+  readonly mount: MountReference;
+
+  constructor(reference: DraftReference, mount: MountReference) {
+    super();
+    this.reference = reference;
+    this.mount = mount;
+  }
+
+  override eq(other: ReferenceWidget): boolean {
+    return other.reference.source === this.reference.source;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const element = document.createElement("div");
+    element.className = "cm-draft-reference";
+    const length = this.reference.source.length;
+    unmounts.set(element, this.mount(element, this.reference, {
+      edit: () => view.dispatch({ effects: revealReference.of(view.posAtDOM(element)) }),
+      remove: () => {
+        const from = view.posAtDOM(element);
+        view.dispatch({ changes: referenceRemoval(view.state.doc.toString(), from, from + length) });
+      },
+    }));
+    return element;
+  }
+
+  override destroy(element: HTMLElement): void {
+    unmounts.get(element)?.();
+  }
+}
+
+function referenceCards(mount: MountReference): Extension {
+  const cardsFor = (state: EditorState): DecorationSet => {
+    const revealed = state.field(revealedField);
+    return Decoration.set(draftReferences(state.doc.toString())
+      .filter((reference) => !revealed.includes(reference.from))
+      .map((reference) => Decoration.replace({ widget: new ReferenceWidget(reference, mount), block: true }).range(reference.from, reference.to)));
+  };
+  const cards = StateField.define<DecorationSet>({
+    create: cardsFor,
+    update: (current, transaction) =>
+      transaction.docChanged || transaction.effects.some((effect) => effect.is(revealReference)) ? cardsFor(transaction.state) : current,
+    provide: (field) => [EditorView.decorations.from(field), EditorView.atomicRanges.of((view) => view.state.field(field))],
+  });
+  const touching = (state: EditorState, at: number) => {
+    let before = false;
+    let after = false;
+    state.field(cards).between(at, at, (start, end) => {
+      if (end === at) before = true;
+      if (start === at) after = true;
+    });
+    return { before, after };
+  };
+  const separate = EditorState.transactionFilter.of((transaction) => {
+    const caret = transaction.startState.selection.main;
+    if (!transaction.isUserEvent("input") || !caret.empty) return transaction;
+    const { before, after } = touching(transaction.startState, caret.head);
+    const inserts: string[] = [];
+    transaction.changes.iterChanges((from, to, _fromB, _toB, inserted) => inserts.push(from === to ? inserted.toString() : ""));
+    if ((!before && !after) || inserts.length !== 1 || !inserts[0]) return transaction;
+    const text = inserts[0];
+    return {
+      changes: { from: caret.head, insert: `${before ? "\n" : ""}${text}${after ? "\n" : ""}` },
+      selection: { anchor: caret.head + (before ? 1 : 0) + text.length },
+      userEvent: "input.type",
+    };
+  });
+  return [revealedField, cards, separate];
 }
 
 /**
@@ -309,6 +404,7 @@ export type ComposerExtensionOptions = {
   onSubmit?: () => void;
   onChange: (text: string, caret: number) => void;
   onPasteFiles: (files: File[]) => boolean;
+  mountReference: MountReference;
 };
 
 export function composerExtensions(options: ComposerExtensionOptions): Extension[] {
@@ -401,6 +497,7 @@ export function composerExtensions(options: ComposerExtensionOptions): Extension
     livePreview,
     catalogueField,
     pillField,
+    referenceCards(options.mountReference),
     EditorView.updateListener.of((update) => {
       // Selection too, not only the document: the menu closes when the caret leaves the name, and an
       // arrow key moves the caret without changing a character.
@@ -623,6 +720,7 @@ const THEME = EditorView.theme({
     fontFamily: "var(--font-mono)",
     fontSize: "0.9em",
   },
+  ".cm-draft-reference": { padding: "0.125rem 0" },
   ".cm-cursor": { borderLeftColor: "var(--foreground)" },
   "&.cm-editor .cm-selectionBackground, ::selection": { backgroundColor: "var(--accent)" },
 });
