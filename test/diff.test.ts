@@ -131,6 +131,23 @@ describe("numbered diffs", () => {
     assert.deepEqual(excerptHunks(gone.hunks, true, { from: 2, to: 2 }), gone.hunks);
   });
 
+  it("trims a hunk to the range and three lines of context", () => {
+    const added = numberedDiff(`--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,20 @@ fn\n${Array.from({ length: 20 }, (_, i) => `+${i + 1}\n`).join("")}`);
+    const [hunk] = excerptHunks(added.hunks, false, { from: 10, to: 11 });
+    assert.equal(hunk!.lines[0]!.text, "@@ -0,0 +7,8 @@ fn");
+    assert.deepEqual([hunk!.newStart, hunk!.newCount, hunk!.oldStart, hunk!.oldCount], [7, 8, 0, 0]);
+    assert.deepEqual(hunk!.lines.slice(1).map(line => line.new), [7, 8, 9, 10, 11, 12, 13, 14]);
+    const { hunks } = numberedDiff(modified);
+    assert.deepEqual(excerptHunks(hunks, false, { from: 2, to: 2 }), [hunks[0]]);
+  });
+
+  it("keeps a trimmed excerpt current while its lines are unchanged", () => {
+    const added = numberedDiff(`--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,20 @@\n${Array.from({ length: 20 }, (_, i) => `+${i + 1}\n`).join("")}`);
+    const trimmed = excerptHunks(added.hunks, false, { from: 10, to: 10 });
+    assert.equal(hunksUnchanged(trimmed, added.hunks), true);
+    assert.equal(hunksUnchanged(trimmed, numberedDiff(`--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,20 @@\n${Array.from({ length: 20 }, (_, i) => `+${i === 9 ? "x" : i + 1}\n`).join("")}`).hunks), false);
+  });
+
   it("finds excerpt hunks that are no longer in the current diff", () => {
     const { hunks } = numberedDiff(modified);
     assert.equal(hunksUnchanged([hunks[0]!], hunks), true);

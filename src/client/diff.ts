@@ -5,7 +5,7 @@
  * ESM. Kept out of the DOM so it can be tested directly.
  */
 
-import type { DiffHunk } from "../protocol/git.ts";
+import type { DiffHunk, DiffLine } from "../protocol/git.ts";
 
 export type EditDiff = {
   path?: string;
@@ -105,13 +105,35 @@ export function excerptHunks(hunks: DiffHunk[], deleted: boolean, range?: { from
     const start = deleted ? hunk.oldStart : hunk.newStart;
     const end = start + Math.max(deleted ? hunk.oldCount : hunk.newCount, 1) - 1;
     return start <= range.to && end >= range.from;
+  }).map(hunk => trimHunk(hunk, deleted, range.from - EXCERPT_CONTEXT, range.to + EXCERPT_CONTEXT));
+}
+
+const EXCERPT_CONTEXT = 3;
+
+function trimHunk(hunk: DiffHunk, deleted: boolean, from: number, to: number): DiffHunk {
+  const [header, ...body] = hunk.lines;
+  let next = deleted ? hunk.oldStart : hunk.newStart;
+  const kept = body.filter(line => {
+    const numbered = deleted ? line.old : line.new;
+    const at = numbered ?? next;
+    if (numbered !== undefined) next = numbered + 1;
+    return at >= from && at <= to;
   });
+  if (kept.length === body.length) return hunk;
+  const side = (numbered: (line: DiffLine) => number | undefined, start: number, count: number) => {
+    const numbers = kept.map(numbered).filter(at => at !== undefined);
+    return numbers.length > 0 ? { start: numbers[0]!, count: numbers.length } : { start: count === 0 ? start : Math.max(start - 1, 0), count: 0 };
+  };
+  const old = side(line => line.old, hunk.oldStart, hunk.oldCount);
+  const added = side(line => line.new, hunk.newStart, hunk.newCount);
+  const text = header!.text.replace(/^@@ [^@]* @@/, `@@ -${old.start},${old.count} +${added.start},${added.count} @@`);
+  return { oldStart: old.start, oldCount: old.count, newStart: added.start, newCount: added.count, lines: [{ ...header!, text }, ...kept] };
 }
 
 export function hunksUnchanged(excerpt: DiffHunk[], current: DiffHunk[]): boolean {
-  const text = (hunk: DiffHunk) => hunk.lines.map(line => line.text).join("\n");
-  const now = new Set(current.map(text));
-  return excerpt.every(hunk => now.has(text(hunk)));
+  const body = (hunk: DiffHunk) => `\n${hunk.lines.slice(1).map(line => line.text).join("\n")}\n`;
+  const now = current.map(body);
+  return excerpt.every(hunk => now.some(text => text.includes(body(hunk))));
 }
 
 function lines(text: string | undefined): string[] {
