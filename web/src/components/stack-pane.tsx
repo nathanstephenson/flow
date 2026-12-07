@@ -1,26 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Plus, X } from "lucide-react";
-import { stackMergeBlock, type StackCreate, type StackInput, type StackPullRequest, type StackReview, type StackStatus, type StackView } from "../../../src/protocol/stack.ts";
+import { stackMergeBlock, type StackCreate, type StackInput, type StackReview, type StackStatus, type StackView } from "../../../src/protocol/stack.ts";
 import type { MergeMethod } from "../../../src/protocol/pull-request.ts";
 import type { GitState } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
+import { StackBranches } from "@/components/pull-request-stack.tsx";
 import { failureText } from "@/presentation/git.ts";
-import { methodLabels, readableStatus, safePullRequestUrl } from "@/presentation/pull-request.ts";
+import { methodLabels } from "@/presentation/pull-request.ts";
 
 type Form = { current: string; trunk?: string; branches: string[] };
 type Branch = StackView["branches"][number];
 
-function stateLine(branch: Branch): string {
+function syncHint(branch: Branch): string {
   return [
-    branch.pr ? `#${branch.pr.number} ${!branch.isMerged && branch.pr.state === "OPEN" && branch.pr.isDraft ? "Draft" : readableStatus(branch.isMerged ? "MERGED" : branch.pr.state)}` : branch.isMerged ? "Merged" : "No pull request",
     ...(branch.isQueued ? ["Queued"] : []),
     ...(branch.ahead ? [`${branch.ahead} ahead`] : []),
     ...(branch.behind ? [`${branch.behind} behind`] : []),
     ...(branch.needsRebase ? ["Needs rebase"] : []),
-    ...(branch.isCurrent ? ["Current"] : []),
   ].join(" · ");
 }
 
@@ -34,7 +33,7 @@ function moved(list: string[], from: number, to: number): string[] {
   return next;
 }
 
-export function StackPane({ sessionId, git, refresh = 0, disabled = false, onChange, onAvailable }: { sessionId: string; git?: GitState | undefined; refresh?: number; disabled?: boolean; onChange: () => void; onAvailable?: (available: boolean) => void }) {
+export function StackPane({ sessionId, git, refresh = 0, disabled = false, onChange, onAvailable, onSwitched }: { sessionId: string; git?: GitState | undefined; refresh?: number; disabled?: boolean; onChange: () => void; onAvailable?: (available: boolean) => void; onSwitched?: (branch: Branch) => void }) {
   const { connection } = useHost();
   const [status, setStatus] = useState<StackStatus>();
   const [available, setAvailable] = useState(false);
@@ -90,6 +89,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
         setOutput(action === "checkout" ? `Switched to ${input.branches![0]}.` : output);
         if (action === "sync") setSyncFailed(false);
         if (action === "add") { setAdding(false); setNames(""); }
+        if (action === "checkout") onSwitched?.(branches.find(branch => branch.name === input.branches![0])!);
         onChange();
         await load();
       }
@@ -113,18 +113,18 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
 
   const branches = [...status?.view?.branches ?? []].reverse();
   const pullRequests = branches.flatMap(branch => branch.pr ? [branch.pr] : []);
-  async function copyLinks(prs: StackPullRequest[] = pullRequests, label = "Stack") {
+  async function copyLinks() {
     setError("");
     setOutput("");
     try {
       const escape = (text: string) => text.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
-      const html = prs.map(pr => `<div><a href="${escape(pr.url!)}">${escape(pr.title ?? pr.url!)}</a></div>`).join("");
+      const html = pullRequests.map(pr => `<div><a href="${escape(pr.url!)}">${escape(pr.title ?? pr.url!)}</a></div>`).join("");
       await navigator.clipboard.write([new ClipboardItem({
         "text/html": new Blob([html], { type: "text/html" }),
-        "text/plain": new Blob([prs.map(pr => pr.title ?? pr.url).join("\n")], { type: "text/plain" }),
+        "text/plain": new Blob([pullRequests.map(pr => pr.title ?? pr.url).join("\n")], { type: "text/plain" }),
       })]);
-      setOutput(`${label} copied.`);
-    } catch (failure) { setError(`Could not copy ${label === "Stack" ? "stack" : label}: ${failureText(failure)}`); }
+      setOutput("Stack copied.");
+    } catch (failure) { setError(`Could not copy stack: ${failureText(failure)}`); }
   }
 
   const blocked = busy || disabled;
@@ -132,27 +132,17 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
   const mergeReason = status?.view && stackMergeBlock(status.view);
   if (!visible) return null;
   const addable = status?.create && form ? status.create.unstacked.filter(name => name !== form.trunk && !form.branches.includes(name)) : [];
-  return <section aria-label="Stack" className="space-y-3">
-    <div className="flex items-center gap-2">
-      <h2 className="font-medium">Stack</h2>
-      {pullRequests.length > 0 ? <Button size="icon-sm" variant="outline" aria-label="Copy stack" title="Copy stack" disabled={busy || pullRequests.some(pr => !pr.url)} onClick={() => void copyLinks()}><Copy aria-hidden="true" /></Button> : null}
-    </div>
+  return <section aria-label="Stack" className="space-y-3 text-xs">
+    {status?.view ? <StackBranches
+      view={status.view}
+      disabled={branch => blocked || changed || !!review || status.rebasing || branch.isCurrent}
+      title={branch => `Switch to ${branch.name}`}
+      onSelect={branch => void run("checkout", { branches: [branch.name] })}
+      hint={syncHint}
+    /> : null}
     {error || readError ? <p role="alert">{error || readError}</p> : null}
-    {output ? <pre role="status" className="whitespace-pre-wrap text-xs">{output}</pre> : null}
+    {output ? <pre role="status" className="whitespace-pre-wrap">{output}</pre> : null}
     {status?.notice ? <p className="text-muted-foreground">{status.notice}</p> : null}
-
-    {status?.view ? <ol aria-label="Stack branches" className="space-y-1">
-      {branches.map(branch => <li key={branch.name} className="flex min-w-0 items-center gap-2 py-1">
-        <div className="min-w-0 flex-1">
-          <p className={`truncate font-mono ${branch.isCurrent ? "font-semibold" : ""}`}>{branch.name}</p>
-          {branch.pr?.title ? <p className="truncate">{branch.pr.title}</p> : null}
-          <p className="text-xs text-muted-foreground">{branch.pr?.url ? <a className="underline" href={safePullRequestUrl(branch.pr.url)} target="_blank" rel="noreferrer">{stateLine(branch)}</a> : stateLine(branch)}</p>
-        </div>
-        {branch.pr ? <Button size="icon-sm" variant="outline" aria-label={`Copy PR #${branch.pr.number} link`} title={`Copy PR #${branch.pr.number} link`} disabled={busy || !branch.pr.url} onClick={() => void copyLinks([branch.pr!], `PR #${branch.pr!.number}`)}><Copy aria-hidden="true" /></Button> : null}
-        <Button size="sm" variant="outline" disabled={blocked || changed || !!review || status.rebasing || branch.isCurrent} onClick={() => void run("checkout", { branches: [branch.name] })}>Switch</Button>
-      </li>)}
-      <li className="py-1"><span className="font-mono text-muted-foreground">{status.view.trunk}</span> <span className="text-xs text-muted-foreground">Trunk</span></li>
-    </ol> : null}
 
     {status?.create && form ? <section aria-label="Create stack" className="space-y-3">
       <p className="text-muted-foreground">This branch is not in a stack. Choose the branches from top to bottom, and the trunk.</p>
@@ -180,7 +170,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
     </section> : null}
 
     {!status?.rebasing && status?.view ? <>
-      <p className="text-muted-foreground">Switching requires a clean Scope with no working Agent Sessions, Subagents, or Background Calls. Changes are never stashed. Commit uncommitted files first.</p>
+      {changed ? <p className="text-muted-foreground">Commit or discard the uncommitted changes to switch branch or merge the stack.</p> : null}
       {adding ? <form className="space-y-2" aria-label="New branch" onSubmit={(event) => { event.preventDefault(); if (!blocked && !review && names.trim()) void run("add", { branches: [names.trim()] }); }}>
         <label className="block">New branch name<Input autoFocus required value={names} onChange={(event) => setNames(event.target.value)} disabled={blocked || !!review} /></label>
         <div className="flex gap-2">
@@ -194,6 +184,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
         <Button size="sm" disabled={blocked || changed || !!review} onClick={() => void run("submit")}>Submit stack</Button>
         <Button size="sm" variant="outline" disabled={blocked || changed || !!review} onClick={() => void run("sync")}>Sync stack</Button>
         <Button size="sm" variant="outline" disabled={blocked || changed || !!review || !!mergeReason} onClick={() => void run("merge")}>Merge stack</Button>
+        {pullRequests.length > 0 ? <Button size="icon-sm" variant="outline" aria-label="Copy stack" title="Copy stack" disabled={busy || pullRequests.some(pr => !pr.url)} onClick={() => void copyLinks()}><Copy aria-hidden="true" /></Button> : null}
       </div>
       {mergeReason ? <p className="text-xs text-muted-foreground">{mergeReason}</p> : null}
     </> : status?.rebasing ? <>
