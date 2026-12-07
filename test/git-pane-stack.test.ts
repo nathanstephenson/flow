@@ -1191,7 +1191,7 @@ it("copies linked titles top to bottom", async () => {
   pane.effects[0]!();
   await Promise.resolve();
   const button = find(pane.render("StackPane", props), "Button", node => node.props["aria-label"] === "Copy stack");
-  assert.equal(button.props.size, "icon-xs");
+  assert.equal(button.props.size, "icon-sm");
   assert.equal(button.props.title, "Copy stack");
   assert.equal(find(button, "Copy").props["aria-hidden"], "true");
   assert.equal(button.props.disabled, false);
