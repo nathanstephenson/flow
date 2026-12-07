@@ -511,7 +511,10 @@ it("shows the pull request in tabs with counts, failing checks first and resolve
   assert.deepEqual(findAll(find(checks, "ul"), "a").map(textContent), ["test a", "test b", "deploy", "external", "lint"]);
   assert.equal(find(checks, "a", node => textContent(node) === "external").props.href, "https://ci.example.com/1");
   assert.match(textContent(find(render(), "section", node => node.props["aria-label"] === "Merge summary")), /1 passed · 4 failed · 0 pending/);
-  assert.match(textContent(tab(render(), "activity")), /^user opened this pull request/);
+  const description = find(render(), "section", node => node.props["aria-label"] === "Description");
+  assert.match(textContent(description), /^user opened this pull request/);
+  assert.deepEqual([...find(description, "Accordion").props.defaultValue], ["description"]);
+  assert.doesNotMatch(textContent(tab(render(), "activity")), /opened this pull request/);
   assert.deepEqual(findAll(find(render(), "Accordion", node => node.props["aria-label"] === "Review threads"), "AccordionItem").map(node => node.props.value), ["T_open"]);
   threadFilter(render(), "all");
   const threads = find(render(), "Accordion", node => node.props["aria-label"] === "Review threads");
