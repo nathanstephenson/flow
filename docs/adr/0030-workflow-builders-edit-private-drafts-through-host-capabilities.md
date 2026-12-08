@@ -73,7 +73,7 @@ contract and model catalogue, not executable Project instructions or a new graph
 - Model output cannot silently overwrite newer visual changes or saved definitions.
 - Closing the editor is intentionally not a durable Agent Session lifecycle operation.
 - No shell search, workflow execution, or external MCP invocation is offered inside the builder.
-  Host-owned metadata discovery is available through `mcp-tools.json` (ADR 0031). Existing
+  Host-owned metadata discovery is available through `mcp-tools.json` and `mcp-drift.json` (ADR 0031). Existing
   MCP snapshots can be preserved; new MCP steps must use exact snapshots from that catalogue.
   Builder writes may select a tool with a compact `{connectionId, identity, serverIdentity, toolName}`
   reference. The host resolves it only against unchanged original snapshots or the catalogue read

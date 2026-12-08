@@ -13,6 +13,7 @@ import type {
 import { validateDefinition } from "../../../src/workflows/graph.ts";
 import { toTypeScript } from "../../../src/workflows/schema.ts";
 import { useModelCatalogue } from "../models.ts";
+import { clearWorkflowRepair, pendingWorkflowRepair } from "../workflow-repair.ts";
 import { WorkflowGraph } from "./workflow-graph.tsx";
 import { WorkflowBuilder } from "./workflow-builder.tsx";
 import { SchemaEditor } from "./workflow-editors.tsx";
@@ -88,6 +89,19 @@ export default function WorkflowsSettings() {
     if (!catalogue) return;
     setDefinition((current) => normalizeNoControlEffort(current, catalogue));
   }, [catalogue, definition?.id]);
+  useEffect(() => {
+    const repair = pendingWorkflowRepair();
+    if (!repair || !list.data) return;
+    const failed = list.data.workflows.find((d) => d.id === repair.workflowId);
+    if (!failed) {
+      clearWorkflowRepair();
+      setMessage("The Workflow Definition of this schedule is not saved.");
+      return;
+    }
+    setDefinition(normalizeNoControlEffort(failed, catalogue));
+    setBuilderOpen(true);
+    setBuilderView("builder");
+  }, [list.data]);
   const step = definition?.steps.find((s) => s.id === selected);
   const listing = catalogue?.find((b) => b.backend === definition?.backend);
   const selectedModel =

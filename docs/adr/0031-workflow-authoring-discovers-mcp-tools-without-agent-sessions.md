@@ -37,11 +37,16 @@ owned until the supervisor reports actual leader exit and process-group cleanup,
 transport close. Host shutdown stops admission and retains ownership through that cleanup.
 
 The restricted builder reads a virtual `mcp-tools.json` through its existing host read capability.
-The catalogue discovers default-enabled connections and includes explicitly discovered cached
-connections. It lists tools without schemas, and gives diagnostics. It does not contain URLs,
+The catalogue discovers default-enabled connections and the connections that the builder's
+original definition already uses in an MCP step, and includes explicitly discovered cached
+connections. The human selected those connections for that definition, and each launch starts them.
+The model cannot add to this set. It lists tools without schemas, and gives diagnostics. It does not contain URLs,
 arguments, credentials, MCP clients or invocation functions. A virtual
 `mcp-tools/<connectionId>/<toolName>.json` read gives the exact snapshot of one tool. The host serves
-it from the discovery cache, never from the filesystem. Schemas and other service-provided metadata are untrusted data.
+it from the discovery cache, never from the filesystem. A virtual `mcp-drift.json` read compares each
+MCP step of the draft with the discovered tool, with the same comparison that execution uses. It gives
+`current`, `drifted` with the fields that differ, or `unavailable` with a safe diagnostic. The builder
+repairs a drifted step with a compact reference to the discovered tool. Schemas and other service-provided metadata are untrusted data.
 Writes can introduce only snapshots supplied by the host, or preserve original snapshots unchanged;
 the model cannot fabricate or edit their identity/schema fields. The authoring Scope must still
 match the builder's pinned Scope. The builder supplies its pinned directory identity to discovery,
@@ -58,7 +63,8 @@ sign-in in MCP Settings. Local stdio discovery **starts configured server code**
 read-only (ADR 0046); when isolation is off, that code has unrestricted host filesystem authority. This is not a promise
 that server initialization is side-effect-free, nor a weakening of the builder's own filesystem
 capabilities. Disabled-by-default connections are not automatically started by builder catalogue
-reads; the human can select them in the editor first.
+reads unless the builder's original definition already uses them; the human can select others in
+the editor first.
 
 Discovery snapshots are authoring data, not live execution authorization. Config/server/schema
 drift remains fail-closed at execution, and retrying discovery does not retry a remote mutation.
