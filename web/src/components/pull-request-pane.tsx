@@ -385,7 +385,7 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
               </span>
             </AccordionTrigger>
             <AccordionContent className="border-t px-3 pt-1 pb-2">
-              {row(failed ? <X className="text-destructive" /> : <Check className="text-diff-added" />, checksSummary(pr.checks), () => go("checks"),
+              {row(pr.checksState === "failing" ? <X className="text-destructive" /> : <Check className="text-diff-added" />, checksSummary(pr.checks), () => go("checks"),
                 failedRuns(pr.checks).length ? <Button size="xs" variant="ghost" disabled={locked} onClick={() => void (async () => { for (const run of failedRuns(pr.checks)) await write({ type: "rerun_pull_request_checks", ...target, input: { pr: ref, runId: run.runId } }, "Re-run started."); })()}>Re-run failed</Button> : null)}
               {row(changesRequested ? <AlertCircle className="text-status-active" /> : pr.reviewDecision === "APPROVED" ? <Check className="text-diff-added" /> : <Info className="text-muted-foreground" />, pr.reviewDecision ? readableStatus(pr.reviewDecision) : "No review decision", () => go("activity"))}
               {row(unresolved ? <MessageSquare className="text-status-active" /> : <Check className="text-diff-added" />, unresolved ? `${unresolved} unresolved ${unresolved === 1 ? "thread" : "threads"}` : "No unresolved threads", () => go("threads"))}

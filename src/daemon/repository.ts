@@ -19,10 +19,10 @@ type Candidate = {
   reviewThreads: { nodes: { isResolved: boolean }[] };
 };
 
-type Counts = { checkRunCountsByState: { state: string; count: number }[]; statusContextCountsByState: { state: string; count: number }[] };
+export type Counts = { checkRunCountsByState: { state: string; count: number }[]; statusContextCountsByState: { state: string; count: number }[] };
 const unfinished = ["IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "REQUESTED", "EXPECTED"];
 
-function completed(counts: Counts | undefined): number {
+export function completed(counts: Counts | undefined): number {
   return [...counts?.checkRunCountsByState ?? [], ...counts?.statusContextCountsByState ?? []].filter(entry => !unfinished.includes(entry.state)).reduce((sum, entry) => sum + entry.count, 0);
 }
 
