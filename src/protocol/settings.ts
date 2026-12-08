@@ -51,6 +51,13 @@ export const WHISPER_MODELS = ["tiny", "base", "small", "medium"] as const;
 
 export type WhisperModel = (typeof WHISPER_MODELS)[number];
 
+export const WHISPER_MODEL_FILES: Record<WhisperModel, { file: string; size: string }> = {
+  tiny: { file: "ggml-tiny.en-q5_1.bin", size: "31 MB" },
+  base: { file: "ggml-base.en-q5_1.bin", size: "57 MB" },
+  small: { file: "ggml-small.en-q5_1.bin", size: "181 MB" },
+  medium: { file: "ggml-medium.en-q5_0.bin", size: "514 MB" },
+};
+
 export type DictationSettings = {
   /** Omitted means "off". */
   engine?: DictationEngine;
