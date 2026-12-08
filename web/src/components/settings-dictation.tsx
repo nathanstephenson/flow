@@ -14,10 +14,10 @@ const ENGINES: Record<DictationEngine, string> = {
 };
 
 const MODELS: Record<WhisperModel, string> = {
-  tiny: "tiny.en — 75 MB",
-  base: "base.en — 142 MB",
-  small: "small.en — 466 MB",
-  medium: "medium.en — 1.5 GB",
+  tiny: "tiny.en — 31 MB",
+  base: "base.en — 57 MB",
+  small: "small.en — 181 MB",
+  medium: "medium.en — 514 MB",
 };
 
 export function DictationSettings() {
