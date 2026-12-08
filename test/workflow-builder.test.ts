@@ -379,7 +379,7 @@ it('reports drift of pinned MCP tools and discovers only the connections the def
     assert.ok(capabilities.instructions.includes('mcp-drift.json'));
     const report = (toolName: string, connectionId = 'manual') => ({ stepId: toolName, stepName: toolName, connectionId, toolName });
     assert.deepEqual(JSON.parse(await capabilities.read('mcp-drift.json')), { steps: [
-      { ...report('lookup'), status: 'drifted', detail: 'lookup differs at serverIdentity, inputSchema.required.1' },
+      { ...report('lookup'), status: 'drifted', detail: 'lookup differs at inputSchema.required.1' },
       { ...report('same'), status: 'current' },
       { ...report('moved'), status: 'drifted', detail: 'MCP Connection configuration changed' },
       { ...report('gone', 'removed'), status: 'unavailable', detail: 'Unknown MCP tool' },

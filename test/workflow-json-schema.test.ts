@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Json, JsonSchema } from '../src/protocol/workflows.ts';
-import { compileJsonSchema, validateJsonSchema } from '../src/workflows/json-schema.ts';
+import { compileJsonSchema, schemaStructure, validateJsonSchema } from '../src/workflows/json-schema.ts';
 
 const dialects = [
   'http://json-schema.org/draft-07/schema#',
@@ -182,4 +182,35 @@ test('MCP default dialect is 2020-12 and boolean schemas retain their meaning', 
   assert.throws(() => validateJsonSchema(schema, [1, 2]), /schema validation failed/);
   validateJsonSchema(true, null);
   assert.throws(() => validateJsonSchema(false, null), /schema validation failed/);
+});
+
+test('schema structure drops describing keywords at schema positions and keeps names and data', () => {
+  const described: JsonSchema = {
+    type: 'object', title: 'Issue', description: 'Old text', $comment: 'note', examples: [{ id: 'A' }], 'x-mcp-header': 'h', ...annotations,
+    properties: {
+      description: { type: 'string', description: 'The body', default: 'description' },
+      title: { enum: ['title', 'description'], title: 'Heading' },
+      tags: { type: 'array', items: { type: 'string', description: 'One tag' }, prefixItems: [{ const: { description: 'data' }, title: 'First' }] },
+    },
+    required: ['description'],
+    additionalProperties: { description: 'Other', type: 'number' },
+    anyOf: [{ title: 'A', required: ['title'] }, true],
+    $defs: { examples: { type: 'null', examples: [null] } },
+    dependencies: { title: ['description'], tags: { description: 'Needs tags', minProperties: 1 } },
+  };
+  assert.deepEqual(schemaStructure(described), {
+    type: 'object',
+    properties: {
+      description: { type: 'string', default: 'description' },
+      title: { enum: ['title', 'description'] },
+      tags: { type: 'array', items: { type: 'string' }, prefixItems: [{ const: { description: 'data' } }] },
+    },
+    required: ['description'],
+    additionalProperties: { type: 'number' },
+    anyOf: [{ required: ['title'] }, true],
+    $defs: { examples: { type: 'null' } },
+    dependencies: { title: ['description'], tags: { minProperties: 1 } },
+  });
+  assert.equal(schemaStructure(undefined), undefined);
+  assert.equal(schemaStructure(true), true);
 });

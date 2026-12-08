@@ -192,15 +192,14 @@ test('MCP errors retain redacted bounded partial output and can be supplied with
   } finally { await f.close(); }
 });
 
-for (const drift of ['schema', 'server', 'config', 'disabled', 'auth'] as const) test(`revalidation detects ${drift} drift without automatic calls or retargeting`, async () => {
+for (const drift of ['schema', 'config', 'disabled', 'auth'] as const) test(`revalidation detects ${drift} drift without automatic calls or retargeting`, async () => {
   const f = await fixture();
   try {
     f.result({ isError: true, content: [] });
     const failed = await f.run();
     if (drift === 'schema') f.schema({ ...inputSchema as object, required: ['id', 'mode'] });
-    if (drift === 'server') f.version('2');
     const step = f.definition.steps[0]!;
-    if ((drift === 'schema' || drift === 'server') && step.kind === 'mcp') await assert.rejects(f.service.discoverMcp(f.id, step.tool.connectionId, step.tool), drift === 'schema' ? /issue\.fetch differs at inputSchema\.required\.1\b/ : /issue\.fetch differs at serverIdentity\./);
+    if (drift === 'schema' && step.kind === 'mcp') await assert.rejects(f.service.discoverMcp(f.id, step.tool.connectionId, step.tool), /issue\.fetch differs at inputSchema\.required\.1\b/);
     if (drift === 'config') { assert.equal(f.connection.transport, 'http'); f.config.update({ mcp: [{ ...f.connection, url: (f.connection as { url: string }).url + '/changed' }] }); }
     if (drift === 'disabled') f.config.update({ mcp: [] });
     if (drift === 'auth') f.authenticated(false);
@@ -476,9 +475,23 @@ test('schema equality ignores object key order but preserves array order and mis
   assert.ok(!sameSchema(undefined, {}));
 });
 
+test('a new server version and reworded schema text do not stop a launch or a call', async () => {
+  const f = await fixture();
+  try {
+    f.version('2');
+    f.schema({ ...inputSchema as object, description: 'Reworded', properties: { id: { type: 'string', minLength: 1, description: 'Issue key' }, mode: { type: 'string', title: 'Mode' } } });
+    const step = f.definition.steps[0]!;
+    assert.ok(step.kind === 'mcp');
+    const live = (await f.service.discoverMcp(f.id, step.tool.connectionId, step.tool)).tools[0]!;
+    assert.notEqual(live.serverIdentity, step.tool.serverIdentity);
+    assert.equal((await f.run()).status, 'completed');
+    assert.equal(f.requests.length, 1);
+  } finally { await f.close(); }
+});
+
 test('tool drift names the pinned fields that differ', () => {
   const pinned: McpToolSnapshot = { connectionId: 'c', connectionName: 'C', identity: '0'.repeat(64), serverIdentity: '1'.repeat(64), toolName: 't', inputSchema: { type: 'object', properties: { a: { type: 'string' } } } };
-  assert.equal(toolDrift({ serverIdentity: '1'.repeat(64), inputSchema: { properties: { a: { type: 'string' } }, type: 'object' } }, pinned), undefined);
+  assert.equal(toolDrift({ inputSchema: { properties: { a: { type: 'string', description: 'Reworded' } }, type: 'object', title: 'T' } }, pinned), undefined);
   assert.equal(toolDrift(undefined, pinned), 't is not offered by the server');
-  assert.equal(toolDrift({ serverIdentity: '2'.repeat(64), inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: {} } }, outputSchema: {} }, pinned), 't differs at serverIdentity, inputSchema.properties.a.type, inputSchema.properties.b, outputSchema');
+  assert.equal(toolDrift({ inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: {} } }, outputSchema: {} }, pinned), 't differs at inputSchema.properties.a.type, inputSchema.properties.b, outputSchema');
 });

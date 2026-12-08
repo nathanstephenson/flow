@@ -905,7 +905,7 @@ export class WorkflowExecutionService {
       context.signal.throwIfAborted();
       const tool = session.tools().find(tool => tool.definition.name === expected.toolName && tool.connectionId === expected.connectionId);
       if (session.status()[0]?.state !== 'connected' || !tool) throw new Error('MCP tool unavailable. Sign in in MCP Settings or reconfigure the original server; retry manually.');
-      const drift = toolDrift({ serverIdentity: tool.serverIdentity, inputSchema: tool.definition.inputSchema, outputSchema: tool.definition.outputSchema }, expected);
+      const drift = toolDrift(tool.definition, expected);
       if (drift) throw new Error(`MCP tool schema changed: ${drift}. Reselect the tool; this execution cannot retarget it.`);
       this.checkMcp(executionOwner(context), expected);
       activity('Calling MCP directly. No model or tokens. Cancellation is not rollback; remote effects may already occur.');
