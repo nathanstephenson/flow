@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ReactFlow,
   Background,
@@ -149,6 +149,7 @@ export function WorkflowGraph({
   awaitingSteps = NO_AWAITING_STEPS,
   selectedStepId,
   orientation = "horizontal",
+  children,
 }: {
   definition: WorkflowDefinition;
   onChange?: (d: WorkflowDefinition) => void;
@@ -157,6 +158,7 @@ export function WorkflowGraph({
   awaitingSteps?: string[];
   selectedStepId?: string;
   orientation?: "horizontal" | "vertical";
+  children?: ReactNode;
 }) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -332,6 +334,7 @@ export function WorkflowGraph({
       >
         <Background />
         <Controls fitViewOptions={FIT_VIEW_OPTIONS} />
+        {children}
       </ReactFlow>
     </div>
   );

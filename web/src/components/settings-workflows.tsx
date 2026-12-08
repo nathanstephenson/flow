@@ -1,4 +1,5 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Plus } from "lucide-react";
+import { Panel } from "@xyflow/react";
 import { useEffect, useRef, useState } from "react";
 import { useHost } from "../host.tsx";
 import { resolveDefaultBackend } from "../../../src/protocol/settings.ts";
@@ -238,16 +239,6 @@ export default function WorkflowsSettings() {
           </Button>
           {definition && (
             <>
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button size="sm" variant="outline">Add step</Button>} />
-                <DropdownMenuContent className="min-w-40">
-                  {(["agent", "mcp", "shell", "typescript", "branch", "join", "workflow"] as const).map((kind) => (
-                    <DropdownMenuItem key={kind} onClick={() => add(kind)}>
-                      {kind === "typescript" ? "TypeScript" : kind === "mcp" ? "MCP" : kind[0]!.toUpperCase() + kind.slice(1)}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
               {mobile && (
                 <div className="flex gap-2" role="group" aria-label="Workflow view">
                   <Button size="sm" variant={workspaceView === "graph" ? "secondary" : "ghost"} aria-pressed={workspaceView === "graph"} onClick={() => setWorkspaceView("graph")}>
@@ -447,7 +438,26 @@ export default function WorkflowsSettings() {
                 }}
                 onSelect={selectStep}
                 selectedStepId={selected}
-              />
+              >
+                <Panel position="top-left">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button size="icon" variant="outline" aria-label="Add step" title="Add step">
+                          <Plus aria-hidden />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="start" className="min-w-40">
+                      {(["agent", "mcp", "shell", "typescript", "branch", "join", "workflow"] as const).map((kind) => (
+                        <DropdownMenuItem key={kind} onClick={() => add(kind)}>
+                          {kind === "typescript" ? "TypeScript" : kind === "mcp" ? "MCP" : kind[0]!.toUpperCase() + kind.slice(1)}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </Panel>
+              </WorkflowGraph>
               <Tabs value={panel} onValueChange={(value) => setPanel(value as "step" | "builder")} className="workflow-side">
                 <TabsList aria-label="Workflow side panel" className="flex w-full min-w-0">
                   <TabsTrigger value="step" className="min-w-0 flex-1 shrink px-2">Step</TabsTrigger>
