@@ -1,5 +1,6 @@
-import { ChevronLeft } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { ChevronLeft, Plus } from "lucide-react";
+import { Panel } from "@xyflow/react";
+import { useEffect, useRef, useState } from "react";
 import { useHost } from "../host.tsx";
 import { resolveDefaultBackend } from "../../../src/protocol/settings.ts";
 import { effortForWorkflowModelSelection, normalizeNoControlEffort } from "../../../src/client/workflow-effort.ts";
@@ -31,6 +32,8 @@ import { SettingsGroup } from "./settings-parts.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { ConfiguredEffortSelect } from "./effort-select.tsx";
 import { Button } from "./ui/button.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { useIsMobile } from "../lib/use-mobile.ts";
 import { Input } from "./ui/input.tsx";
 import { Textarea } from "./ui/textarea.tsx";
@@ -47,7 +50,7 @@ export default function WorkflowsSettings() {
   const list = useWorkflowResource<{ workflows: WorkflowDefinition[] }>(
     "/api/workflows",
   );
-  const builders = useWorkflowResource<{ builders: LiveWorkflowBuilder[] }>("/api/workflow-builders");
+  const builders = useWorkflowResource<{ builders: LiveWorkflowBuilder[] }>("/api/workflow-builders", 1000);
   const [closedBuilders, setClosedBuilders] = useState<string[]>([]);
   const workflows = editorWorkflows(list.data?.workflows ?? [], (builders.data?.builders ?? []).filter((builder) => !closedBuilders.includes(builder.id)));
   const secrets = useWorkflowResource<{ names: string[] }>("/api/secrets");
@@ -55,15 +58,16 @@ export default function WorkflowsSettings() {
   const { config } = useHost();
   const mutation = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [builderOpen, setBuilderOpen] = useState(false);
-  const [builderView, setBuilderView] = useState<"editor" | "builder">("editor");
-  const panelId = useId();
+  const [panel, setPanel] = useState<"step" | "builder">("step");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [builderEpoch, setBuilderEpoch] = useState(0);
   const [definition, setDefinition] = useState<WorkflowDefinition>();
   const [selected, select] = useState("");
   const [workspaceView, setWorkspaceView] = useState<"graph" | "inspector">("graph");
   const mobile = useIsMobile();
   const selectStep = (id: string) => {
     select(id);
+    if (id) setPanel("step");
     if (mobile) setWorkspaceView(id ? "inspector" : "graph");
   };
   const [message, setMessage] = useState("");
@@ -104,8 +108,8 @@ export default function WorkflowsSettings() {
       return;
     }
     setDefinition(normalizeNoControlEffort(failed, catalogue));
-    setBuilderOpen(true);
-    setBuilderView("builder");
+    setPanel("builder");
+    setWorkspaceView("inspector");
   }, [list.data, builders.data]);
   const step = definition?.steps.find((s) => s.id === selected);
   const liveBuilder = workflows.find((workflow) => workflow.definition.id === definition?.id)?.builder;
@@ -185,7 +189,8 @@ export default function WorkflowsSettings() {
             value={definition?.id ?? ""}
             onValueChange={(value) => {
               const next = workflows.find((workflow) => workflow.definition.id === value);
-              setBuilderOpen(!!next?.builder);
+              setPanel(next?.builder ? "builder" : "step");
+              setSettingsOpen(false);
               setDefinition(normalizeNoControlEffort(next?.definition, catalogue));
               select("");
               setWorkspaceView("graph");
@@ -193,7 +198,7 @@ export default function WorkflowsSettings() {
           >
             <SelectTrigger
               aria-label="Workflow definition"
-              className="w-full sm:max-w-sm"
+              className="min-w-40 flex-1 sm:max-w-sm"
             >
               <SelectValue>{definition?.name ?? "Select workflow"}</SelectValue>
             </SelectTrigger>
@@ -210,7 +215,8 @@ export default function WorkflowsSettings() {
             size="sm"
             variant="outline"
             onClick={() => {
-              setBuilderOpen(false);
+              setPanel("step");
+              setSettingsOpen(true);
               setDefinition({
                 version: 1,
                 id: crypto.randomUUID(),
@@ -231,6 +237,59 @@ export default function WorkflowsSettings() {
           >
             New workflow
           </Button>
+          {definition && (
+            <>
+              {mobile && (
+                <div className="flex gap-2" role="group" aria-label="Workflow view">
+                  <Button size="sm" variant={workspaceView === "graph" ? "secondary" : "ghost"} aria-pressed={workspaceView === "graph"} onClick={() => setWorkspaceView("graph")}>
+                    Graph
+                  </Button>
+                  <Button size="sm" variant={workspaceView === "inspector" ? "secondary" : "ghost"} aria-pressed={workspaceView === "inspector"} onClick={() => setWorkspaceView("inspector")}>
+                    Panel
+                  </Button>
+                </div>
+              )}
+              <div className="ml-auto flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    await workflowApi(
+                      `/api/workflows/${definition.id}`,
+                      "DELETE",
+                    );
+                    if (liveBuilder) {
+                      await workflowApi(`/api/workflow-builders/${liveBuilder.id}`, "DELETE");
+                      setClosedBuilders((closed) => [...closed, liveBuilder.id]);
+                    }
+                    setDefinition((current) =>
+                      current?.id === definition.id ? undefined : current,
+                    );
+                  })
+                }
+              >
+                Delete definition
+              </Button>
+              <Button
+                size="sm"
+                disabled={!!invalid || busy}
+                onClick={() =>
+                  void perform(() =>
+                    workflowApi(
+                      `/api/workflows/${definition.id}`,
+                      "PUT",
+                      definition,
+                    ),
+                  )
+                }
+              >
+                Save workflow
+              </Button>
+              </div>
+            </>
+          )}
         </div>
         {(list.error || message) && (
           <p className="text-xs text-muted-foreground" role="status">
@@ -239,18 +298,9 @@ export default function WorkflowsSettings() {
         )}
         {definition && (
           <>
-            {mobile && builderOpen && (
-              <div className="flex gap-2" role="group" aria-label="Workflow view">
-                <Button size="sm" variant={builderView === "editor" ? "secondary" : "ghost"} aria-pressed={builderView === "editor"} aria-controls={`${panelId}-editor`} onClick={() => setBuilderView("editor")}>
-                  Editor
-                </Button>
-                <Button size="sm" variant={builderView === "builder" ? "secondary" : "ghost"} aria-pressed={builderView === "builder"} aria-controls={`${panelId}-builder`} onClick={() => setBuilderView("builder")}>
-                  Builder
-                </Button>
-              </div>
-            )}
-            <div className="workflow-layout" data-builder-open={builderOpen}>
-              <section id={`${panelId}-editor`} className="workflow-editor-pane" aria-label="Workflow editor" hidden={mobile && builderOpen && builderView === "builder"}>
+            <details className="rounded-lg border p-3" open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-sm font-medium">Definition settings</summary>
+              <div className="mt-3 grid gap-3">
             <div className="workflow-metadata">
               <label className="flex flex-col gap-1">
                 <span className="text-sm font-medium">Name</span>
@@ -369,63 +419,8 @@ export default function WorkflowsSettings() {
                 }
               />
             </details>
-            <div className="workflow-toolbar">
-              <Button size="sm" variant="outline" disabled={busy || !definition.backend} aria-expanded={builderOpen} aria-controls={`${panelId}-builder`} onClick={() => {
-                setBuilderOpen(value => !value);
-                setBuilderView("builder");
-              }}>
-                {builderOpen ? "Hide builder agent" : "Build with agent"}
-              </Button>
-              {(
-                ["agent", "mcp", "shell", "typescript", "branch", "join", "workflow"] as const
-              ).map((kind) => (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  key={kind}
-                  onClick={() => add(kind)}
-                >
-                  Add {kind === "typescript" ? "TypeScript" : kind === "mcp" ? "MCP" : kind}
-                </Button>
-              ))}
-              <Button
-                size="sm"
-                disabled={!!invalid || busy}
-                onClick={() =>
-                  void perform(() =>
-                    workflowApi(
-                      `/api/workflows/${definition.id}`,
-                      "PUT",
-                      definition,
-                    ),
-                  )
-                }
-              >
-                Save workflow
-              </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={busy}
-                onClick={() =>
-                  void perform(async () => {
-                    await workflowApi(
-                      `/api/workflows/${definition.id}`,
-                      "DELETE",
-                    );
-                    if (liveBuilder) {
-                      await workflowApi(`/api/workflow-builders/${liveBuilder.id}`, "DELETE");
-                      setClosedBuilders((closed) => [...closed, liveBuilder.id]);
-                    }
-                    setDefinition((current) =>
-                      current?.id === definition.id ? undefined : current,
-                    );
-                  })
-                }
-              >
-                Delete definition
-              </Button>
-            </div>
+              </div>
+            </details>
             {invalid && (
               <p className="text-xs text-destructive" role="alert">
                 {invalid}
@@ -443,7 +438,35 @@ export default function WorkflowsSettings() {
                 }}
                 onSelect={selectStep}
                 selectedStepId={selected}
-              />
+              >
+                <Panel position="top-left">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button size="icon" variant="outline" aria-label="Add step" title="Add step">
+                          <Plus aria-hidden />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="start" className="min-w-40">
+                      {(["agent", "mcp", "shell", "typescript", "branch", "join", "workflow"] as const).map((kind) => (
+                        <DropdownMenuItem key={kind} onClick={() => add(kind)}>
+                          {kind === "typescript" ? "TypeScript" : kind === "mcp" ? "MCP" : kind[0]!.toUpperCase() + kind.slice(1)}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </Panel>
+              </WorkflowGraph>
+              <Tabs value={panel} onValueChange={(value) => setPanel(value as "step" | "builder")} className="workflow-side">
+                <TabsList aria-label="Workflow side panel" className="flex w-full min-w-0">
+                  <TabsTrigger value="step" className="min-w-0 flex-1 shrink px-2">Step</TabsTrigger>
+                  <TabsTrigger value="builder" className="min-w-0 flex-1 shrink gap-1.5 px-2">
+                    Builder agent
+                    {liveBuilder && <span role="img" aria-label="Builder conversation open" className="size-1.5 rounded-full bg-status-active" />}
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="step" keepMounted className="workflow-side__panel">
               {step && (
                 <aside className="workflow-inspector grid gap-3 rounded-lg border p-4">
                   {mobile ? (
@@ -807,27 +830,27 @@ export default function WorkflowsSettings() {
                   Select a step to edit its settings.
                 </aside>
               )}
-            </div>
-              </section>
-              {builderOpen && (
-                <aside id={`${panelId}-builder`} className="workflow-builder-sidebar" aria-label="Workflow builder sidebar" hidden={mobile && builderView === "editor"}>
-                  <WorkflowBuilder
-                    key={`${definition.id}/${definition.backend}/${definition.projectId ?? ""}`}
-                    definition={definition}
-                    live={liveBuilder}
-                    onApply={next => {
-                      setDefinition(normalizeNoControlEffort(next, catalogue));
-                      select("");
-                      setWorkspaceView("graph");
-                      setMessage("Builder draft applied. Save workflow to keep it.");
-                    }}
-                    onClose={(builderId) => {
-                      setBuilderOpen(false);
-                      if (builderId) setClosedBuilders((closed) => [...closed, builderId]);
-                    }}
-                  />
-                </aside>
-              )}
+                </TabsContent>
+                <TabsContent value="builder" keepMounted className="workflow-side__panel rounded-lg border">
+                  {builders.data && definition.backend && (
+                    <WorkflowBuilder
+                      key={`${definition.id}/${definition.backend}/${definition.projectId ?? ""}/${builderEpoch}`}
+                      definition={definition}
+                      live={liveBuilder}
+                      onApply={next => {
+                        setDefinition(normalizeNoControlEffort(next, catalogue));
+                        select("");
+                        setMessage("Builder draft applied. Save workflow to keep it.");
+                      }}
+                      onClose={(builderId) => {
+                        setPanel("step");
+                        setBuilderEpoch((epoch) => epoch + 1);
+                        if (builderId) setClosedBuilders((closed) => [...closed, builderId]);
+                      }}
+                    />
+                  )}
+                </TabsContent>
+              </Tabs>
             </div>
           </>
         )}
