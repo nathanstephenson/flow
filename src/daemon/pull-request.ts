@@ -208,7 +208,7 @@ export async function changePullRequest(scope: string, action: "rebase" | "merge
   if (pr.state !== "OPEN" || pr.headRefOid !== input.headOid || pr.baseBranch !== input.baseBranch) throw new Error("The pull request has changed. Reload it before continuing.");
   if (action === "merge") {
     if (pr.isDraft) throw new Error("Mark the pull request ready for review before you merge it.");
-    await api(scope, github, "mutation($id:ID!,$head:GitObjectID!,$method:PullRequestMergeMethod!){mergePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head,mergeMethod:$method}){pullRequest{id state}}}", { id: pr.id, head: input.headOid, method: input.method! });
+    await github(scope, ["api", `repos/${pr.repo}/pulls/${pr.number}/merge-async`, "--method", "PUT", "-f", `sha=${input.headOid}`, "-f", `merge_method=${input.method!.toLowerCase()}`, "-f", "merge_action=direct_merge"]);
     return;
   }
   await git(scope, ["check-ref-format", `refs/heads/${pr.baseBranch}`]);
