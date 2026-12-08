@@ -198,10 +198,10 @@ describe("Diff Excerpts in messages", () => {
   it("reads uncommitted changes when the file has them, else the branch, unless view= says which", async () => {
     writeFileSync(join(repo, "README.md"), "# test\nmore\n");
     const found = await messageExcerpts("```flow-diff path=README.md\n```\n```flow-diff path=search.txt\n```\n```flow-diff path=README.md view=branch\n```\n", repo);
-    const shown = (info: string) => { const excerpt = found[info]; return excerpt && "hunks" in excerpt ? `${excerpt.view} ${excerpt.line} ${excerpt.head}` : excerpt; };
+    const shown = (info: string) => { const excerpt = found[info]; return excerpt && "hunks" in excerpt ? `${excerpt.view} ${excerpt.branch} ${excerpt.line} ${excerpt.head}` : excerpt; };
     const head = git(repo, "rev-parse", "HEAD").trim();
-    assert.equal(shown("flow-diff path=README.md"), `uncommitted 1 ${head}`);
-    assert.equal(shown("flow-diff path=search.txt"), `branch 1 ${head}`);
+    assert.equal(shown("flow-diff path=README.md"), `uncommitted undefined 1 ${head}`);
+    assert.equal(shown("flow-diff path=search.txt"), `branch feature/tour 1 ${head}`);
     assert.deepEqual(shown("flow-diff path=README.md view=branch"), { problem: "Cannot show README.md: This file is not in the list of changes. Read the list again." });
   });
 
@@ -214,7 +214,7 @@ describe("Diff Excerpts in messages", () => {
     git(repo, "switch", "--quiet", "feature/tour");
     const found = await messageExcerpts("```flow-diff path=next.txt branch=feature/next\n```\n```flow-diff path=next.txt branch=missing\n```\n", repo);
     const excerpt = found["flow-diff path=next.txt branch=feature/next"];
-    assert.equal(excerpt && "hunks" in excerpt ? `${excerpt.view} ${excerpt.line} ${excerpt.head}` : excerpt, `branch 1 ${tip}`);
+    assert.equal(excerpt && "hunks" in excerpt ? `${excerpt.view} ${excerpt.branch} ${excerpt.line} ${excerpt.head}` : excerpt, `branch feature/next 1 ${tip}`);
     assert.deepEqual(found["flow-diff path=next.txt branch=missing"], { problem: "Cannot show next.txt: The branch missing is not known locally." });
   });
 

@@ -260,12 +260,12 @@ function ArtifactEntryView({ entry, artifact, query, sessionId }: {
  */
 function AssistantEntryView({ entry, query }: { entry: Of<"assistant">; query: string }) {
   const blocks = useMemo(() => parseMarkdown(entry.text), [entry.text]);
-  const openDiff = useOpenDiff();
+  const { openDiff, branch } = useOpenDiff();
   const markdown = <Markdown blocks={blocks} query={query} trailing={entry.final ? undefined : <StreamingCaret />} />;
   return (
     <div className="relative">
       <Row>
-        {entry.excerpts ? <TourExcerptsProvider value={{ excerpts: entry.excerpts, openDiff }}>{markdown}</TourExcerptsProvider> : markdown}
+        {entry.excerpts ? <TourExcerptsProvider value={{ excerpts: entry.excerpts, openDiff, branch }}>{markdown}</TourExcerptsProvider> : markdown}
       </Row>
       {entry.endedAt ? <MessageTime at={entry.endedAt} side="left" /> : null}
     </div>

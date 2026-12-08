@@ -16,6 +16,7 @@ export type MessageActions = {
   fork?: { worktree: boolean; run: (userMessageId: string, worktree: boolean) => void };
   openSession?: (sessionId: string) => void;
   openDiff?: ((excerpt: DiffExcerpt) => void) | undefined;
+  branch?: string | undefined;
 };
 
 const MessageActionsContext = createContext<MessageActions>({});
@@ -26,8 +27,9 @@ export function useOpenSession(): ((sessionId: string) => void) | undefined {
   return useContext(MessageActionsContext).openSession;
 }
 
-export function useOpenDiff(): ((excerpt: DiffExcerpt) => void) | undefined {
-  return useContext(MessageActionsContext).openDiff;
+export function useOpenDiff(): Pick<MessageActions, "openDiff" | "branch"> {
+  const { openDiff, branch } = useContext(MessageActionsContext);
+  return { openDiff, branch };
 }
 
 export function MessageActionButtons({ userMessageId }: { userMessageId: string }) {

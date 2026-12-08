@@ -3,7 +3,7 @@ import type { DiffExcerpt, TourExcerpt } from "../../../src/protocol/git.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { NumberedDiff } from "@/components/numbered-diff.tsx";
 
-export type TourExcerpts = { excerpts: Record<string, TourExcerpt>; openDiff?: ((excerpt: DiffExcerpt) => void) | undefined };
+export type TourExcerpts = { excerpts: Record<string, TourExcerpt>; openDiff?: ((excerpt: DiffExcerpt) => void) | undefined; branch?: string | undefined };
 
 const TourExcerptsContext = createContext<TourExcerpts | undefined>(undefined);
 
@@ -13,7 +13,8 @@ export const TourExcerptsProvider = TourExcerptsContext.Provider;
 export function useTourExcerpt(lang: string | undefined): { excerpt: TourExcerpt; openDiff: TourExcerpts["openDiff"] } | undefined {
   const tour = useContext(TourExcerptsContext);
   const excerpt = lang?.startsWith("flow-diff") ? tour?.excerpts[lang] : undefined;
-  return excerpt && { excerpt, openDiff: tour!.openDiff };
+  const otherBranch = excerpt && "branch" in excerpt && excerpt.branch !== undefined && excerpt.branch !== tour!.branch;
+  return excerpt && { excerpt, openDiff: otherBranch ? undefined : tour!.openDiff };
 }
 
 export function TourDiff({ excerpt, openDiff }: { excerpt: DiffExcerpt; openDiff: TourExcerpts["openDiff"] }) {
