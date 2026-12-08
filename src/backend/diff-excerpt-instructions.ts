@@ -3,6 +3,6 @@ export const DIFF_EXCERPT_INSTRUCTIONS = [
   "```flow-diff path=src/example.ts lines=40-72",
   "```",
   "Flow replaces each fence with the changes in the range and 3 lines of context. Give lines= for each change you discuss. Without lines=, Flow shows all changes in the file.",
-  "Flow reads the uncommitted changes when the file has them, and the committed branch changes when it does not. Add view=uncommitted or view=branch to choose.",
+  "Flow reads the uncommitted changes when the file has them, and the committed branch changes when it does not. Add view=uncommitted or view=branch to choose. Add branch=<name> to show the committed changes of another local branch, for example a different branch of a stack.",
   "When you give a Subagent a task that reports diffs, give it these instructions.",
 ].join("\n");

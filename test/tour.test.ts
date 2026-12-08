@@ -205,6 +205,19 @@ describe("Diff Excerpts in messages", () => {
     assert.deepEqual(shown("flow-diff path=README.md view=branch"), { problem: "Cannot show README.md: This file is not in the list of changes. Read the list again." });
   });
 
+  it("reads the changes of a branch that is not checked out when branch= names it", async () => {
+    git(repo, "switch", "--quiet", "-c", "feature/next");
+    writeFileSync(join(repo, "next.txt"), "next\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "--quiet", "-m", "Add next");
+    const tip = git(repo, "rev-parse", "HEAD").trim();
+    git(repo, "switch", "--quiet", "feature/tour");
+    const found = await messageExcerpts("```flow-diff path=next.txt branch=feature/next\n```\n```flow-diff path=next.txt branch=missing\n```\n", repo);
+    const excerpt = found["flow-diff path=next.txt branch=feature/next"];
+    assert.equal(excerpt && "hunks" in excerpt ? `${excerpt.view} ${excerpt.line} ${excerpt.head}` : excerpt, `branch 1 ${tip}`);
+    assert.deepEqual(found["flow-diff path=next.txt branch=missing"], { problem: "Cannot show next.txt: The branch missing is not known locally." });
+  });
+
   it("appends the excerpts of a final message, from the session or a Subagent, and nothing for other messages", async () => {
     const id = await host.create({ scope: repo });
     const session = backend.sessions[0]!;
