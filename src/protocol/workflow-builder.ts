@@ -19,3 +19,4 @@ export interface WorkflowBuilderView {
   contextUsage?: { used: number; window: number };
 }
 export interface WorkflowBuilderMessage { text: string }
+export interface LiveWorkflowBuilder { id: string; status: WorkflowBuilderView['status']; original: WorkflowDefinition; modelId?: string; effort?: EffortLevel }

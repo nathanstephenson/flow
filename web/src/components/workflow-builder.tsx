@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WorkflowDefinition } from "../../../src/protocol/workflows.ts";
-import type { WorkflowBuilderView } from "../../../src/protocol/workflow-builder.ts";
+import type { LiveWorkflowBuilder, WorkflowBuilderView } from "../../../src/protocol/workflow-builder.ts";
 import type { Capabilities, EffortLevel, ModelInfo } from "../../../src/protocol/events.ts";
-import { effortForWorkflowModelSelection } from "../../../src/client/workflow-effort.ts";
+import { effortForWorkflowModelSelection, normalizeNoControlEffort } from "../../../src/client/workflow-effort.ts";
 import { initialWorkflowEffort } from "../../../src/client/model-choices.ts";
 import type { ComposerActions } from "../composer-actions.ts";
 import { useDraftStash } from "../drafts.ts";
@@ -17,28 +17,29 @@ import { TranscriptView } from "./transcript-view.tsx";
 import { Button } from "./ui/button.tsx";
 
 /** Sidebar conversation over a private workflow file; Apply and Save remain separate decisions. */
-export function WorkflowBuilder({ definition, onApply, onClose }: {
+export function WorkflowBuilder({ definition, live, onApply, onClose }: {
   definition: WorkflowDefinition;
+  live: LiveWorkflowBuilder | undefined;
   onApply: (definition: WorkflowDefinition) => void;
-  onClose: () => void;
+  onClose: (builderId: string | undefined) => void;
 }) {
   const { config } = useHost();
   const { catalogue, loading, problem, refresh } = useModelCatalogue();
   const listing = catalogue?.find(item => item.backend === definition.backend);
-  const [modelId, setModelId] = useState(config.providers?.defaults?.[definition.backend] ?? "");
-  const [effort, setEffort] = useState<EffortLevel | undefined>(config.providers?.efforts?.[definition.backend]);
+  const [modelId, setModelId] = useState(live?.modelId ?? config.providers?.defaults?.[definition.backend] ?? "");
+  const [effort, setEffort] = useState<EffortLevel | undefined>(live?.effort ?? config.providers?.efforts?.[definition.backend]);
   const model = listing?.models.find(item => item.id === modelId) ?? (!modelId ? listing?.models[0] : undefined);
   const effectiveEffort = effort ?? (model ? initialWorkflowEffort(model) : "off");
   const invalidEffort = !!model?.effortLevels?.length && !model.effortLevels.includes(effectiveEffort);
   const [view, setView] = useState<WorkflowBuilderView>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const id = useRef<string | undefined>(undefined);
+  const id = useRef(live?.id);
   const alive = useRef(true);
   const action = useRef(false);
   // Fence GETs started both before and during a mutation, even if they return after its response.
   const revision = useRef(0);
-  const baseline = useRef<string | undefined>(undefined);
+  const baseline = useRef(live?.original);
   const key = `workflow builder ${definition.id}`;
   const drafts = useDraftStash([key]);
   const [transcript] = useState(() => createWorkflowBuilderTranscript(key));
@@ -48,8 +49,8 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
   });
   useEffect(clearWorkflowRepair, []);
   const running = view?.status === "running" || !!view?.stopping;
-  const changed = baseline.current !== undefined && JSON.stringify(definition) !== baseline.current;
-  const hasDraft = view && JSON.stringify(view.definition) !== baseline.current;
+  const changed = baseline.current !== undefined && JSON.stringify(definition) !== JSON.stringify(normalizeNoControlEffort(baseline.current, catalogue));
+  const hasDraft = view && JSON.stringify(view.definition) !== JSON.stringify(baseline.current);
 
   useLayoutEffect(() => {
     transcript.view.start();
@@ -58,19 +59,17 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
   useLayoutEffect(() => { if (view) transcript.update(view); }, [transcript, view]);
   useEffect(() => {
     alive.current = true;
-    return () => {
-      alive.current = false;
-      if (id.current) void workflowApi(`/api/workflow-builders/${id.current}`, "DELETE").catch(() => {});
-    };
+    return () => { alive.current = false; };
   }, []);
+  const polled = view?.id ?? live?.id;
   useEffect(() => {
-    if (!view?.id) return;
+    if (!polled) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       const requestedAt = revision.current;
       try {
-        const next = await workflowApi<WorkflowBuilderView>(`/api/workflow-builders/${view.id}`, "GET", undefined, controller.signal);
+        const next = await workflowApi<WorkflowBuilderView>(`/api/workflow-builders/${polled}`, "GET", undefined, controller.signal);
         if (!controller.signal.aborted && !action.current && requestedAt === revision.current) { setView(next); setError(""); }
       } catch (reason) {
         if (!controller.signal.aborted && !action.current && requestedAt === revision.current) setError(reason instanceof Error ? reason.message : "Builder unavailable");
@@ -79,7 +78,7 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [view?.id]);
+  }, [polled]);
 
   const send = async (text: string): Promise<WorkflowBuilderView | undefined> => {
     if (action.current || running || !text.trim() || changed || (!view && (invalidEffort || loading))) return undefined;
@@ -90,18 +89,13 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
     try {
       let builderId = id.current;
       if (!builderId) {
-        const snapshot = JSON.stringify(definition);
         const created = await workflowApi<WorkflowBuilderView>("/api/workflow-builders", "POST", {
           definition, ...(model ? { modelId: model.id, effort: model.effortLevels?.length ? effectiveEffort : "off" } : {}),
         });
         builderId = created.id;
-        if (!alive.current) {
-          await workflowApi(`/api/workflow-builders/${builderId}`, "DELETE");
-          return undefined;
-        }
         id.current = builderId;
-        baseline.current = snapshot;
-        setView(created);
+        baseline.current = definition;
+        if (alive.current) setView(created);
       }
       const next = await workflowApi<WorkflowBuilderView>(`/api/workflow-builders/${builderId}/messages`, "POST", { text });
       if (alive.current) setView(next);
@@ -139,6 +133,20 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
       } finally { revision.current++; action.current = false; if (alive.current) setBusy(false); }
     },
   };
+  const apply = async () => {
+    if (!view || changed || running || action.current) return;
+    action.current = true;
+    revision.current++;
+    setBusy(true);
+    try {
+      const applied = await workflowApi<WorkflowBuilderView>(`/api/workflow-builders/${view.id}/apply`, "POST", {});
+      baseline.current = applied.definition;
+      if (alive.current) setView(applied);
+      onApply(applied.definition);
+    } catch (reason) {
+      if (alive.current) setError(reason instanceof Error ? reason.message : "Could not apply the draft");
+    } finally { revision.current++; action.current = false; if (alive.current) setBusy(false); }
+  };
   const capabilities = useMemo<Capabilities>(() => ({
     models: listing?.models ?? [], providers: [], compaction: false, fork: false,
     permissions: false, enquiries: false, subagents: false,
@@ -159,7 +167,10 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
     <header className="shrink-0 space-y-2 border-b p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Builder agent</h3>
-        <Button size="sm" variant="ghost" onClick={onClose}>Close builder</Button>
+        <Button size="sm" variant="ghost" onClick={() => {
+          if (id.current) void workflowApi(`/api/workflow-builders/${id.current}`, "DELETE").catch(() => {});
+          onClose(id.current);
+        }}>Close builder</Button>
       </div>
       <p className="text-xs text-muted-foreground">Edits only its private workflow.json, with real MCP tool schemas available. Apply here, then Save workflow in the editor.</p>
       <details className="text-xs text-muted-foreground">
@@ -167,9 +178,7 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
         <p className="mt-1 break-all">{view?.scope ?? definition.projectId ?? "The Project Root (or Flow’s starting directory)"}. No shell, external MCP calls, Subagents, Skills, or Attachments. MCP discovery is host-owned; configured stdio servers may start in the authoring Scope under the current isolation policy. Closing discards this conversation. Model and Effort are fixed after starting.</p>
       </details>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={!hasDraft || running || busy || changed} onClick={() => {
-          if (view && !changed) { onApply(view.definition); onClose(); }
-        }}>Apply draft to editor</Button>
+        <Button size="sm" variant="outline" disabled={!hasDraft || running || busy || changed} onClick={() => void apply()}>Apply draft to editor</Button>
         {view?.spend && <span className="text-xs text-muted-foreground">Spend: ${view.spend.costUSD.toFixed(4)}</span>}
       </div>
       {hasDraft && <details className="rounded-lg border p-2">

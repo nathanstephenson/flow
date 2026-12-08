@@ -5,6 +5,8 @@ import { resolveDefaultBackend } from "../../../src/protocol/settings.ts";
 import { effortForWorkflowModelSelection, normalizeNoControlEffort } from "../../../src/client/workflow-effort.ts";
 import { cleanLoopSettings } from "../presentation/workflow-loops.ts";
 import { workflowIssue, nextStepName } from "../presentation/workflows.ts";
+import { editorWorkflowLabel, editorWorkflows } from "../presentation/workflow-builders.ts";
+import type { LiveWorkflowBuilder } from "../../../src/protocol/workflow-builder.ts";
 import type {
   WorkflowDefinition,
   WorkflowStep,
@@ -45,6 +47,9 @@ export default function WorkflowsSettings() {
   const list = useWorkflowResource<{ workflows: WorkflowDefinition[] }>(
     "/api/workflows",
   );
+  const builders = useWorkflowResource<{ builders: LiveWorkflowBuilder[] }>("/api/workflow-builders");
+  const [closedBuilders, setClosedBuilders] = useState<string[]>([]);
+  const workflows = editorWorkflows(list.data?.workflows ?? [], (builders.data?.builders ?? []).filter((builder) => !closedBuilders.includes(builder.id)));
   const secrets = useWorkflowResource<{ names: string[] }>("/api/secrets");
   const { catalogue, loading: catalogueLoading, problem: catalogueProblem, refresh: refreshCatalogue } = useModelCatalogue();
   const { config } = useHost();
@@ -91,8 +96,8 @@ export default function WorkflowsSettings() {
   }, [catalogue, definition?.id]);
   useEffect(() => {
     const repair = pendingWorkflowRepair();
-    if (!repair || !list.data) return;
-    const failed = list.data.workflows.find((d) => d.id === repair.workflowId);
+    if (!repair || !list.data || !builders.data) return;
+    const failed = workflows.find((workflow) => workflow.definition.id === repair.workflowId)?.definition;
     if (!failed) {
       clearWorkflowRepair();
       setMessage("The Workflow Definition of this schedule is not saved.");
@@ -101,8 +106,9 @@ export default function WorkflowsSettings() {
     setDefinition(normalizeNoControlEffort(failed, catalogue));
     setBuilderOpen(true);
     setBuilderView("builder");
-  }, [list.data]);
+  }, [list.data, builders.data]);
   const step = definition?.steps.find((s) => s.id === selected);
+  const liveBuilder = workflows.find((workflow) => workflow.definition.id === definition?.id)?.builder;
   const listing = catalogue?.find((b) => b.backend === definition?.backend);
   const selectedModel =
     step?.kind === "agent"
@@ -178,8 +184,9 @@ export default function WorkflowsSettings() {
           <Select
             value={definition?.id ?? ""}
             onValueChange={(value) => {
-              setBuilderOpen(false);
-              setDefinition(normalizeNoControlEffort(list.data?.workflows.find((d) => d.id === value), catalogue));
+              const next = workflows.find((workflow) => workflow.definition.id === value);
+              setBuilderOpen(!!next?.builder);
+              setDefinition(normalizeNoControlEffort(next?.definition, catalogue));
               select("");
               setWorkspaceView("graph");
             }}
@@ -192,9 +199,9 @@ export default function WorkflowsSettings() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="">Select workflow</SelectItem>
-              {list.data?.workflows.map((d) => (
-                <SelectItem key={d.id} value={d.id}>
-                  {d.name}
+              {workflows.map((workflow) => (
+                <SelectItem key={workflow.definition.id} value={workflow.definition.id}>
+                  {editorWorkflowLabel(workflow)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -406,6 +413,10 @@ export default function WorkflowsSettings() {
                       `/api/workflows/${definition.id}`,
                       "DELETE",
                     );
+                    if (liveBuilder) {
+                      await workflowApi(`/api/workflow-builders/${liveBuilder.id}`, "DELETE");
+                      setClosedBuilders((closed) => [...closed, liveBuilder.id]);
+                    }
                     setDefinition((current) =>
                       current?.id === definition.id ? undefined : current,
                     );
@@ -803,13 +814,17 @@ export default function WorkflowsSettings() {
                   <WorkflowBuilder
                     key={`${definition.id}/${definition.backend}/${definition.projectId ?? ""}`}
                     definition={definition}
+                    live={liveBuilder}
                     onApply={next => {
                       setDefinition(normalizeNoControlEffort(next, catalogue));
                       select("");
                       setWorkspaceView("graph");
                       setMessage("Builder draft applied. Save workflow to keep it.");
                     }}
-                    onClose={() => setBuilderOpen(false)}
+                    onClose={(builderId) => {
+                      setBuilderOpen(false);
+                      if (builderId) setClosedBuilders((closed) => [...closed, builderId]);
+                    }}
                   />
                 </aside>
               )}
