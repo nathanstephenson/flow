@@ -142,13 +142,13 @@ describe("draft references", () => {
 
   it("reads back a thread block with its hunk and comments", () => {
     assert.deepEqual(read(threadDraftBlock(thread)), { kind: "thread", path: "src/a.ts", line: 14, outdated: true, diff: "@@ -1 +1 @@\n-a\n+b", comments: thread.comments.map(({ author, body }) => ({ author, body })) });
-    assert.deepEqual(read(threadDraftBlock({ ...thread, line: null, isOutdated: false, diffHunk: "", comments: [] })), { kind: "thread", path: "src/a.ts", outdated: false, comments: [] });
+    assert.deepEqual(read(threadDraftBlock({ ...thread, line: null, isOutdated: false, diffHunk: "" })), { kind: "thread", path: "src/a.ts", outdated: false, comments: thread.comments.map(({ author, body }) => ({ author, body })) });
   });
 
-  it("reads back a check block with and without a log", () => {
+  it("reads back a check block with a URL, a log or both", () => {
     const failed = { name: "test / unit", status: "FAILURE", url: "https://github.com/o/r/actions/runs/1" };
     assert.deepEqual(read(checkDraftBlock(failed, { text: "FAIL a\nTests: 1 failed", truncated: true })), { kind: "check", name: "test / unit", url: failed.url, log: { text: "FAIL a\nTests: 1 failed", truncated: true } });
-    assert.deepEqual(read(checkDraftBlock({ ...failed, url: "" })), { kind: "check", name: "test / unit" });
+    assert.deepEqual(read(checkDraftBlock(failed)), { kind: "check", name: "test / unit", url: failed.url });
   });
 
   it("reads back a conflict block", () => {
@@ -158,5 +158,9 @@ describe("draft references", () => {
   it("does not read a block that someone has changed", () => {
     assert.deepEqual(draftReferences("a.ts new line 4:\n\n```diff\n+a\n```x"), []);
     assert.deepEqual(draftReferences("see a.ts new line 4:"), []);
+  });
+
+  it("does not read a check or thread lead with nothing after it, as text someone typed can look like one", () => {
+    assert.deepEqual(draftReferences("Failed check: lint is flaky, rerun it\n\nReview thread on auth.ts:\nLook at it."), []);
   });
 });
