@@ -246,10 +246,7 @@ for (const method of ["MERGE", "SQUASH", "REBASE"] as const) test(`merges with $
     const { github, mutations, calls } = mock();
     await changePullRequest(path, "merge", { ...actionInput, method }, github);
     assert.equal(calls.filter(call => call[0] === "api").length, 2);
-    assert.equal(mutations.length, 1);
-    assert.match(mutations[0]!.join(" "), /mergePullRequest\(input:\{pullRequestId:\$id,expectedHeadOid:\$head,mergeMethod:\$method\}/);
-    assert.ok(mutations[0]!.includes(`head=${actionInput.headOid}`));
-    assert.ok(mutations[0]!.includes(`method=${method}`));
+    assert.deepEqual(mutations, [["api", `repos/${ref.repo}/pulls/${ref.number}/merge-async`, "--method", "PUT", "-f", `sha=${actionInput.headOid}`, "-f", `merge_method=${method.toLowerCase()}`, "-f", "merge_action=direct_merge"]]);
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
@@ -558,7 +555,7 @@ test("a Project target reads a pull request by number, without the branch, and r
     await assert.rejects(commentPullRequest(path, { pr: { ...ref, repo: "other/repo" }, body: "text" }, github, projectTarget), /has changed/);
     await assert.rejects(changePullRequest(path, "rebase", actionInput, github, projectTarget), /Agent Session/);
     await changePullRequest(path, "merge", { ...actionInput, method: "SQUASH" }, github, projectTarget);
-    assert.match(mutations.at(-1)!.join(" "), /mergePullRequest/);
+    assert.match(mutations.at(-1)!.join(" "), /merge-async/);
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
@@ -711,6 +708,11 @@ function mock(options: Options = {}) {
     if (args[0] === "api" && args[1]?.endsWith("/logs")) {
       if (options.log instanceof Error) throw options.log;
       return options.log ?? "";
+    }
+    if (args.includes("PUT")) {
+      mutations.push(args);
+      if (options.fail) throw new Error("denied");
+      return JSON.stringify({ status: "pending" });
     }
     if (args[0] === "api" && args[1]?.startsWith("repos/")) return JSON.stringify({ head_sha: options.runSha ?? "a".repeat(40) });
     if (args[0] === "repo") return repositoryView(args);
