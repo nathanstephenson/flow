@@ -7,11 +7,12 @@ import { WorkflowBuilderRequestError, type WorkflowBuilderService } from './work
 export async function workflowBuilderRoutes(request: IncomingMessage, response: ServerResponse, pathname: string, service?: WorkflowBuilderService): Promise<boolean> {
   if (pathname !== '/api/workflow-builders' && !pathname.startsWith('/api/workflow-builders/')) return false;
   if (!service) { send(response, 404, { error: 'Workflow builder unavailable' }); return true; }
-  const match = /^\/api\/workflow-builders(?:\/([a-zA-Z0-9_-]{1,128})(?:\/(messages|abort))?)?$/.exec(pathname);
+  const match = /^\/api\/workflow-builders(?:\/([a-zA-Z0-9_-]{1,128})(?:\/(messages|abort|apply))?)?$/.exec(pathname);
   if (!match) { send(response, 400, { error: 'Invalid workflow builder resource' }); return true; }
   const id = match[1], action = match[2];
   try {
-    if (request.method === 'GET' && id && !action) send(response, 200, service.view(id));
+    if (request.method === 'GET' && !id) send(response, 200, { builders: service.list() });
+    else if (request.method === 'GET' && id && !action) send(response, 200, service.view(id));
     else if (request.method === 'DELETE' && id && !action) { await service.close(id); send(response, 200, { deleted: true }); }
     else if (request.method === 'POST' && (!id || action)) {
       let text: string;
@@ -26,7 +27,7 @@ export async function workflowBuilderRoutes(request: IncomingMessage, response: 
         send(response, 200, service.message(id, (body as { text: string }).text));
       } else {
         if (Object.keys(body).length) throw new WorkflowBuilderRequestError(400, 'Invalid workflow builder request');
-        send(response, 200, await service.abort(id));
+        send(response, 200, action === 'apply' ? service.apply(id) : await service.abort(id));
       }
     } else send(response, 405, { error: 'Method not allowed' });
   } catch (error) {

@@ -8,7 +8,11 @@ Accepted (NAT-93).
 
 Settings → Workflows offers a conversational builder beside the visual editor. It owns a throwaway
 Backend Session, not an Agent Session in the rail or a Workflow Execution. Its conversation and
-Spend are visible in the editor; closing the builder discards them. Session Host shutdown stops
+Spend are visible in the editor; closing the builder discards them. Leaving the editor, selecting
+another workflow or reloading the page does not close a builder. The host keeps it until the human
+closes it or it expires, and lists live builders with the definition that each started from. The
+editor attaches again and shows that start state, so a workflow that was never saved stays
+selectable while its builder lives. A builder does not survive a Session Host restart. Session Host shutdown stops
 builder work, and abandoned builders expire rather than retaining workers indefinitely. Startup
 cancellation revokes capabilities immediately, but owns late adapter disposal and retains its private
 directories until startup and actual disposal have settled. Only caller-facing waits are bounded; a slow
@@ -21,8 +25,10 @@ never its late tools or conversation output.
 The builder edits its own private `workflow.json` draft. It cannot write saved Workflow Definitions,
 Project files, host Settings, or execution records. The human explicitly applies a validated draft
 to the visual editor, then uses the existing Save action. Applying is refused if the editor changed
-since the builder started. Changing the workflow, Backend Adapter, or Project closes the old
-builder; a builder cannot broaden its read Scope by changing its definition identity or Project.
+since the builder started. Applying keeps the builder, and the applied draft becomes its new start
+state. A changed Backend Adapter or Project makes the editor differ from the start state, so that
+builder cannot be applied; a builder cannot broaden its read Scope by changing its definition
+identity or Project.
 
 For a project-specific definition, the read Scope is the opted-in source Project. For a machine-wide
 definition, it is the configured Project Root, falling back to the Session Host's starting directory.
@@ -71,7 +77,7 @@ contract and model catalogue, not executable Project instructions or a new graph
 
 - Unsaved and new definitions can be built without first saving an invalid placeholder.
 - Model output cannot silently overwrite newer visual changes or saved definitions.
-- Closing the editor is intentionally not a durable Agent Session lifecycle operation.
+- A builder is not a durable Agent Session: it lives in host memory within the idle and lifetime limits.
 - No shell search, workflow execution, or external MCP invocation is offered inside the builder.
   Host-owned metadata discovery is available through `mcp-tools.json` and `mcp-drift.json` (ADR 0031). Existing
   MCP snapshots can be preserved; new MCP steps must use exact snapshots from that catalogue.

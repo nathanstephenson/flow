@@ -706,6 +706,27 @@ it('mounts authoring discovery behind authentication and Origin checks without a
   } finally { await running.close(); }
 });
 
+it('lists live builders with their start definition, and Apply makes the draft the new start state', async () => {
+  const f = fixture();
+  try {
+    assert.deepEqual(f.service.list(), []);
+    const view = await f.service.create({ definition: valid() });
+    const other = await f.service.create({ definition: { ...valid(), id: 'other' } });
+    assert.deepEqual(f.service.list(), [view, other].map(({ id, definition }) => ({ id, status: 'idle', original: definition, modelId: 'model', effort: 'low' })));
+    f.service.message(view.id, 'Rename it');
+    const renamed = { ...valid(), name: 'Renamed' };
+    await f.sessions[0]!.options.workflowBuilder!.write(JSON.stringify(renamed));
+    assert.equal(f.service.list()[0]!.status, 'running');
+    assert.throws(() => f.service.apply(view.id), /busy/);
+    await f.service.abort(view.id);
+    assert.deepEqual(f.service.list()[0]!.original, view.definition);
+    assert.deepEqual(f.service.apply(view.id).definition, renamed);
+    assert.deepEqual(f.service.list()[0]!.original, renamed);
+    await f.service.close(other.id);
+    assert.deepEqual(f.service.list().map(builder => builder.id), [view.id]);
+  } finally { await f.cleanup(); }
+});
+
 it('routes use bounded bodies, safe errors and method checks behind an authentication gate', async () => {
   const f = fixture();
   const running = await serve({ host: new SessionHost(), token: 'test', assets: {}, workflowBuilders: f.service });
@@ -714,18 +735,23 @@ it('routes use bounded bodies, safe errors and method checks behind an authentic
   try {
     assert.equal((await fetch(url, { method: 'POST', body: '{}' })).status, 401);
     assert.equal((await fetch(url, { headers: { authorization: 'Bearer test', origin: 'http://evil.test' } })).status, 403);
-    assert.equal((await request()).status, 405);
+    assert.deepEqual(await (await request()).json(), { builders: [] });
+    assert.equal((await request('', 'PUT', {})).status, 405);
     assert.equal((await request('', 'POST', '{raw-secret')).status, 400);
     assert.equal((await request('', 'POST', 'x'.repeat(300_001))).status, 413);
     assert.equal((await request('', 'POST', { definition: valid(), extra: 1 })).status, 400);
     const response = await request('', 'POST', { definition: draft() }); assert.equal(response.status, 200);
     const view = await response.json() as { id: string };
     assert.equal((await request('/' + view.id)).status, 200);
+    assert.deepEqual((await (await request()).json() as { builders: { id: string }[] }).builders.map(builder => builder.id), [view.id]);
     assert.equal((await request('/missing')).status, 404);
     assert.equal((await request('/' + view.id + '/messages', 'POST', { text: 'Build it' })).status, 200);
     assert.equal((await request('/' + view.id + '/messages', 'POST', { text: 'Again' })).status, 409);
+    assert.equal((await request('/' + view.id + '/apply', 'POST', {})).status, 409);
     assert.equal((await request('/' + view.id + '/abort', 'POST', { unexpected: 'raw-secret' })).status, 400);
     assert.equal((await request('/' + view.id + '/abort', 'POST', {})).status, 200);
+    assert.equal((await request('/' + view.id + '/apply', 'POST', { unexpected: 1 })).status, 400);
+    assert.equal((await request('/' + view.id + '/apply', 'POST', {})).status, 200);
     assert.equal((await request('/' + view.id, 'DELETE')).status, 200);
     assert.equal((await request('/' + view.id)).status, 404);
     assert.equal((await request('/bad%2Fid')).status, 400);

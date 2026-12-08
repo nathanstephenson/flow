@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { WorkflowDefinition, McpToolSnapshot } from '../protocol/workflows.ts';
 import type { WorkflowMcpCatalogue } from '../protocol/workflow-mcp-authoring.ts';
 import { toolDrift } from './workflow-mcp.ts';
-import type { CreateWorkflowBuilder, WorkflowBuilderView } from '../protocol/workflow-builder.ts';
+import type { CreateWorkflowBuilder, LiveWorkflowBuilder, WorkflowBuilderView } from '../protocol/workflow-builder.ts';
 import { validateDefinition, workflowDefinitionValidator } from '../workflows/graph.ts';
 import type { ConfigStore } from './config-store.ts';
 import type { SessionHost } from './host.ts';
@@ -63,6 +63,7 @@ type Entry = {
   modelId?: string;
   effort?: EffortLevel;
   models: ModelInfo[];
+  original: WorkflowDefinition;
   originalMcpTools: McpToolSnapshot[];
   originalWorkflowSteps: Extract<WorkflowDefinition['steps'][number], { kind: 'workflow' }>[];
 };
@@ -187,7 +188,7 @@ export class WorkflowBuilderService {
       this.options.validateDefinition?.(draft);
     } catch { throw invalid(); }
     const now = Date.now();
-    const entry: Entry = { view: { id: randomUUID(), definition: draft, scope: '', status: 'idle', messages: [] }, createdAt: now, touchedAt: now, closed: false, ready: false, generation: 0, turn: 0, writing: false, models: [], originalMcpTools: draft.steps.flatMap(step => step.kind === 'mcp' && step.tool.connectionId !== 'unselected' ? [structuredClone(step.tool)] : []), originalWorkflowSteps: draft.steps.flatMap(step => step.kind === 'workflow' && step.workflowId !== 'unselected' ? [structuredClone(step)] : []) };
+    const entry: Entry = { view: { id: randomUUID(), definition: draft, scope: '', status: 'idle', messages: [] }, createdAt: now, touchedAt: now, closed: false, ready: false, generation: 0, turn: 0, writing: false, models: [], original: structuredClone(draft), originalMcpTools: draft.steps.flatMap(step => step.kind === 'mcp' && step.tool.connectionId !== 'unselected' ? [structuredClone(step.tool)] : []), originalWorkflowSteps: draft.steps.flatMap(step => step.kind === 'workflow' && step.workflowId !== 'unselected' ? [structuredClone(step)] : []) };
     this.entries.set(entry.view.id, entry);
     try {
       await within(this.trackStartup(entry, () => this.start(entry, input)), this.limits.startupMs);
@@ -429,6 +430,18 @@ export class WorkflowBuilderService {
     if (!entry || entry.closed) throw new WorkflowBuilderRequestError(404, 'Workflow builder not found');
     if (!entry.ready) throw new WorkflowBuilderRequestError(409, 'Workflow builder is starting');
     return entry;
+  }
+
+  list(): LiveWorkflowBuilder[] {
+    return [...this.entries.values()].filter(entry => entry.ready && !entry.closed && !entry.stopping)
+      .map(entry => ({ id: entry.view.id, status: entry.view.status, original: structuredClone(entry.original), ...(entry.modelId ? { modelId: entry.modelId } : {}), ...(entry.effort ? { effort: entry.effort } : {}) }));
+  }
+
+  apply(id: string): WorkflowBuilderView {
+    const entry = this.get(id);
+    if (entry.view.status === 'running' || entry.stopping || entry.writing) throw new WorkflowBuilderRequestError(409, 'Workflow builder is busy');
+    entry.original = structuredClone(entry.view.definition);
+    return this.view(id);
   }
 
   message(id: string, text: string): WorkflowBuilderView {
