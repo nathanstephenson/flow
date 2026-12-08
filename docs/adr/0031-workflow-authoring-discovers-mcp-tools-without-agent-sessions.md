@@ -11,7 +11,7 @@ creating an Agent Session or opening a Backend Session. Authoring Scope is the o
 Project, or the machine-wide Project Root / host starting directory, shared with the builder's
 reference Scope. The connection picker lists all configured connections; choosing one discovers
 its tools. Workflow execution and step testing still require an owning Agent Session with those
-connections enabled, and still compare pinned transport/server/tool identities and schemas.
+connections enabled, and still compare the pinned transport identity, tool name and schema structure (ADR 0025).
 
 A host-owned authoring service initializes MCP clients, lists tools and validates each schema,
 then disposes the clients. It never calls a tool. It uses current credential storage, existing
@@ -66,5 +66,5 @@ capabilities. Disabled-by-default connections are not automatically started by b
 reads unless the builder's original definition already uses them; the human can select others in
 the editor first.
 
-Discovery snapshots are authoring data, not live execution authorization. Config/server/schema
+Discovery snapshots are authoring data, not live execution authorization. Config and structural schema
 drift remains fail-closed at execution, and retrying discovery does not retry a remote mutation.

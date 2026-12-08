@@ -11,7 +11,14 @@ an execution. Authoring discovery validates tools independently: compatible tool
 while incompatible tools carry their name, input/output schema context and the underlying validator
 error. A schema failure in one tool does not hide other tools. Start preflight checks only pinned tools;
 start and every attempted call compare them with fresh discovery. Missing, incompatible or changed
-connections, servers, tools and schemas fail without retargeting.
+connections, tools and schema structure fail without retargeting.
+
+The comparison ignores the server identity and the schema keywords that only describe: `description`,
+`title`, `examples`, `$comment`, the recognized annotation-only extensions and `x-*`. A hosted server
+changes its version and its description text with each release, and a Workflow Schedule must
+continue through those releases. All other keywords must be equal, and the pinned schemas still
+validate input and output. The cost: a replaced server that offers the same tool name with the same
+schema structure is not found. The pinned transport configuration remains the guard for that.
 Authoring discovery lists tools without schemas. The editor gets the schemas of one tool only when
 the user selects it (ADR 0031).
 
@@ -74,5 +81,5 @@ owned local work and close its transport; unrelated parent calls are unaffected.
 rollback: a remote mutation may have completed even when the response was lost. No automatic retries
 are scheduled. Existing failure/timeout edges, bounded loops, joins, durable attempts and manual
 Retry/Supply output semantics apply. Restart interrupts in-flight work and requires recovery rather
-than replay. Retrying revalidates pinned identity and schemas. Server drift requires a newly selected
+than replay. Retrying revalidates the pinned connection identity and schema structure. Structural drift requires a newly selected
 definition/execution (or Supply output), not silent mutation of an old snapshot.

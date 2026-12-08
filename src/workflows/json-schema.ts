@@ -17,6 +17,21 @@ function extensionKeywords(value: unknown, found = new Set<string>()): Set<strin
   return found;
 }
 
+const describingKeywords = new Set(['description', 'title', 'examples', '$comment', ...annotationKeywords]);
+const schemaKeywords = new Set(['items', 'additionalProperties', 'additionalItems', 'contains', 'not', 'if', 'then', 'else', 'propertyNames', 'unevaluatedItems', 'unevaluatedProperties', 'contentSchema', 'allOf', 'anyOf', 'oneOf', 'prefixItems']);
+const schemaMapKeywords = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies']);
+
+export function schemaStructure(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(schemaStructure);
+  if (!schema || typeof schema !== 'object') return schema;
+  return Object.fromEntries(Object.entries(schema).flatMap(([keyword, value]) =>
+    describingKeywords.has(keyword) || keyword.startsWith('x-') ? []
+      : schemaKeywords.has(keyword) ? [[keyword, schemaStructure(value)]]
+        : schemaMapKeywords.has(keyword) && value && typeof value === 'object' && !Array.isArray(value)
+          ? [[keyword, Object.fromEntries(Object.entries(value).map(([name, child]) => [name, Array.isArray(child) ? child : schemaStructure(child)]))]]
+          : [[keyword, value]]));
+}
+
 // No coercion, defaults, removal of properties or remote schema fetching.
 function engineFor(Engine: typeof Ajv, schema: JsonSchema) {
   const engine = new Engine({ strict: true, strictTypes: false, strictTuples: false, strictRequired: false, allowUnionTypes: true, allErrors: true });
