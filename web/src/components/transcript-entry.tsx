@@ -99,6 +99,7 @@ function entryView({ entry, query, sessionId, background }: TranscriptEntryProps
 type Of<K extends Entry["kind"]> = Extract<Entry, { kind: K }>;
 
 function UserEntryView({ entry, query, sessionId }: { entry: Of<"user">; query: string; sessionId: string }) {
+  const human = entry.fromSessionId === undefined && entry.producer === undefined;
   return (
     // The `before` band spans the transcript's width, so hovering anywhere at this message's height
     // shows its actions. The scroll container clips it.
@@ -106,7 +107,7 @@ function UserEntryView({ entry, query, sessionId }: { entry: Of<"user">; query: 
       <div
         className={cn(
           "relative min-w-0 max-w-[90%] rounded-2xl rounded-br-sm px-4 py-3 sm:max-w-[80%]",
-          entry.fromSessionId === undefined && entry.producer === undefined ? "bg-muted" : "border border-border bg-muted/40 text-muted-foreground",
+          human ? "bg-muted" : "border border-border bg-muted/40 text-muted-foreground",
         )}
       >
         {entry.fromSessionId === undefined ? null : (
@@ -118,9 +119,11 @@ function UserEntryView({ entry, query, sessionId }: { entry: Of<"user">; query: 
           <p className="m-0 mb-2 text-xs text-muted-foreground">From the parent agent</p>
         )}
         {entry.attachments?.length ? <Attachments ids={entry.attachments} sessionId={sessionId} /> : null}
-        <div className="space-y-3">
-          <TextWithReferences text={entry.text} query={query} compact={false} />
-        </div>
+        {human ? (
+          <div className="space-y-3">
+            <TextWithReferences text={entry.text} query={query} compact={false} />
+          </div>
+        ) : <Markdown blocks={parseMarkdown(entry.text)} query={query} />}
         {entry.note === undefined ? null : (
           <p className="-mx-4 -mb-3 mt-3 rounded-b-2xl rounded-br-sm border-t border-border bg-background/60 px-4 py-2 text-xs text-muted-foreground">
             {entry.note.replace(/^\[Flow\] /, "")}

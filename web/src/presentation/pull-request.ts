@@ -138,11 +138,11 @@ export function draftReferences(text: string): DraftReference[] {
   const span = (match: RegExpMatchArray): Span => ({ from: match.index!, to: match.index! + match[0].length, source: match[0] });
   return [
     ...[...text.matchAll(LINE_BLOCK)].map(match => ({ ...span(match), kind: "line" as const, path: match[1]!, side: match[2] as "old" | "new", line: Number(match[3]), diff: match[5]! })),
-    ...[...text.matchAll(THREAD_BLOCK)].map(match => ({
+    ...[...text.matchAll(THREAD_BLOCK)].filter(match => match[5] !== undefined || match[6]).map(match => ({
       ...span(match), kind: "thread" as const, path: match[1]!, outdated: match[3] !== undefined, comments: comments(match[6]!),
       ...(match[2] ? { line: Number(match[2]) } : {}), ...(match[5] === undefined ? {} : { diff: match[5] }),
     })),
-    ...[...text.matchAll(CHECK_BLOCK)].map(match => ({
+    ...[...text.matchAll(CHECK_BLOCK)].filter(match => match[2] || match[3]).map(match => ({
       ...span(match), kind: "check" as const, name: match[1]!,
       ...(match[2] ? { url: match[2] } : {}), ...(match[3] ? { log: { text: match[5]!, truncated: match[3] !== "Job log" } } : {}),
     })),
