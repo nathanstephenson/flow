@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -19,7 +19,14 @@ export type WhisperOptions = {
 
 export class WhisperNotReady extends Error {}
 
-const huggingFace = (model: WhisperModel) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${model}.en.bin`;
+const QUANTIZED: Record<WhisperModel, string> = {
+  tiny: "ggml-tiny.en-q5_1.bin",
+  base: "ggml-base.en-q5_1.bin",
+  small: "ggml-small.en-q5_1.bin",
+  medium: "ggml-medium.en-q5_0.bin",
+};
+
+const huggingFace = (model: WhisperModel) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${QUANTIZED[model]}`;
 
 export class WhisperService {
   private readonly options: WhisperOptions;
@@ -72,7 +79,9 @@ export class WhisperService {
     if (!binary) throw new Error("whisper-server was not found on PATH");
 
     const name = settings.model ?? "base";
-    const model = join(this.options.stateRoot, "whisper", `ggml-${name}.en.bin`);
+    const models = join(this.options.stateRoot, "whisper");
+    removeStaleModels(models);
+    const model = join(models, QUANTIZED[name]);
     if (!existsSync(model)) {
       this.state = { state: "downloading" };
       await download((this.options.modelUrl ?? huggingFace)(name), model);
@@ -121,6 +130,12 @@ export class WhisperService {
     if (!child?.pid) return;
     try { process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGKILL"); } catch {}
   }
+}
+
+function removeStaleModels(directory: string): void {
+  if (!existsSync(directory)) return;
+  const current = new Set(Object.values(QUANTIZED));
+  for (const file of readdirSync(directory)) if (!current.has(file)) rmSync(join(directory, file), { force: true });
 }
 
 async function download(url: string, target: string): Promise<void> {
