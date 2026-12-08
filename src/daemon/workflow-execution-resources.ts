@@ -1,9 +1,11 @@
+import { dirname } from 'node:path';
 import type { McpSession } from '../backend/mcp.ts';
 import type { McpConnection } from '../protocol/mcp.ts';
 import type { FilesystemIsolationMode } from '../protocol/settings.ts';
 import type { WorkflowExecution } from '../protocol/workflows.ts';
 import { executionOwner } from '../workflows/records.ts';
 import { parseExecutionOwnerKey } from '../workflows/owner.ts';
+import { workflowCompiler } from '../workflows/runtime-asset.ts';
 import type { WorkflowStore } from '../workflows/store.ts';
 import type { SessionHost } from './host.ts';
 import { WorkflowEnvironment } from './workflow-environment.ts';
@@ -44,7 +46,10 @@ export class WorkflowExecutionResources {
   private readonly host: SessionHost;
   private readonly store: WorkflowStore;
   private readonly runtimePath: string;
-  constructor(host: SessionHost, store: WorkflowStore, runtimePath: string) { this.host = host; this.store = store; this.runtimePath = runtimePath; }
+  private readonly compilerDirectory: string[];
+  constructor(host: SessionHost, store: WorkflowStore, runtimePath: string) { this.host = host; this.store = store; this.runtimePath = runtimePath;
+    try { this.compilerDirectory = [dirname(workflowCompiler(runtimePath))]; } catch { this.compilerDirectory = []; }
+  }
 
   get(owner: string): ExecutionResources {
     const resources = this.occurrences.get(owner);
@@ -62,7 +67,7 @@ export class WorkflowExecutionResources {
 
   create(owner: string, scope: string, connectionIds: string[], runtime: Runtime, attach: () => Promise<string>): OccurrenceResources {
     if (this.occurrences.has(owner)) throw new Error('Scheduled environment already exists');
-    const environment = new WorkflowEnvironment(this.host, owner, scope, connectionIds, runtime.isolationMode, this.store.ownerPath(owner), [this.runtimePath]);
+    const environment = new WorkflowEnvironment(this.host, owner, scope, connectionIds, runtime.isolationMode, this.store.ownerPath(owner), [this.runtimePath, ...this.compilerDirectory]);
     const resources = new OccurrenceResources(environment, this.host, attach);
     this.occurrences.set(owner, resources);
     return resources;

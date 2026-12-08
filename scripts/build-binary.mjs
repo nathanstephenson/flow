@@ -3,7 +3,7 @@
 // Claude Code is a prerequisite for the binary, not a payload. The Agent SDK spawns the CLI as a
 // child process and a child needs a real file on disk, which a SEA blob cannot provide.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -17,6 +17,9 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const workflowRuntime = join(out, 'workflow-runtime.cjs');
 execFileSync(process.execPath, [join(root, 'scripts/build-workflow-runtime.mjs'), workflowRuntime], { stdio: 'inherit' });
+const compiler = join(out, 'typescript');
+const compilerLibraries = join(out, 'tsc-libraries.json');
+writeFileSync(compilerLibraries, JSON.stringify(Object.fromEntries(readdirSync(compiler).filter(name => name.endsWith('.d.ts')).map(name => [name, readFileSync(join(compiler, name), 'utf8')]))));
 
 /**
  * This build is the only one that embeds a web client, so it is the only place the manifest enters
@@ -100,7 +103,7 @@ console.log(`bundle: ${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 writeFileSync(
   join(out, "sea-config.json"),
-  JSON.stringify({ main: join(out, "flow.cjs"), output: join(out, "sea.blob"), disableExperimentalSEAWarning: true, assets: { 'workflow-runtime.cjs': workflowRuntime, 'package.json': join(root, 'package.json') } }, null, 2),
+  JSON.stringify({ main: join(out, "flow.cjs"), output: join(out, "sea.blob"), disableExperimentalSEAWarning: true, assets: { 'workflow-runtime.cjs': workflowRuntime, tsc: join(compiler, 'tsc'), 'tsc-libraries.json': compilerLibraries, 'package.json': join(root, 'package.json') } }, null, 2),
 );
 
 execFileSync(process.execPath, ["--experimental-sea-config", join(out, "sea-config.json")], { stdio: "inherit" });

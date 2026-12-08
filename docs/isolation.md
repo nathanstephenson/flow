@@ -108,6 +108,7 @@ Sandbox mode needs a sandbox provider file. The Session Host reads it once, at s
 | --- | --- |
 | `version` | `1` |
 | `nodePath` | Absolute path of Node in the guest. |
+| `tscPath` | Optional. Absolute path of the native TypeScript 7 `tsc` in the guest, with its `lib.*.d.ts` files in the same directory. |
 | `claudePath` | Optional. Absolute path of Claude in the guest. |
 | `hostClaudePath` | Optional. Absolute path of a native Claude on the host. See [Host-installed Claude](#host-installed-claude). |
 | `claudeAuthDir` | Optional. Host folder that holds Claude's `.credentials.json`. |
@@ -121,6 +122,8 @@ Sandbox mode needs a sandbox provider file. The Session Host reads it once, at s
   Flow's own `node_modules`, which Flow mounts read-only. That Claude matches the SDK version, and
   changes only when you update Flow. It runs only if Flow was installed on Linux with the guest's
   CPU and libc. For example, a macOS host needs `claudePath` or `hostClaudePath`.
+- Without `tscPath`, Workflow TypeScript steps use the host's compiler. That works only on a Linux
+  host with the guest's CPU, where the VM mounts the compiler directory. A macOS host needs `tscPath`.
 - Flow adds `/bin/bash -l` to the `shell` template.
 - Without `shell`, Flow refuses to open a Shell in sandbox mode.
 - Flow mounts `claudeAuthDir` writable in the VM, so refreshed tokens stay on the host.

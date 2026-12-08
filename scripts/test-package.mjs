@@ -238,6 +238,7 @@ try {
   const timer = setTimeout(() => guest.kill('SIGKILL'), 15_000);
   try {
     guest.stdin.write(JSON.stringify({ kind: 'typescript', scope: cwd, code: 'return input + 1;', input: 41,
+      compilerPath: join(prefix, 'lib/node_modules', metadata.name, `node_modules/@typescript/typescript-${process.platform}-${process.arch}/lib/tsc`),
       inputType: 'number', outputType: 'number', secrets: {}, timeout: 10_000 }) + '\n');
     const [code] = await closed;
     assert.equal(code, 0, errors);

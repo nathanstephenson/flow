@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { Json, VisualSchema, WorkflowStep } from '../protocol/workflows.ts';
 import type { ExecutorContext, WorkflowExecutor, WorkflowExecutors } from './scheduler.ts';
 import { parseValue, toTypeScript } from './schema.ts';
 import { prepareFilesystemIsolation, validateFilesystemScope, type FilesystemIsolation } from '../isolation/filesystem.ts';
 import { sandboxUnavailable, type Sandbox } from '../isolation/sandbox.ts';
 import type { FilesystemIsolationMode } from '../protocol/settings.ts';
+import { workflowCompiler } from './runtime-asset.ts';
 
 export interface CodeExecutorOptions {
   runtimePath: string;
@@ -64,11 +65,14 @@ export async function createCodeExecutors(options: CodeExecutorOptions): Promise
     finally { isolation?.cleanup(); rmSync(scope, { recursive: true, force: true }); }
   }
   const nodeAvailable = await probeNode();
+  let hostCompiler: string | undefined;
+  try { hostCompiler = realpathSync(workflowCompiler(realpathSync(options.runtimePath))); } catch {}
   function check(step: WorkflowStep) {
     if (!['shell', 'typescript'].includes(step.kind)) throw new Error('Unsupported executor kind');
     if (process.platform === 'win32') throw new Error('Code executors require POSIX');
     if (!isAbsolute(options.runtimePath) || !existsSync(options.runtimePath) || !statSync(options.runtimePath).isFile()) throw new Error('Workflow runtime bundle is unavailable; run build:workflow-runtime');
     if (!nodeAvailable) throw new Error(boundaryError ?? 'Host Node 22 or later runtime is unavailable');
+    if (step.kind === 'typescript' && isolationMode !== 'sandbox' && !hostCompiler) throw new Error('TypeScript compiler is unavailable');
     if (step.secrets && Object.keys(step.secrets).length && !options.resolveSecret) throw new Error('Secret resolver is unavailable');
     if (step.kind === 'shell' && Object.keys(step.secrets ?? {}).some(name => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /^(PATH|OUTPUT|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|LD_.*|DYLD_.*|NODE_.*)$/.test(name))) throw new Error('Unsafe Shell secret environment name');
   }
@@ -96,9 +100,12 @@ export async function createCodeExecutors(options: CodeExecutorOptions): Promise
     const runtimePath = realpathSync(options.runtimePath);
     const sandbox = isolationMode === 'sandbox' ? await options.sandbox!(context.ownerId ?? context.sessionId!) : undefined;
     const nodePath = sandbox ? sandbox.nodePath : realpathSync(options.nodePath);
+    const typescript = context.step.kind === 'typescript';
+    const compilerPath = !typescript ? undefined : sandbox ? sandbox.tscPath ?? (process.platform === 'linux' ? hostCompiler : undefined) : hostCompiler;
+    if (typescript && !compilerPath) throw new Error('TypeScript compiler is unavailable');
     const args = ['--noprofile', '--norc', '-c', 'ulimit -c 0; exec "$@"', 'flow-workflow', nodePath, '--max-old-space-size=128', runtimePath];
     const timeout = Math.min(context.step.timeoutMs ?? 60_000, 2_147_000_000);
-    const request = JSON.stringify({ ...context.step, scope, input: context.input, inputType: inputSchema ? toTypeScript(inputSchema) : 'unknown', outputType: context.step.kind === 'typescript' ? toTypeScript(context.step.outputSchema) : 'unknown', secrets, timeout });
+    const request = JSON.stringify({ ...context.step, scope, compilerPath, input: context.input, inputType: inputSchema ? toTypeScript(inputSchema) : 'unknown', outputType: context.step.kind === 'typescript' ? toTypeScript(context.step.outputSchema) : 'unknown', secrets, timeout });
     context.signal.throwIfAborted();
     // When enabled, the local supervisor, QuickJS guest and Shell descendants share a boundary.
     // Explicitly unset inherited variables before the isolation launcher merges environments.
@@ -108,7 +115,7 @@ export async function createCodeExecutors(options: CodeExecutorOptions): Promise
       CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
     const launch = sandbox?.command(scope, ['/bin/bash', ...args], environment);
     const isolation = isolationEnabled && !sandbox ? await prepareFilesystemIsolation({ scope, expectedScope: resolve(context.scope),
-      ...stateRoot, command: '/bin/bash', args, env, readablePaths: [nodePath, runtimePath], credentials: 'none',
+      ...stateRoot, command: '/bin/bash', args, env, readablePaths: [nodePath, runtimePath, ...(compilerPath ? [dirname(compilerPath)] : [])], credentials: 'none',
       scopeReadOnly: context.sessionId !== undefined && !!options.readOnly?.(context.sessionId) }) : undefined;
     const release = sandbox?.hold();
     try {
