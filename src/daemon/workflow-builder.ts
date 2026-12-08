@@ -7,6 +7,7 @@ import type { BackendEvent, EffortLevel, ModelInfo } from '../protocol/events.ts
 import { isDeepStrictEqual } from 'node:util';
 import type { WorkflowDefinition, McpToolSnapshot } from '../protocol/workflows.ts';
 import type { WorkflowMcpCatalogue } from '../protocol/workflow-mcp-authoring.ts';
+import { toolDrift } from './workflow-mcp.ts';
 import type { CreateWorkflowBuilder, WorkflowBuilderView } from '../protocol/workflow-builder.ts';
 import { validateDefinition, workflowDefinitionValidator } from '../workflows/graph.ts';
 import type { ConfigStore } from './config-store.ts';
@@ -34,9 +35,9 @@ export interface WorkflowBuilderServiceOptions {
   /** Additional credential/snapshot validation, e.g. executions.validateDefinitionCredentials. */
   validateDefinition?: (definition: WorkflowDefinition) => void;
   /** Host-owned metadata only; never callable MCP tools or transport credentials. */
-  mcpCatalogue?: (scope: string, projectId: string | undefined, scopeIdentity: string) => Promise<WorkflowMcpCatalogue>;
+  mcpCatalogue?: (scope: string, projectId: string | undefined, scopeIdentity: string, pinned: readonly string[]) => Promise<WorkflowMcpCatalogue>;
   /** One full host snapshot from the MCP discovery cache, for the per-tool virtual file and compact references. */
-  mcpTool?: (scope: string, projectId: string | undefined, scopeIdentity: string, connectionId: string, toolName: string) => Promise<McpToolSnapshot>;
+  mcpTool?: (scope: string, projectId: string | undefined, scopeIdentity: string, connectionId: string, toolName: string, pinned: readonly string[]) => Promise<McpToolSnapshot>;
   workflowCatalogue?: () => ReturnType<typeof workflowCatalogue>;
   workflowDefinition?: (id: string) => WorkflowDefinition | undefined;
   /** Internal lifecycle tuning, primarily for tests. Not an HTTP option. */
@@ -90,6 +91,7 @@ const stepValidators = workflowDefinitionValidator.shape.steps.element.options;
 const mcpStepValidator = stepValidators.find((step): step is Extract<(typeof stepValidators)[number], { shape: { kind: z.ZodLiteral<'mcp'> } }> => step.shape.kind.value === 'mcp')!;
 const mcpReferenceValidator = mcpStepValidator.shape.tool.omit({ connectionName: true, inputSchema: true, outputSchema: true });
 const mcpDiagnostic = (id: unknown) => `MCP step ${JSON.stringify(id)} must use unchanged existing snapshots or exact tools from mcp-tools/<connectionId>/<toolName>.json`;
+const pinnedConnections = (entry: Entry) => [...new Set(entry.originalMcpTools.map(tool => tool.connectionId))];
 const mcpToolPath = /^mcp-tools\/([A-Za-z0-9_-]{1,40})\/(.+)\.json$/;
 const draftSteps = stepValidators.map(step => step.extend({ name: step.shape.name.or(z.literal('')), ...(step.shape.kind.value === 'agent' ? { model: z.string() } : {}) }));
 const draftStepValidator = z.union(draftSteps);
@@ -211,11 +213,23 @@ export class WorkflowBuilderService {
     return pending;
   }
 
+  private async mcpDrift(entry: Entry, step: Extract<WorkflowDefinition['steps'][number], { kind: 'mcp' }>) {
+    const { connectionId, toolName } = step.tool;
+    const report = { stepId: step.id, stepName: step.name, connectionId, toolName };
+    try {
+      const live = await this.mcpTool(entry, connectionId, toolName);
+      const detail = [...(live.identity === step.tool.identity ? [] : ['MCP Connection configuration changed']), ...[toolDrift(live, step.tool)].filter(drift => drift !== undefined)].join('; ');
+      return detail ? { ...report, status: 'drifted', detail } : { ...report, status: 'current' };
+    } catch (error) {
+      return { ...report, status: 'unavailable', detail: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   private async mcpTool(entry: Entry, connectionId: string, toolName: string): Promise<McpToolSnapshot> {
     if (!this.options.mcpTool) throw new Error('MCP discovery unavailable');
     await entry.files!.checkScope();
     this.check(entry);
-    const tool = await this.options.mcpTool(entry.view.scope, entry.view.definition.projectId, entry.files!.scopeIdentity, connectionId, toolName);
+    const tool = await this.options.mcpTool(entry.view.scope, entry.view.definition.projectId, entry.files!.scopeIdentity, connectionId, toolName, pinnedConnections(entry));
     await entry.files!.checkScope();
     this.check(entry);
     return tool;
@@ -284,7 +298,7 @@ export class WorkflowBuilderService {
           if (path === 'mcp-tools.json') {
             await entry.files!.checkScope();
             live();
-            const catalogue = await this.options.mcpCatalogue?.(entry.view.scope, entry.view.definition.projectId, entry.files!.scopeIdentity)
+            const catalogue = await this.options.mcpCatalogue?.(entry.view.scope, entry.view.definition.projectId, entry.files!.scopeIdentity, pinnedConnections(entry))
               ?? { scope: entry.view.scope, scopeIdentity: entry.files!.scopeIdentity, connections: [], tools: [], errors: [] };
             await entry.files!.checkScope();
             live();
@@ -292,6 +306,11 @@ export class WorkflowBuilderService {
             const content = JSON.stringify(catalogue);
             if (Buffer.byteLength(content) > 192_000) throw new Error('MCP tool catalogue is too large');
             return content;
+          }
+          if (path === 'mcp-drift.json') {
+            const steps = await Promise.all(entry.view.definition.steps.flatMap(step => step.kind !== 'mcp' || step.tool.connectionId === 'unselected' ? [] : [this.mcpDrift(entry, step)]));
+            live();
+            return JSON.stringify({ steps });
           }
           if (path.startsWith('mcp-tools/')) {
             const match = mcpToolPath.exec(path);

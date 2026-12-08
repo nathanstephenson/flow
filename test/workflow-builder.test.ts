@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, linkSync, renameSync, realpathSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { BackendCreateOptions, BackendSession } from '../src/backend/types.ts';
 import type { McpToolSnapshot, WorkflowDefinition } from '../src/protocol/workflows.ts';
 import { WorkflowBuilderService, type WorkflowBuilderServiceOptions } from '../src/daemon/workflow-builder.ts';
@@ -354,6 +355,41 @@ it('compact MCP references prefer the current host snapshot while full original 
     assert.deepEqual(f.service.view(view.id).definition, { ...initial, steps: [{ ...initial.steps[0]!, tool: current }] });
     await capabilities.write(JSON.stringify(initial));
     assert.deepEqual(f.service.view(view.id).definition, initial);
+  } finally { await f.cleanup(); }
+});
+
+it('reports drift of pinned MCP tools and discovers only the connections the definition pinned', async () => {
+  const pinned = { connectionId: 'manual', connectionName: 'Manual', identity: 'a'.repeat(64), serverIdentity: 'b'.repeat(64), toolName: 'lookup', inputSchema: { type: 'object', required: ['q'] } };
+  const same = { ...pinned, toolName: 'same' };
+  const moved = { ...pinned, toolName: 'moved' };
+  const gone = { ...pinned, connectionId: 'removed', toolName: 'gone' };
+  const live = { ...pinned, serverIdentity: 'c'.repeat(64), inputSchema: { type: 'object', required: ['q', 'team'] } };
+  const base = mcp([live, same, { ...moved, identity: 'd'.repeat(64) }]);
+  const seen: Array<readonly string[]> = [];
+  const f = fixture({
+    mcpCatalogue: (scope, projectId, scopeIdentity, connections) => { seen.push(connections); return base.mcpCatalogue!(scope, projectId, scopeIdentity, connections); },
+    mcpTool: (scope, projectId, scopeIdentity, connectionId, toolName, connections) => { seen.push(connections); return base.mcpTool!(scope, projectId, scopeIdentity, connectionId, toolName, connections); },
+  });
+  try {
+    const step = (tool: McpToolSnapshot) => ({ id: tool.toolName, name: tool.toolName, kind: 'mcp' as const, tool });
+    const initial = { ...valid(), steps: [pinned, same, moved, gone].map(step) };
+    const view = await f.service.create({ definition: initial });
+    f.service.message(view.id, 'Scheduled launch failed: MCP tool or schema changed');
+    const capabilities = f.sessions[0]!.options.workflowBuilder!;
+    assert.ok(capabilities.instructions.includes('mcp-drift.json'));
+    const report = (toolName: string, connectionId = 'manual') => ({ stepId: toolName, stepName: toolName, connectionId, toolName });
+    assert.deepEqual(JSON.parse(await capabilities.read('mcp-drift.json')), { steps: [
+      { ...report('lookup'), status: 'drifted', detail: 'lookup differs at serverIdentity, inputSchema.required.1' },
+      { ...report('same'), status: 'current' },
+      { ...report('moved'), status: 'drifted', detail: 'MCP Connection configuration changed' },
+      { ...report('gone', 'removed'), status: 'unavailable', detail: 'Unknown MCP tool' },
+    ] });
+    await capabilities.read('mcp-tools.json');
+    assert.ok(seen.length === 5 && seen.every(connections => isDeepStrictEqual(connections, ['manual', 'removed'])));
+    const { connectionId, identity, serverIdentity, toolName } = live;
+    await capabilities.write(JSON.stringify({ ...initial, steps: [{ ...initial.steps[0]!, tool: { connectionId, identity, serverIdentity, toolName } }, ...initial.steps.slice(1)] }));
+    assert.deepEqual((f.service.view(view.id).definition.steps[0] as Extract<WorkflowDefinition['steps'][number], { kind: 'mcp' }>).tool, live);
+    assert.equal(JSON.parse(await capabilities.read('mcp-drift.json')).steps[0].status, 'current');
   } finally { await f.cleanup(); }
 });
 

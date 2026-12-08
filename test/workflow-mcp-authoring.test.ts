@@ -110,6 +110,19 @@ test('metadata exposes all connections; discovery selects only one; catalogue se
   } finally { await f.cleanup(); }
 });
 
+test('pinned connections are discovered for catalogue and tool reads; other manual connections stay closed', async () => {
+  const f = fixture([connection(), connection('manual', false), connection('other', false)]);
+  try {
+    await assert.rejects(f.service.tool(undefined, 'manual', 'read'), /not discovered/);
+    const tool = await f.service.tool(undefined, 'manual', 'read', undefined, ['manual']);
+    assert.equal(tool.identity, connectionIdentity(connection('manual', false)));
+    const catalogue = await f.service.catalogue(undefined, undefined, ['manual']);
+    assert.deepEqual(catalogue.tools.map(tool => tool.connectionId), ['default', 'manual']);
+    await assert.rejects(f.service.tool(undefined, 'other', 'read', undefined, ['manual']), /not discovered/);
+    assert.ok(!f.starts.some(start => start.id === 'other'));
+    await until(() => !f.service.hasActiveWork());
+  } finally { await f.cleanup(); }
+});
 test('opted-in Projects use canonical Scope; no Agent Session is needed; invalid Projects never start a client', async () => {
   const f = fixture();
   try {

@@ -354,7 +354,7 @@ export function AppShell() {
            * the handle itself is the affordance.
            */}
           <SidebarTrigger className="mobile-rail-trigger absolute z-30 lg:hidden" />
-          {route.spend ? <SpendPage /> : route.pullRequests ? <PullRequestsPage project={route.project} pullRequest={route.pullRequest} drafts={drafts} onNavigate={openPullRequests} onSession={focus} /> : route.schedules ? <WorkflowSchedulesPage scheduleId={route.scheduleId} occurrenceId={route.occurrenceId} onNavigate={openSchedules} onSession={focus} /> : focusedId === undefined ? (
+          {route.spend ? <SpendPage /> : route.pullRequests ? <PullRequestsPage project={route.project} pullRequest={route.pullRequest} drafts={drafts} onNavigate={openPullRequests} onSession={focus} /> : route.schedules ? <WorkflowSchedulesPage scheduleId={route.scheduleId} occurrenceId={route.occurrenceId} onNavigate={openSchedules} onSession={focus} onOpenWorkflows={() => openSettings("workflows")} /> : focusedId === undefined ? (
             /*
              * The New Agent Session view *is* the empty state — nothing focused and "you are
              * starting one" were always the same moment. Held back until the auto-open rule above has

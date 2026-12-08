@@ -13,6 +13,7 @@ import { useHost } from "../host.tsx";
 import { useBranches } from "../branches.ts";
 import { workflowApi, useWorkflowResource } from "./workflow-api.ts";
 import { useScheduleMutation } from "./use-schedule-mutation.ts";
+import { requestWorkflowRepair, workflowRepair } from "../workflow-repair.ts";
 import { initialValue, ValueEditor } from "./workflow-editors.tsx";
 import { WorkflowExecutionInspector } from "./workflow-execution-inspector.tsx";
 import { SettingsGroup } from "./settings-parts.tsx";
@@ -38,13 +39,14 @@ type SchedulePageProps = {
   occurrenceId?: string | undefined;
   onNavigate: (scheduleId?: string, occurrenceId?: string) => void;
   onSession: (id: string) => void;
+  onOpenWorkflows: () => void;
 };
 
 export function WorkflowSchedulesPage(props: SchedulePageProps) {
   return <SchedulesView key={`${props.scheduleId ?? ""}/${props.occurrenceId ?? ""}`} {...props} />;
 }
 
-function SchedulesView({ scheduleId, occurrenceId, onNavigate, onSession }: SchedulePageProps) {
+function SchedulesView({ scheduleId, occurrenceId, onNavigate, onSession, onOpenWorkflows }: SchedulePageProps) {
   const list = useWorkflowResource<{ schedules: WorkflowSchedule[]; cleanupWarnings: unknown[] }>(base);
   const saved = useWorkflowResource<{ schedule: WorkflowSchedule }>(
     scheduleId ? `${base}/${encodeURIComponent(scheduleId)}` : undefined,
@@ -94,7 +96,7 @@ function SchedulesView({ scheduleId, occurrenceId, onNavigate, onSession }: Sche
             }}
           />
         ) : occurrenceId ? (
-          <OccurrenceDetail id={occurrenceId} onSession={onSession} />
+          <OccurrenceDetail id={occurrenceId} onSession={onSession} onOpenWorkflows={onOpenWorkflows} />
         ) : schedule ? (
           <ScheduleDetail
             schedule={schedule}
@@ -613,7 +615,7 @@ function History({ scheduleId, onOpen }: { scheduleId?: string; onOpen: (id: str
   );
 }
 
-function OccurrenceDetail({ id, onSession }: { id: string; onSession: (id: string) => void }) {
+function OccurrenceDetail({ id, onSession, onOpenWorkflows }: { id: string; onSession: (id: string) => void; onOpenWorkflows: () => void }) {
   const path = `/api/workflow-occurrences/${encodeURIComponent(id)}`;
   const resource = useWorkflowResource<{ occurrence: WorkflowOccurrence }>(path);
   const occurrence = resource.data?.occurrence;
@@ -621,6 +623,7 @@ function OccurrenceDetail({ id, onSession }: { id: string; onSession: (id: strin
     occurrence?.executionId ? `${path}/execution` : undefined,
   );
   const { error, busy, mutate } = useScheduleMutation();
+  const repair = occurrence && workflowRepair(occurrence);
   return (
     <section className="grid min-w-0 gap-3" aria-label="Scheduled occurrence">
       {(resource.error || view.error || error) && (
@@ -639,6 +642,18 @@ function OccurrenceDetail({ id, onSession }: { id: string; onSession: (id: strin
           <p className="break-all text-sm">Scope: {occurrence.scope ?? occurrence.settings.projectId}</p>
           {occurrence.outcome && <p role="status">{occurrence.outcome}</p>}
           {occurrence.warning && <p role="status">{occurrence.warning}</p>}
+          {repair && (
+            <Button
+              variant="outline"
+              className="justify-self-start"
+              onClick={() => {
+                requestWorkflowRepair(repair);
+                onOpenWorkflows();
+              }}
+            >
+              Fix with builder agent
+            </Button>
+          )}
           {occurrence.association === "failed" && (
             <Button
               disabled={busy}

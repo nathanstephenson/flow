@@ -18,9 +18,9 @@ export type WorkflowMcpDiscovery = { tools: McpToolListing[]; errors: McpToolDis
 export interface WorkflowMcpAuthoring {
   connections(projectId?: string): WorkflowMcpConnections | Promise<WorkflowMcpConnections>;
   discover(projectId: string | undefined, connectionId: string, refresh?: boolean): Promise<WorkflowMcpDiscovery>;
-  catalogue(projectId?: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>): Promise<WorkflowMcpCatalogue>;
+  catalogue(projectId?: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>, pinned?: readonly string[]): Promise<WorkflowMcpCatalogue>;
   /** One full snapshot from the discovery cache. Discovers again when the cached entry has expired. */
-  tool(projectId: string | undefined, connectionId: string, toolName: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>): Promise<McpToolSnapshot>;
+  tool(projectId: string | undefined, connectionId: string, toolName: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>, pinned?: readonly string[]): Promise<McpToolSnapshot>;
   hasActiveWork(): boolean;
   shutdown(): Promise<void>;
 }

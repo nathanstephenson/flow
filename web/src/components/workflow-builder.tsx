@@ -7,6 +7,7 @@ import { initialWorkflowEffort } from "../../../src/client/model-choices.ts";
 import type { ComposerActions } from "../composer-actions.ts";
 import { useDraftStash } from "../drafts.ts";
 import { useHost } from "../host.tsx";
+import { clearWorkflowRepair, pendingWorkflowRepair } from "../workflow-repair.ts";
 import { useModelCatalogue } from "../models.ts";
 import type { Chrome } from "../store/contract.ts";
 import { createWorkflowBuilderTranscript } from "../store/workflow-builder-view.ts";
@@ -41,6 +42,11 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
   const key = `workflow builder ${definition.id}`;
   const drafts = useDraftStash([key]);
   const [transcript] = useState(() => createWorkflowBuilderTranscript(key));
+  const [seed] = useState(() => {
+    const repair = pendingWorkflowRepair();
+    return repair?.workflowId === definition.id ? { text: repair.text, attachments: [] } : undefined;
+  });
+  useEffect(clearWorkflowRepair, []);
   const running = view?.status === "running" || !!view?.stopping;
   const changed = baseline.current !== undefined && JSON.stringify(definition) !== baseline.current;
   const hasDraft = view && JSON.stringify(view.definition) !== baseline.current;
@@ -179,7 +185,7 @@ export function WorkflowBuilder({ definition, onApply, onClose }: {
     </header>
     <div data-pane="" className="relative grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)]" role="log" aria-label="Builder conversation">
       <TranscriptView view={transcript.view} query="" />
-      <Composer id={key} chrome={chrome} actions={actions} drafts={drafts}
+      <Composer id={key} chrome={chrome} actions={actions} drafts={drafts} seed={seed}
         inputLabel="Builder message" placeholder="Describe the workflow you want to build or change…"
         unavailable={unavailable} controls={{ branches: false, permissions: false, disabled: busy || loading || !!view }}
         attachmentsEnabled={false} skillsEnabled={false} abortDisabled={busy || !!view?.stopping}

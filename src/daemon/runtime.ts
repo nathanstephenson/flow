@@ -112,8 +112,8 @@ export async function startRuntime(options: {
       validateDefinition: definition => workflowExecutions!.validateDefinitionCredentials(definition),
       workflowCatalogue: () => workflowCatalogue(workflows),
       workflowDefinition: id => { try { return workflows.getDefinition(id); } catch { return undefined; } },
-      mcpCatalogue: (scope, projectId, scopeIdentity) => workflowMcpAuthoring!.catalogue(projectId, { scope, scopeIdentity }),
-      mcpTool: (scope, projectId, scopeIdentity, connectionId, toolName) => workflowMcpAuthoring!.tool(projectId, connectionId, toolName, { scope, scopeIdentity }),
+      mcpCatalogue: (scope, projectId, scopeIdentity, pinned) => workflowMcpAuthoring!.catalogue(projectId, { scope, scopeIdentity }, pinned),
+      mcpTool: (scope, projectId, scopeIdentity, connectionId, toolName, pinned) => workflowMcpAuthoring!.tool(projectId, connectionId, toolName, { scope, scopeIdentity }, pinned),
     });
     try {
       const schedules = new WorkflowScheduleStore(root);

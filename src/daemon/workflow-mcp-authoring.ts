@@ -80,10 +80,10 @@ export class WorkflowMcpAuthoringService implements WorkflowMcpAuthoring {
     });
   }
 
-  tool(projectId: string | undefined, connectionId: string, toolName: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>): Promise<McpToolSnapshot> {
+  tool(projectId: string | undefined, connectionId: string, toolName: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>, pinned: readonly string[] = []): Promise<McpToolSnapshot> {
     return this.bounded(async deadline => {
       if (!validMcpToolName(toolName)) throw new Error('Invalid MCP tool name');
-      const result = await this.discoverWithin(projectId, connectionId, false, deadline, expectedScope, true);
+      const result = await this.discoverWithin(projectId, connectionId, false, deadline, expectedScope, !pinned.includes(connectionId));
       const found = result.tools.find(tool => tool.snapshot.toolName === toolName);
       if (!found) throw new UnknownMcpTool('Unknown MCP tool');
       return this.redact(structuredClone(found.snapshot));
@@ -109,18 +109,18 @@ export class WorkflowMcpAuthoringService implements WorkflowMcpAuthoring {
     return result;
   }
 
-  catalogue(projectId?: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>): Promise<WorkflowMcpCatalogue> {
-    return this.bounded(deadline => this.catalogueWithin(projectId, expectedScope, deadline));
+  catalogue(projectId?: string, expectedScope?: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'>, pinned: readonly string[] = []): Promise<WorkflowMcpCatalogue> {
+    return this.bounded(deadline => this.catalogueWithin(projectId, expectedScope, deadline, pinned));
   }
 
-  private async catalogueWithin(projectId: string | undefined, expectedScope: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'> | undefined, deadline: number): Promise<WorkflowMcpCatalogue> {
+  private async catalogueWithin(projectId: string | undefined, expectedScope: Pick<WorkflowMcpCatalogue, 'scope' | 'scopeIdentity'> | undefined, deadline: number, pinned: readonly string[]): Promise<WorkflowMcpCatalogue> {
     const scope = await this.scope(projectId);
     this.checkDeadline(deadline);
     if (expectedScope && (scope.path !== expectedScope.scope || scope.identity !== expectedScope.scopeIdentity))
       throw new Error('MCP authoring Scope changed. Close and reopen the builder.');
     const metadata = this.metadata(scope.path);
     const generation = this.generation;
-    const selected = this.options.config.mcpConnections().filter(connection => connection.enabledByDefault || this.entries.has(this.key(scope, connection)));
+    const selected = this.options.config.mcpConnections().filter(connection => connection.enabledByDefault || pinned.includes(connection.id) || this.entries.has(this.key(scope, connection)));
     const results = await Promise.all(selected.map(async connection => {
       try { return { connection, discovery: await this.request(scope, connection, deadline, generation) }; }
       catch (error) { return { connection, error: this.safeError(error).message }; }
