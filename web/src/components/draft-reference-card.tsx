@@ -92,7 +92,7 @@ export function DraftReferenceCard({ reference, compact = false, onEdit, onRemov
   );
 }
 
-export function TextWithReferences({ text }: { text: string }) {
+export function TextWithReferences({ text, query = "", compact = true }: { text: string; query?: string; compact?: boolean }) {
   const parts = useMemo(() => {
     const found: (DraftReference | string)[] = [];
     let at = 0;
@@ -104,6 +104,6 @@ export function TextWithReferences({ text }: { text: string }) {
     return found.filter(part => typeof part !== "string" || part.trim() !== "");
   }, [text]);
   return parts.map((part, index) => typeof part === "string"
-    ? <Markdown key={index} blocks={parseMarkdown(part.trim())} query="" />
-    : <DraftReferenceCard key={index} reference={part} compact />);
+    ? <Markdown key={index} blocks={parseMarkdown(part.trim())} query={query} />
+    : <DraftReferenceCard key={index} reference={part} compact={compact} />);
 }
