@@ -54,8 +54,9 @@ Questions are ordinary assistant text, not Enquiries requiring a second composer
 The sidebar reuses the existing transcript view and Composer through a bounded, ephemeral snapshot
 adapter, not an Agent Session registry entry or durable Presentation Transcript. It shows Model,
 Effort and available Context usage, but no Branch or Permissions indicators, Attachments, Skills,
-or Commands. Model and Effort are selected before starting, then remain fixed. Narrow editors
-stack graph and inspector; mobile Editor/Builder switching keeps the conversation and Draft mounted.
+or Commands. Model and Effort are selected before starting, then remain fixed. The step inspector
+and the builder are tabs of one side panel beside the graph; a tab switch keeps the conversation and
+Draft mounted. Narrow editors show the graph or the side panel.
 
 Linux reference reads walk descriptor-relative `/proc/self/fd` paths. macOS 11+ uses a feature-probed
 `O_NOFOLLOW_ANY` guard and a disposable, builtin-only reader process: its cwd is checked against the

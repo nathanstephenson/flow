@@ -1,42 +1,26 @@
 .workflow-editor {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-}
-.workflow-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  height: clamp(600px, calc(100dvh - 220px), 1000px);
-  min-width: 0;
-  min-height: 0;
-}
-.workflow-layout[data-builder-open="true"] {
-  grid-template-columns: minmax(0, 1fr) clamp(360px, 34%, 480px);
-}
-.workflow-editor-pane {
   container: workflow-editor / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   min-width: 0;
+  gap: 12px;
+}
+.workflow-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+.workflow-side__panel {
+  flex: 1 1 0;
   min-height: 0;
   overflow: auto;
 }
-.workflow-editor-pane > * {
-  flex-shrink: 0;
+.workflow-side__panel > .workflow-inspector {
+  min-height: 100%;
 }
-.workflow-builder-sidebar {
-  height: 100%;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-.workflow-layout > [hidden] {
-  display: none;
-}
-.workflow-header,
-.workflow-toolbar {
+.workflow-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -50,9 +34,9 @@
 .workflow-workspace {
   display: grid;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(440px, 540px);
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 42%, 540px);
   gap: 12px;
-  height: clamp(440px, calc(100dvh - 300px), 820px);
+  height: clamp(440px, calc(80dvh - 215px), 900px);
 }
 .workflow-canvas {
   height: 480px;
@@ -63,7 +47,6 @@
 }
 .workflow-inspector {
   grid-template-columns: minmax(0, 1fr);
-  overflow: auto;
   min-width: 0;
   align-content: start;
 }
@@ -191,6 +174,8 @@
   .workflow-metadata {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+@container workflow-editor (max-width: 720px) {
   .workflow-workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(240px, 1fr) minmax(280px, 1fr);
@@ -203,11 +188,6 @@
   }
 }
 @media (max-width: 1023px) {
-  .workflow-layout,
-  .workflow-layout[data-builder-open="true"] {
-    grid-template-columns: minmax(0, 1fr);
-    height: max(480px, calc(100dvh - 240px));
-  }
   .workflow-metadata {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -217,12 +197,12 @@
     min-height: 420px;
   }
   .workflow-workspace .workflow-canvas,
-  .workflow-workspace .workflow-inspector {
+  .workflow-workspace .workflow-side {
     width: 100%;
     height: 100%;
     max-height: none;
   }
-  .workflow-workspace[data-mobile-view="graph"] .workflow-inspector,
+  .workflow-workspace[data-mobile-view="graph"] .workflow-side,
   .workflow-workspace[data-mobile-view="inspector"] .workflow-canvas {
     display: none;
   }

@@ -165,22 +165,19 @@ export function WorkflowBuilder({ definition, live, onApply, onClose }: {
 
   return <section className="flex h-full min-h-0 min-w-0 flex-col" aria-label="Workflow builder agent">
     <header className="shrink-0 space-y-2 border-b p-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Builder agent</h3>
-        <Button size="sm" variant="ghost" onClick={() => {
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" disabled={!hasDraft || running || busy || changed} onClick={() => void apply()}>Apply draft to editor</Button>
+        {view?.spend && <span className="text-xs text-muted-foreground">Spend: ${view.spend.costUSD.toFixed(4)}</span>}
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => {
           if (id.current) void workflowApi(`/api/workflow-builders/${id.current}`, "DELETE").catch(() => {});
           onClose(id.current);
         }}>Close builder</Button>
       </div>
-      <p className="text-xs text-muted-foreground">Edits only its private workflow.json, with real MCP tool schemas available. Apply here, then Save workflow in the editor.</p>
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">Read Scope and safety</summary>
+        <p className="mt-1">Edits only its private workflow.json, with real MCP tool schemas available. Apply here, then Save workflow in the editor.</p>
         <p className="mt-1 break-all">{view?.scope ?? definition.projectId ?? "The Project Root (or Flow’s starting directory)"}. No shell, external MCP calls, Subagents, Skills, or Attachments. MCP discovery is host-owned; configured stdio servers may start in the authoring Scope under the current isolation policy. Closing discards this conversation. Model and Effort are fixed after starting.</p>
       </details>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={!hasDraft || running || busy || changed} onClick={() => void apply()}>Apply draft to editor</Button>
-        {view?.spend && <span className="text-xs text-muted-foreground">Spend: ${view.spend.costUSD.toFixed(4)}</span>}
-      </div>
       {hasDraft && <details className="rounded-lg border p-2">
         <summary className="cursor-pointer text-xs font-medium">Review draft · {view.definition.steps.length} steps</summary>
         <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{JSON.stringify(view.definition, null, 2)}</pre>
