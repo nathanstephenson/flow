@@ -55,7 +55,7 @@ test("a sandbox TypeScript Workflow step compiles with the provider's guest comp
     } finally { await sandbox.close(); }
   };
   assert.equal(await run(join(f.state, "typescript/tsc")), 42);
-  await assert.rejects(run("/missing/tsc"), /ENOENT/);
+  await assert.rejects(run("/missing/tsc"), /TypeScript compiler is unavailable/);
 });
 
 test("a sandbox direct MCP Workflow Step calls its tool through the session's worker", async (t) => {

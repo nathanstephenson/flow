@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { constants, mkdirSync, openSync, closeSync, readFileSync, fstatSync, writeFileSync, realpathSync } from 'node:fs';
+import { constants, existsSync, mkdirSync, openSync, closeSync, readFileSync, fstatSync, writeFileSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { API, flattenDiagnosticMessage, ModuleKind, ScriptTarget } from 'typescript/sync';
@@ -76,6 +76,7 @@ function shell(request: { scope: string; command?: string; input: unknown; secre
 function compile(compilerPath: string, code: string, inputType: string, outputType: string, names: string[]) {
   if (code.length > LIMIT) throw new Error('Code limit exceeded');
   const source = `declare const input: ${inputType};\ndeclare const secrets: {${names.map(name => `${JSON.stringify(name)}: string`).join(';')}};\ndeclare const fs: { readText(path: string): Promise<string>; writeText(path: string, text: string): Promise<void>; mkdir(path: string): Promise<void> };\ndeclare function fetch(url: string, options?: {method?: string; headers?: Record<string,string>; body?: string}): Promise<{status: number; ok: boolean; body: string; text(): Promise<string>; json(): Promise<unknown>}>;\nasync function main(): Promise<${outputType}> {\n${code}\n}\nmain();`;
+  if (!existsSync(compilerPath)) throw new Error('TypeScript compiler is unavailable');
   const api = new API({ cwd: '/', tsserverPath: compilerPath });
   try {
     const snapshot = api.createSnapshot({
