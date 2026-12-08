@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { WHISPER_MODELS, type DictationEngine, type DictationStatus, type WhisperModel } from "../../../src/protocol/settings.ts";
+import { WHISPER_MODEL_FILES, WHISPER_MODELS, type DictationEngine, type DictationStatus, type WhisperModel } from "../../../src/protocol/settings.ts";
 import { useHost } from "@/host.tsx";
 import { dictationAvailable } from "@/dictation.ts";
 import { SaveRow, SettingsFact, SettingsGroup, useSaveSettings } from "@/components/settings-parts.tsx";
@@ -13,12 +13,7 @@ const ENGINES: Record<DictationEngine, string> = {
   whisper: "whisper.cpp on this Session Host",
 };
 
-const MODELS: Record<WhisperModel, string> = {
-  tiny: "tiny.en — 75 MB",
-  base: "base.en — 142 MB",
-  small: "small.en — 466 MB",
-  medium: "medium.en — 1.5 GB",
-};
+const modelLabel = (model: WhisperModel) => `${model}.en — ${WHISPER_MODEL_FILES[model].size}`;
 
 export function DictationSettings() {
   const { config, refresh } = useHost();
@@ -69,11 +64,11 @@ export function DictationSettings() {
         <>
           <Select value={model} disabled={saving} onValueChange={(next) => setModel(next as WhisperModel)}>
             <SelectTrigger className="w-full sm:max-w-sm" aria-label="Whisper model">
-              <SelectValue>{MODELS[model]}</SelectValue>
+              <SelectValue>{modelLabel(model)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {WHISPER_MODELS.map((key) => (
-                <SelectItem key={key} value={key}>{MODELS[key]}</SelectItem>
+                <SelectItem key={key} value={key}>{modelLabel(key)}</SelectItem>
               ))}
             </SelectContent>
           </Select>

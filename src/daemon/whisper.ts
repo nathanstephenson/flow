@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 
-import type { DictationSettings, DictationStatus, WhisperModel } from "../protocol/settings.ts";
+import { WHISPER_MODEL_FILES, type DictationSettings, type DictationStatus, type WhisperModel } from "../protocol/settings.ts";
 import { findExecutable } from "../workflows/runtime-settings.ts";
 
 export type WhisperOptions = {
@@ -19,14 +19,7 @@ export type WhisperOptions = {
 
 export class WhisperNotReady extends Error {}
 
-const QUANTIZED: Record<WhisperModel, string> = {
-  tiny: "ggml-tiny.en-q5_1.bin",
-  base: "ggml-base.en-q5_1.bin",
-  small: "ggml-small.en-q5_1.bin",
-  medium: "ggml-medium.en-q5_0.bin",
-};
-
-const huggingFace = (model: WhisperModel) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${QUANTIZED[model]}`;
+const huggingFace = (model: WhisperModel) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL_FILES[model].file}`;
 
 export class WhisperService {
   private readonly options: WhisperOptions;
@@ -81,7 +74,7 @@ export class WhisperService {
     const name = settings.model ?? "base";
     const models = join(this.options.stateRoot, "whisper");
     removeStaleModels(models);
-    const model = join(models, QUANTIZED[name]);
+    const model = join(models, WHISPER_MODEL_FILES[name].file);
     if (!existsSync(model)) {
       this.state = { state: "downloading" };
       await download((this.options.modelUrl ?? huggingFace)(name), model);
@@ -134,7 +127,7 @@ export class WhisperService {
 
 function removeStaleModels(directory: string): void {
   if (!existsSync(directory)) return;
-  const current = new Set(Object.values(QUANTIZED));
+  const current = new Set(Object.values(WHISPER_MODEL_FILES).map(({ file }) => file));
   for (const file of readdirSync(directory)) if (!current.has(file)) rmSync(join(directory, file), { force: true });
 }
 
