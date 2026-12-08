@@ -60,7 +60,7 @@ describe("whisper dictation", () => {
   it("downloads the model, starts whisper-server and transcribes through it", async () => {
     await service.restart({ engine: "whisper" });
     assert.deepEqual(service.status(), { state: "ready" });
-    assert.equal(readFileSync(join(root, "whisper", "ggml-base.en.bin"), "utf8"), "base-model");
+    assert.equal(readFileSync(join(root, "whisper", "ggml-base.en-q5_1.bin"), "utf8"), "base-model");
     assert.equal(await service.transcribe(Buffer.from("spoken words"), "audio/wav"), "base-model heard speech");
     assert.equal(await service.transcribe(Buffer.from("spoken words"), "audio/wav", "earlier text"), "base-model heard speech after earlier text");
     service.stop();
@@ -76,10 +76,21 @@ describe("whisper dictation", () => {
     executable(join(bin, "whisper-server"), fakeWhisperServer);
     await service.restart({ engine: "whisper", model: "tiny" });
     assert.deepEqual(service.status(), { state: "failed", reason: "Model download failed (404)" });
-    assert.equal(existsSync(join(root, "whisper", "ggml-tiny.en.bin")), false);
+    assert.equal(existsSync(join(root, "whisper", "ggml-tiny.en-q5_1.bin")), false);
 
     await service.restart({ engine: "whisper", whisperServer: join(root, "missing") });
     assert.equal(service.status().state, "failed");
+  });
+
+  it("removes models that are no longer in the model list", async () => {
+    const models = join(root, "whisper");
+    mkdirSync(models, { recursive: true });
+    writeFileSync(join(models, "ggml-base.en.bin"), "old");
+    writeFileSync(join(models, "ggml-small.en-q5_1.bin"), "small-model");
+    await service.restart({ engine: "whisper" });
+    assert.deepEqual(service.status(), { state: "ready" });
+    assert.equal(existsSync(join(models, "ggml-base.en.bin")), false);
+    assert.equal(existsSync(join(models, "ggml-small.en-q5_1.bin")), true);
   });
 
   it("does nothing unless the engine is whisper", async () => {
