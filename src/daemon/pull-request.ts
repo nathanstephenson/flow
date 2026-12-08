@@ -1,5 +1,5 @@
 import { api, connection, gh, page, type Connection, type Gh } from "./github.ts";
-import { githubRepository, localRepository, mergeMethods, mergeSettingsFields, pullRequestByNumber, resolvePullRequest, resolveRepository, writers, type MergeSettings, type ResolvedPullRequest } from "./repository.ts";
+import { githubRepository, localRepository, mergeMethods, mergeSettingsFields, checks, completed, pullRequestByNumber, resolvePullRequest, resolveRepository, writers, type Counts, type MergeSettings, type ResolvedPullRequest } from "./repository.ts";
 import { cleanStack } from "./stack.ts";
 import { pushTarget, remoteHead } from "./push.ts";
 import { localStack, stackParent } from "./stack-metadata.ts";
@@ -10,14 +10,14 @@ import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequest
 const commentFields = "id author{login} body url createdAt";
 const threadFields = "id path line diffSide isOutdated isResolved viewerCanReply viewerCanResolve viewerCanUnresolve";
 const threadCommentFields = `${commentFields} diffHunk state`;
-const checkFields = "... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}";
-const detailsQuery = `query($id:ID!){node(id:$id){... on PullRequest{id number url title body state isDraft reviewDecision updatedAt author{login} headRefName headRefOid headRepository{id nameWithOwner} baseRefName mergeable mergeStateStatus locked repository{${mergeSettingsFields}} comments(first:100){nodes{${commentFields}} ${page}} reviews(first:100){nodes{${commentFields} state} ${page}} reviewThreads(first:100){nodes{${threadFields} comments(first:100){nodes{${threadCommentFields}} ${page}}} ${page}} commits(last:1){nodes{commit{statusCheckRollup{id contexts(first:100){nodes{${checkFields}} ${page}}}}}}}}}`;
+const checkFields = "... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state targetUrl}";
+const detailsQuery = `query($id:ID!){node(id:$id){... on PullRequest{id number url title body state isDraft reviewDecision updatedAt author{login} headRefName headRefOid headRepository{id nameWithOwner} baseRefName mergeable mergeStateStatus locked repository{${mergeSettingsFields}} comments(first:100){nodes{${commentFields}} ${page}} reviews(first:100){nodes{${commentFields} state} ${page}} reviewThreads(first:100){nodes{${threadFields} comments(first:100){nodes{${threadCommentFields}} ${page}}} ${page}} commits(last:1){nodes{commit{statusCheckRollup{id state contexts(first:100){checkRunCountsByState{state count} statusContextCountsByState{state count} nodes{${checkFields}} ${page}}}}}}}}}`;
 
 type Comment = Omit<PullRequestComment, "author"> & { author: { login: string } | null };
 type ThreadNode = Omit<PullRequestThread, "comments" | "diffHunk" | "side" | "pending"> & { diffSide: DiffSide; comments: Connection<ThreadComment> };
 type ThreadComment = Comment & { diffHunk: string; state: string };
-type CheckNode = { name?: string; context?: string; status?: string; conclusion?: string | null; state?: string; detailsUrl?: string | null; targetUrl?: string | null };
-type DetailsNode = Omit<PullRequestDetails, "repo" | "author" | "headRepository" | "viewerCanComment" | "mergeMethods" | "checks" | "comments" | "reviews" | "threads" | "pendingReviewId"> & {
+type CheckNode = { databaseId?: number; name?: string; context?: string; status?: string; conclusion?: string | null; state?: string; detailsUrl?: string | null; targetUrl?: string | null; checkSuite?: { workflowRun: { workflow: { name: string } } | null } };
+type DetailsNode = Omit<PullRequestDetails, "repo" | "author" | "headRepository" | "viewerCanComment" | "mergeMethods" | "checks" | "checksState" | "checksCompleted" | "comments" | "reviews" | "threads" | "pendingReviewId"> & {
   author: { login: string } | null;
   headRepository: { id: string; nameWithOwner: string } | null;
   locked: boolean;
@@ -25,7 +25,7 @@ type DetailsNode = Omit<PullRequestDetails, "repo" | "author" | "headRepository"
   comments: Connection<Comment>;
   reviews: Connection<Comment & { state: string }>;
   reviewThreads: Connection<ThreadNode>;
-  commits: { nodes: { commit: { statusCheckRollup: { id: string; contexts: Connection<CheckNode> } | null } }[] };
+  commits: { nodes: { commit: { statusCheckRollup: { id: string; state: string; contexts: Connection<CheckNode> & Counts } | null } }[] };
 };
 
 const comment = (value: Comment): PullRequestComment => ({ ...value, author: value.author?.login ?? "[deleted]" });
@@ -34,6 +34,16 @@ function check(node: CheckNode): PullRequestCheck {
   const url = node.detailsUrl || node.targetUrl || "";
   const ids = /^https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(url);
   return { name: node.name || node.context || "Check", status: node.conclusion || node.state || node.status || "UNKNOWN", url, ...(ids ? { runId: Number(ids[1]), jobId: Number(ids[2]) } : {}) };
+}
+
+function latestChecks(nodes: CheckNode[]): CheckNode[] {
+  const latest = new Map<string, CheckNode>();
+  nodes.forEach((node, index) => {
+    const key = node.databaseId === undefined ? `status:${index}` : `${node.checkSuite?.workflowRun?.workflow.name ?? ""}/${node.name}`;
+    const kept = latest.get(key);
+    if (!kept || kept.databaseId! < node.databaseId!) latest.set(key, node);
+  });
+  return [...latest.values()];
 }
 
 async function details(scope: string, ref: Pick<PullRequestRef, "repo" | "id">, github: Gh): Promise<{ pr: PullRequestDetails; headRepositoryId: string | undefined } | undefined> {
@@ -56,7 +66,9 @@ async function details(scope: string, ref: Pick<PullRequestRef, "repo" | "id">, 
     reviews: allReviews.filter(review => review.state !== "PENDING"),
     threads,
     pendingReviewId: allReviews.find(review => review.state === "PENDING")?.id ?? null,
-    checks: rollup ? (await connection(scope, github, rollup.contexts, rollup.id, "StatusCheckRollup", "contexts", checkFields)).map(check) : [],
+    checks: rollup ? latestChecks(await connection(scope, github, rollup.contexts, rollup.id, "StatusCheckRollup", "contexts", checkFields)).map(check) : [],
+    checksState: checks(rollup),
+    checksCompleted: completed(rollup?.contexts),
   } };
 }
 

@@ -162,6 +162,21 @@ test("parses run and job IDs from GitHub Actions details URLs only", async () =>
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
+test("keeps only the latest run of each check and takes the check state from GitHub", async () => {
+  const path = await scope();
+  try {
+    const run = (databaseId: number, name: string, conclusion: string, workflow = "ci") => ({ databaseId, name, status: "COMPLETED", conclusion, detailsUrl: null, checkSuite: { workflowRun: { workflow: { name: workflow } } } });
+    const pr = await pullRequest(path, ref, mock({ rollupState: "SUCCESS", checkNodes: [
+      run(1, "test", "CANCELLED"), run(3, "test", "SUCCESS"), run(2, "test", "FAILURE"),
+      run(4, "test", "SUCCESS", "other"),
+      { context: "status", state: "SUCCESS", targetUrl: "" },
+    ] }).github);
+    assert.deepEqual(pr?.checks.map(value => value.status), ["SUCCESS", "SUCCESS", "SUCCESS"]);
+    assert.equal(pr?.checksState, "passing");
+    assert.equal(pr?.checksCompleted, 5);
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
 test("handles comment locks and merge permissions", async () => {
   const path = await scope();
   try {
@@ -673,7 +688,7 @@ const repositoryView = (args: string[]) => JSON.stringify(args[2] === "base/repo
   ? { id: "R_base", defaultBranchRef: { name: "main" }, isFork: false }
   : { id: "R_source", defaultBranchRef: { name: "main" }, isFork: true, parent: { name: "repo", owner: { login: "base" } } });
 const entry = { id: "C_one", author: { login: "user" }, body: "![image](url)", url: "url", createdAt: "2025-01-01", diffHunk: "@@ -1 +1 @@" };
-type Options = { list?: object[]; baseOid?: string; candidates?: readonly object[]; fail?: boolean; locked?: boolean; archived?: boolean; permission?: string; state?: string; methods?: MergeMethod[]; headOid?: string; baseBranch?: string; draft?: boolean; elsewhere?: string; threads?: number; checks?: number; checkNodes?: object[]; more?: "comments" | "reviews" | "threads" | "thread" | "checks" | "nested"; threadPr?: string; runSha?: string; log?: string | Error; later?: object; headRepositoryId?: string; pending?: string };
+type Options = { list?: object[]; baseOid?: string; candidates?: readonly object[]; fail?: boolean; locked?: boolean; archived?: boolean; permission?: string; state?: string; methods?: MergeMethod[]; headOid?: string; baseBranch?: string; draft?: boolean; elsewhere?: string; threads?: number; checks?: number; checkNodes?: object[]; rollupState?: string; more?: "comments" | "reviews" | "threads" | "thread" | "checks" | "nested"; threadPr?: string; runSha?: string; log?: string | Error; later?: object; headRepositoryId?: string; pending?: string };
 function mock(options: Options = {}) {
   const mutations: string[][] = [];
   const calls: string[][] = [];
@@ -687,7 +702,7 @@ function mock(options: Options = {}) {
     comments: connection([entry], options.more === "comments"),
     reviews: connection([{ ...entry, state: "APPROVED" }, ...(options.pending ? [{ ...entry, id: options.pending, state: "PENDING" }] : [])], options.more === "reviews"),
     reviewThreads: connection(threads, options.more === "threads" || options.more === "nested"),
-    commits: { nodes: [{ commit: { statusCheckRollup: { id: "rollup", contexts: connection(checks, options.more === "checks") } } }] },
+    commits: { nodes: [{ commit: { statusCheckRollup: { id: "rollup", state: options.rollupState ?? "SUCCESS", contexts: { ...connection(checks, options.more === "checks"), checkRunCountsByState: [{ state: "COMPLETED", count: checks.filter(value => "name" in value).length }], statusContextCountsByState: [{ state: "SUCCESS", count: checks.filter(value => "context" in value).length }] } } } }] },
   };
   let resolved = 0;
   const github: Gh = async (_, args) => {

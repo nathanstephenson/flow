@@ -1,3 +1,4 @@
+import type { CheckStatus } from "./git.ts";
 export type MergeMethod = "MERGE" | "SQUASH" | "REBASE";
 export type PullRequestActionInput = { pr: PullRequestRef; headOid: string; baseBranch: string; method?: MergeMethod };
 export type PullRequestRef = { repo: string; number: number; id: string };
@@ -44,6 +45,8 @@ export type PullRequestDetails = PullRequestRef & {
   viewerCanComment: boolean;
   mergeMethods: MergeMethod[];
   checks: PullRequestCheck[];
+  checksState: CheckStatus;
+  checksCompleted: number;
   comments: PullRequestComment[];
   reviews: PullRequestReview[];
   threads: PullRequestThread[];

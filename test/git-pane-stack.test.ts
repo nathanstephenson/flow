@@ -468,6 +468,7 @@ function prDetails(extra: Record<string, unknown> = {}) {
       { name: "deploy", status: "FAILURE", url: actionsUrl(8, 4), runId: 8, jobId: 4 },
       { name: "external", status: "ERROR", url: "https://ci.example.com/1" },
     ],
+    checksState: "failing", checksCompleted: 5,
     comments: [{ id: "C1", author: "a", body: "first", url: "https://github.com/c1", createdAt: "2025-01-02" }],
     reviews: [{ id: "R1", author: "b", body: "", url: "https://github.com/r1", createdAt: "2025-01-01", state: "APPROVED" }],
     threads: [
