@@ -248,9 +248,6 @@ export default function WorkflowsSettings() {
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Button size="sm" variant={settingsOpen ? "secondary" : "outline"} aria-expanded={settingsOpen} onClick={() => setSettingsOpen((open) => !open)}>
-                Definition settings
-              </Button>
               {mobile && (
                 <div className="flex gap-2" role="group" aria-label="Workflow view">
                   <Button size="sm" variant={workspaceView === "graph" ? "secondary" : "ghost"} aria-pressed={workspaceView === "graph"} onClick={() => setWorkspaceView("graph")}>
@@ -310,8 +307,9 @@ export default function WorkflowsSettings() {
         )}
         {definition && (
           <>
-            {settingsOpen && (
-            <div className="workflow-settings grid gap-3 rounded-lg border p-3">
+            <details className="rounded-lg border p-3" open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-sm font-medium">Definition settings</summary>
+              <div className="mt-3 grid gap-3">
             <div className="workflow-metadata">
               <label className="flex flex-col gap-1">
                 <span className="text-sm font-medium">Name</span>
@@ -430,8 +428,8 @@ export default function WorkflowsSettings() {
                 }
               />
             </details>
-            </div>
-            )}
+              </div>
+            </details>
             {invalid && (
               <p className="text-xs text-destructive" role="alert">
                 {invalid}

@@ -36,7 +36,7 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr) clamp(380px, 42%, 540px);
   gap: 12px;
-  height: clamp(440px, calc(80dvh - 215px), 900px);
+  height: clamp(440px, calc(80dvh - 273px), 900px);
 }
 .workflow-canvas {
   height: 480px;
