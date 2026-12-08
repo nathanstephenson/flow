@@ -53,7 +53,7 @@ export type GitChanges = { files: GitFile[]; commits: string[]; base?: string; f
 export type GitDiff = { text: string } | { binary: true } | { tooLarge: true };
 export type DiffLine = { kind: "added" | "removed" | "context"; text: string; old?: number; new?: number };
 export type DiffHunk = { oldStart: number; oldCount: number; newStart: number; newCount: number; lines: DiffLine[] };
-export type DiffExcerpt = { path: string; view: ChangesView; line: number; deleted: boolean; head: string; hunks: DiffHunk[] };
+export type DiffExcerpt = { path: string; view: ChangesView; branch?: string; line: number; deleted: boolean; head: string; hunks: DiffHunk[] };
 export type TourExcerpt = DiffExcerpt | { problem: string };
 
 export type CheckStatus = "passing" | "failing" | "pending" | "none";

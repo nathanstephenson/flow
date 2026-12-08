@@ -41,7 +41,10 @@ type PullRequestBase = (branch: string) => string | undefined;
 
 async function branchBase(scope: string, pullRequestBase: PullRequestBase | undefined, github: Gh): Promise<string> {
   const current = await head(scope);
-  const branch = current.ok && !current.value.detached ? current.value.name : undefined;
+  return baseOf(scope, current.ok && !current.value.detached ? current.value.name : undefined, pullRequestBase, github);
+}
+
+async function baseOf(scope: string, branch: string | undefined, pullRequestBase: PullRequestBase | undefined, github: Gh): Promise<string> {
   const repository = await resolveRepository(scope, branch, github);
   const stack = branch === undefined ? undefined : await localStack(scope, branch);
   const parent = stack && stackParent(stack, branch!);
@@ -81,6 +84,13 @@ async function blobSize(scope: string, object: string): Promise<number> {
 
 export async function diff(scope: string, view: ChangesView, path: string, pullRequestBase?: PullRequestBase, github: Gh = gh): Promise<GitDiff> {
   return fileDiff(scope, path, view === "branch" ? await branchBase(scope, pullRequestBase, github) : undefined, "HEAD");
+}
+
+export async function branchDiff(scope: string, branch: string, path: string, pullRequestBase?: PullRequestBase, github: Gh = gh): Promise<{ diff: GitDiff; head: string }> {
+  const tip = await run(scope, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`], GIT_READ_TIMEOUT_MS);
+  if (!tip.ok) throw new Error(`The branch ${branch} is not known locally.`);
+  const head = tip.value.trim();
+  return { diff: await fileDiff(scope, path, await baseOf(scope, branch, pullRequestBase, github), head), head };
 }
 
 export async function fileDiff(scope: string, path: string, base: string | undefined, to: string): Promise<GitDiff> {

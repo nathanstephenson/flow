@@ -1,18 +1,18 @@
-import { run, GIT_READ_TIMEOUT_MS } from "./git.ts";
-import { diff } from "./changes.ts";
+import { head as currentBranch, run, GIT_READ_TIMEOUT_MS } from "./git.ts";
+import { branchDiff, diff } from "./changes.ts";
 import { readStatus } from "./git-state.ts";
 import { excerptHunks, numberedDiff } from "../client/diff.ts";
 import type { ChangesView, GitDiff, TourExcerpt } from "../protocol/git.ts";
 
-export type ExcerptRead = (path: string, view: ChangesView | undefined) => Promise<{ view: ChangesView; diff: GitDiff }>;
+export type ExcerptRead = (path: string, view: ChangesView | undefined, branch?: string) => Promise<{ view: ChangesView; diff: GitDiff; head?: string; branch?: string }>;
 
 export const hasDiffReference = (markdown: string): boolean => /^```flow-diff\s/m.test(markdown);
 
 export async function diffExcerpts(markdown: string, head: string, read: ExcerptRead): Promise<Record<string, TourExcerpt>> {
   const diffs = new Map<string, ReturnType<ExcerptRead>>();
-  const cached: ExcerptRead = (path, view) => {
-    const key = `${view}:${path}`;
-    if (!diffs.has(key)) diffs.set(key, read(path, view));
+  const cached: ExcerptRead = (path, view, branch) => {
+    const key = `${view}:${branch}:${path}`;
+    if (!diffs.has(key)) diffs.set(key, read(path, view, branch));
     return diffs.get(key)!;
   };
   const excerpts: Record<string, TourExcerpt> = {};
@@ -26,10 +26,16 @@ export async function diffExcerpts(markdown: string, head: string, read: Excerpt
 export async function messageExcerpts(markdown: string, scope: string, pullRequestBase?: (branch: string) => string | undefined): Promise<Record<string, TourExcerpt>> {
   const sha = await run(scope, ["rev-parse", "HEAD"], GIT_READ_TIMEOUT_MS);
   let uncommitted: Promise<string[]> | undefined;
-  return diffExcerpts(markdown, sha.ok ? sha.value.trim() : "", async (path, view) => {
+  let checkedOut: Promise<string | undefined> | undefined;
+  return diffExcerpts(markdown, sha.ok ? sha.value.trim() : "", async (path, view, branch) => {
+    if (branch) return { view: "branch", branch, ...await branchDiff(scope, branch, path, pullRequestBase) };
     uncommitted ??= readStatus(scope).then(status => status.files.map(file => file.path));
     const chosen = view ?? ((await uncommitted).includes(path) ? "uncommitted" : "branch");
-    return { view: chosen, diff: await diff(scope, chosen, path, pullRequestBase) };
+    const shown = { view: chosen, diff: await diff(scope, chosen, path, pullRequestBase) };
+    if (chosen === "uncommitted") return shown;
+    checkedOut ??= currentBranch(scope).then(found => found.ok && !found.value.detached ? found.value.name : undefined);
+    const name = await checkedOut;
+    return name ? { ...shown, branch: name } : shown;
   });
 }
 
@@ -39,9 +45,10 @@ async function excerpt(info: string, head: string, read: ExcerptRead): Promise<T
   const lines = /\blines=(\d+)(?:-(\d+))?/.exec(info);
   const range = lines ? { from: Number(lines[1]), to: Number(lines[2] ?? lines[1]) } : undefined;
   const asked = /\bview=(uncommitted|branch)\b/.exec(info)?.[1] as ChangesView | undefined;
-  let shown: { view: ChangesView; diff: GitDiff };
+  const branch = /\bbranch=(\S+)/.exec(info)?.[1];
+  let shown: Awaited<ReturnType<ExcerptRead>>;
   try {
-    shown = await read(path, asked);
+    shown = await read(path, asked, branch);
   } catch (error) {
     return { problem: `Cannot show ${path}: ${error instanceof Error ? error.message : String(error)}` };
   }
@@ -50,5 +57,5 @@ async function excerpt(info: string, head: string, read: ExcerptRead): Promise<T
   const chosen = excerptHunks(hunks, deleted, range);
   if (chosen.length === 0) return { problem: `No change to ${path}${range ? ` at lines ${range.from}-${range.to}` : ""}.` };
   const first = chosen[0]!;
-  return { path, view: shown.view, line: range?.from ?? (deleted ? first.oldStart : first.newStart), deleted, head, hunks: chosen };
+  return { path, view: shown.view, ...(shown.branch ? { branch: shown.branch } : {}), line: range?.from ?? (deleted ? first.oldStart : first.newStart), deleted, head: shown.head ?? head, hunks: chosen };
 }

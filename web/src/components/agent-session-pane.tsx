@@ -166,12 +166,14 @@ function AttachedPane({
   }, [dispatch, summary?.readOnly]);
   const messageActions = useMemo((): MessageActions => {
     const capabilities = chrome.capabilities;
-    if (!capabilities || chrome.status === "ended") return { openSession: onOpenSession, openDiff };
+    const branch = chrome.branch && !chrome.branch.detached ? chrome.branch.name : undefined;
+    if (!capabilities || chrome.status === "ended") return { openSession: onOpenSession, openDiff, branch };
     const busy = chrome.status === "running" || chrome.status === "awaiting" || chrome.queueDepth > 0 ||
       chrome.activeSubagents > 0 || chrome.activeBackgroundCalls > 0;
     return {
       openSession: onOpenSession,
       openDiff,
+      branch,
       ...(capabilities.rewind ? { rewind: {
         files: capabilities.rewindFiles === true,
         blocked: busy ? "Wait for the turn, queued messages and background work to finish, or abort them, to rewind" : undefined,
