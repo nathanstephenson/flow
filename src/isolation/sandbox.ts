@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, sep } from "node:path";
 import { sandboxSupervisorSource } from "./sandbox-supervisor.ts";
 
 export type SandboxProvider = {
-  version: 1; nodePath: string; claudePath?: string; hostClaudePath?: string; claudeAuthDir?: string;
+  version: 1; nodePath: string; tscPath?: string; claudePath?: string; hostClaudePath?: string; claudeAuthDir?: string;
   probe: string[]; create: string[]; exec: string[]; remove: string[]; shell?: string[];
 };
 export type SandboxSupport =
@@ -31,7 +31,7 @@ export function sandboxProviderPath(stateRoot: string, env: NodeJS.ProcessEnv = 
 export function parseSandboxProvider(text: string): SandboxProvider {
   const value = JSON.parse(text) as Record<string, unknown> | null;
   if (!value || typeof value !== "object" || value.version !== 1) throw new Error("version must be 1");
-  for (const key of ["nodePath", "claudePath", "hostClaudePath", "claudeAuthDir"] as const) {
+  for (const key of ["nodePath", "tscPath", "claudePath", "hostClaudePath", "claudeAuthDir"] as const) {
     if (key !== "nodePath" && value[key] === undefined) continue;
     if (typeof value[key] !== "string" || !isAbsolute(value[key])) throw new Error(`${key} must be an absolute path`);
   }
@@ -97,6 +97,7 @@ export type SandboxSpec = { name: string; workspace: string; mounts: SandboxMoun
 export type Sandbox = {
   name: string;
   nodePath: string;
+  tscPath?: string;
   command(cwd: string, argv: string[], env: Record<string, string>): { command: string; args: string[] };
   /** A login shell in the VM for a pty, without the supervisor; undefined when the provider has no `shell`. */
   shellCommand(cwd: string): { command: string; args: string[] } | undefined;
@@ -171,6 +172,7 @@ export async function createSandbox(provider: SandboxProvider, spec: SandboxSpec
   return {
     name: spec.name,
     nodePath: provider.nodePath,
+    ...(provider.tscPath ? { tscPath: provider.tscPath } : {}),
     startup,
     hold: () => {
       if (closed) throw new Error(`Sandbox ${spec.name} is stopping`);

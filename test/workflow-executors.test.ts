@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync, readFileSync, existsSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, readFileSync, readdirSync, existsSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
@@ -347,10 +347,13 @@ test('SEA extracts a complete runtime and runs without source-relative assets', 
   const binary = join(runtimeDirectory, 'sea-flow');
   const blob = join(runtimeDirectory, 'sea.blob');
   const config = join(runtimeDirectory, 'sea.json');
+  const compiler = join(runtimeDirectory, 'typescript');
+  const libraries = join(runtimeDirectory, 'tsc-libraries.json');
+  writeFileSync(libraries, JSON.stringify(Object.fromEntries(readdirSync(compiler).filter(name => name.endsWith('.d.ts')).map(name => [name, readFileSync(join(compiler, name), 'utf8')]))));
   const executors = fileURLToPath(new URL('../src/workflows/executors.ts', import.meta.url));
   const asset = fileURLToPath(new URL('../src/workflows/runtime-asset.ts', import.meta.url));
   buildSync({ stdin: { contents: `import { createCodeExecutors } from ${JSON.stringify(executors)}; import { embeddedWorkflowRuntime } from ${JSON.stringify(asset)}; const ctx = ${JSON.stringify(context('return input.value * 3;'))}; ctx.signal = new AbortController().signal; createCodeExecutors({runtimePath: embeddedWorkflowRuntime(), nodePath: ${JSON.stringify(process.execPath)}}).then(executors => executors.typescript.execute(ctx)).then(value => console.log(value), error => { console.error(error); process.exitCode = 1; });`, resolveDir: process.cwd() }, outfile: entry, bundle: true, platform: 'node', format: 'cjs', target: 'node22' });
-  writeFileSync(config, JSON.stringify({ main: entry, output: blob, disableExperimentalSEAWarning: true, assets: { 'workflow-runtime.cjs': runtimePath } }));
+  writeFileSync(config, JSON.stringify({ main: entry, output: blob, disableExperimentalSEAWarning: true, assets: { 'workflow-runtime.cjs': runtimePath, tsc: join(compiler, 'tsc'), 'tsc-libraries.json': libraries } }));
   execFileSync(process.execPath, ['--experimental-sea-config', config], { stdio: 'pipe' });
   copyFileSync(process.execPath, binary);
   execFileSync(process.execPath, [fileURLToPath(new URL('../node_modules/postject/dist/cli.js', import.meta.url)), binary, 'NODE_SEA_BLOB', blob, '--sentinel-fuse', 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2'], { stdio: 'pipe' });

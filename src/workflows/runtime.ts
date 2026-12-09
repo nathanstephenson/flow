@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
-import { constants, mkdirSync, openSync, closeSync, readFileSync, fstatSync, writeFileSync, realpathSync } from 'node:fs';
-import { resolve, relative, isAbsolute } from 'node:path';
+import { constants, existsSync, mkdirSync, openSync, closeSync, readFileSync, fstatSync, writeFileSync, realpathSync } from 'node:fs';
+import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
-import ts from 'typescript-api';
+import { API, flattenDiagnosticMessage, ModuleKind, ScriptTarget } from 'typescript/sync';
+import { createFileSystemWithLib } from 'typescript/fs';
+import { isExportDeclaration, isImportDeclaration, isImportEqualsDeclaration, isImportTypeNode, SyntaxKind, type Node } from 'typescript/ast';
 import { getQuickJS } from 'quickjs-emscripten';
-import { libraries } from './runtime-libs.ts';
 
 const LIMIT = 100_000;
 const controller = new AbortController();
@@ -25,7 +26,7 @@ function finish(result: unknown) {
   process.stdout.write(JSON.stringify(result) + '\n', () => process.exit(0));
 }
 
-async function run(request: { kind: string; scope: string; command?: string; code?: string; input: unknown; inputType: string; outputType: string; secrets: Record<string, string>; timeout: number }) {
+async function run(request: { kind: string; scope: string; command?: string; code?: string; compilerPath?: string; input: unknown; inputType: string; outputType: string; secrets: Record<string, string>; timeout: number }) {
   const timer = setTimeout(() => stop(), request.timeout);
   try {
     if (request.kind === 'shell') return await shell(request);
@@ -72,30 +73,29 @@ function shell(request: { scope: string; command?: string; input: unknown; secre
   });
 }
 
-function compile(code: string, inputType: string, outputType: string, names: string[]) {
+function compile(compilerPath: string, code: string, inputType: string, outputType: string, names: string[]) {
   if (code.length > LIMIT) throw new Error('Code limit exceeded');
   const source = `declare const input: ${inputType};\ndeclare const secrets: {${names.map(name => `${JSON.stringify(name)}: string`).join(';')}};\ndeclare const fs: { readText(path: string): Promise<string>; writeText(path: string, text: string): Promise<void>; mkdir(path: string): Promise<void> };\ndeclare function fetch(url: string, options?: {method?: string; headers?: Record<string,string>; body?: string}): Promise<{status: number; ok: boolean; body: string; text(): Promise<string>; json(): Promise<unknown>}>;\nasync function main(): Promise<${outputType}> {\n${code}\n}\nmain();`;
-  const file = ts.createSourceFile('/guest.ts', source, ts.ScriptTarget.ES2020, true);
-  const visit = (node: ts.Node) => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isImportEqualsDeclaration(node) || ts.isImportTypeNode(node) || node.kind === ts.SyntaxKind.ImportKeyword) throw new Error('Imports are not supported');
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  const options: ts.CompilerOptions = { strict: true, target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None, types: [], noEmitOnError: true, skipLibCheck: true };
-  let javascript = '';
-  const host: ts.CompilerHost = {
-    getSourceFile: path => path === '/guest.ts' ? file : libraries[path.replace(/^\//, '')] === undefined ? undefined : ts.createSourceFile(path, libraries[path.replace(/^\//, '')]!, ts.ScriptTarget.ES2020, true),
-    getDefaultLibFileName: () => '/lib.es2020.d.ts', writeFile: (_path, text) => { javascript = text; }, getCurrentDirectory: () => '/', getDirectories: () => [], fileExists: path => path === '/guest.ts' || libraries[path.replace(/^\//, '')] !== undefined,
-    readFile: path => libraries[path.replace(/^\//, '')], getCanonicalFileName: path => path, useCaseSensitiveFileNames: () => true, getNewLine: () => '\n',
-  };
-  const program = ts.createProgram(['/guest.ts'], options, host);
-  const errors = ts.getPreEmitDiagnostics(program);
-  if (errors.length) throw new Error(ts.flattenDiagnosticMessageText(errors[0]!.messageText, '\n'));
-  program.emit();
-  return javascript;
+  if (!existsSync(compilerPath)) throw new Error('TypeScript compiler is unavailable');
+  const api = new API({ cwd: '/', tsserverPath: compilerPath });
+  try {
+    const snapshot = api.createSnapshot({
+      fileSystem: createFileSystemWithLib([['/guest.ts', source]], { defaultLibraryPath: dirname(compilerPath) }),
+      createPrograms: [{ rootFiles: ['/guest.ts'], compilerOptions: { strict: true, target: ScriptTarget.ES2020, module: ModuleKind.None, lib: ['lib.es2020.d.ts'], types: [], noEmitOnError: true, skipLibCheck: true } }],
+    });
+    const program = snapshot.operation.createdPrograms[0];
+    const visit = (node: Node) => {
+      if (isImportDeclaration(node) || isExportDeclaration(node) || isImportEqualsDeclaration(node) || isImportTypeNode(node) || node.kind === SyntaxKind.ImportKeyword) throw new Error('Imports are not supported');
+      node.forEachChild(visit);
+    };
+    visit(program.getSourceFile('/guest.ts')!);
+    const error = [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics(), ...program.getGlobalDiagnostics(), ...program.getProgramDiagnostics()][0];
+    if (error) throw new Error(flattenDiagnosticMessage(error, '\n'));
+    return [...program.emitToString().outputFiles.values()][0]!.text;
+  } finally { api.close(); }
 }
 
-async function guest(request: { scope: string; code?: string; input: unknown; inputType: string; outputType: string; secrets: Record<string, string>; timeout: number }) {
+async function guest(request: { scope: string; code?: string; compilerPath?: string; input: unknown; inputType: string; outputType: string; secrets: Record<string, string>; timeout: number }) {
   const deadline = Date.now() + request.timeout;
   const redactError = (value: unknown): unknown => {
     if (typeof value === 'string') {
@@ -108,7 +108,7 @@ async function guest(request: { scope: string; code?: string; input: unknown; in
     return value;
   };
   const errorText = (value: unknown): string => JSON.stringify(redactError(value)) ?? 'Guest execution failed';
-  const code = compile(request.code!, request.inputType, request.outputType, Object.keys(request.secrets));
+  const code = compile(request.compilerPath!, request.code!, request.inputType, request.outputType, Object.keys(request.secrets));
   const root = realpathSync(request.scope);
   const descriptors = process.platform === 'linux' ? '/proc/self/fd' : '/dev/fd';
   const scoped = <T>(path: string, createDirectories: boolean, use: (path: string) => T): T => {

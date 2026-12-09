@@ -35,6 +35,7 @@ describe("sandbox provider file", () => {
   for (const [label, change, error] of [
     ["wrong version", { version: 2 }, /version must be 1/],
     ["relative node path", { nodePath: "node" }, /nodePath must be an absolute path/],
+    ["relative compiler path", { tscPath: "tsc" }, /tscPath must be an absolute path/],
     ["guest and host claude paths", { hostClaudePath: "/home/me/.local/bin/claude" }, /set claudePath or hostClaudePath, not both/],
     ["relative host claude path", { claudePath: undefined, hostClaudePath: "claude" }, /hostClaudePath must be an absolute path/],
     ["relative auth dir", { claudeAuthDir: "claude" }, /claudeAuthDir must be an absolute path/],

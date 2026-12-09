@@ -41,6 +41,23 @@ test("sandbox Workflow code runs through the session VM, which stays until the s
   rmSync(runtimePath);
 });
 
+test("a sandbox TypeScript Workflow step compiles with the provider's guest compiler", async (t) => {
+  const f = fakeProvider(t);
+  const runtimePath = join(f.state, "runtime.cjs");
+  execFileSync(process.execPath, ["scripts/build-workflow-runtime.mjs", runtimePath]);
+  const run = async (tscPath: string) => {
+    const sandbox = await createSandbox({ ...f.support.provider, tscPath }, { name: "flow-test", workspace: f.scope,
+      mounts: sandboxMounts([f.scope, f.state], []), env: {} }, join(f.state, "sandbox.json"));
+    const executors = await createCodeExecutors({ runtimePath, nodePath: "/not/used", isolationMode: "sandbox", stateRoot: f.stateRoot, sandbox: async () => sandbox });
+    try {
+      return await executors.typescript.execute({ sessionId: "s1", executionId: "e", scope: f.scope, input: null, permission: "auto-accept",
+        step: { id: "a", name: "a", kind: "typescript", code: "return 6 * 7;", outputSchema: { type: "number" } }, signal: new AbortController().signal });
+    } finally { await sandbox.close(); }
+  };
+  assert.equal(await run(join(f.state, "typescript/tsc")), 42);
+  await assert.rejects(run("/missing/tsc"), /TypeScript compiler is unavailable/);
+});
+
 test("a sandbox direct MCP Workflow Step calls its tool through the session's worker", async (t) => {
   const f = fakeProvider(t);
   const connection: McpConnection = { id: "fixture", name: "Fixture", transport: "stdio", enabledByDefault: true,
