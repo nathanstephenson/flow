@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog.tsx";
 import { SettingsPage } from "@/components/settings-page.tsx";
+import { SetupCard } from "@/components/setup.tsx";
 import { cn } from "@/lib/utils.ts";
 import { useHost } from "@/host.tsx";
 import { useUpdates } from "@/updates.tsx";
@@ -87,6 +88,7 @@ export function SettingsDialog({
           ) : null}
         </nav>
         {shown === undefined ? null : <SettingsPage section={shown} />}
+        <SetupCard section={shown} className="absolute right-4 bottom-4" />
       </DialogContent>
     </Dialog>
   );

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { searchKind, worthSearching } from "./directory-search.ts";
+import { folderFound, searchKind, worthSearching } from "./directory-search.ts";
 
 /**
  * The one rule this restates from the daemon: which of the two searches a query gets.
@@ -33,5 +33,22 @@ describe("which directory search a query gets", () => {
     assert.equal(worthSearching("   "), false);
     assert.equal(worthSearching("/"), true, "the children of / are a real answer");
     assert.equal(worthSearching("~"), true);
+  });
+});
+
+describe("whether a typed folder was found", () => {
+  const paths = ["/home/node/workspace", "/home/node/work"];
+
+  it("finds an absolute path the completion listed", () => {
+    assert.equal(folderFound("/home/node/workspace", paths), true);
+  });
+
+  it("finds a home-relative path by its expanded form", () => {
+    assert.equal(folderFound("~/workspace", paths), true);
+  });
+
+  it("does not find a path the completion did not list", () => {
+    assert.equal(folderFound("/home/node/wor", paths), false);
+    assert.equal(folderFound("Users/node/workspace", paths), false);
   });
 });

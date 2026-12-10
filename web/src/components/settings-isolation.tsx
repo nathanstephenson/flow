@@ -67,6 +67,7 @@ export function IsolationSettings() {
 
   return (
     <SettingsGroup
+      id="isolation"
       title="Filesystem isolation"
       description="Machine-wide. Unrestricted gives no isolation. Bubblewrap and Sandbox let only the Scope and private execution state be written. Automatic uses Bubblewrap when supported; otherwise new work is unrestricted."
     >

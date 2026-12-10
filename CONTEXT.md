@@ -228,6 +228,9 @@ _Avoid_: git status, branch state, repository state
 **Settings**: Session Host values governing all Agent Sessions on the machine, not one Scope.
 _Avoid_: config, preferences, profile
 
+**Setup**: The stepped first-run walk-through of the key Settings, shown until it is finished or skipped.
+_Avoid_: onboarding, wizard
+
 **Isolation Mode**: The machine-wide filesystem policy for new work: none (unrestricted), Bubblewrap, or Sandbox. Automatic selection never chooses Sandbox.
 _Avoid_: isolation on/off, enabled
 

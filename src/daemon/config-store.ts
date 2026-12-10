@@ -264,6 +264,7 @@ function settingsOf(config: Config): Settings {
     ...(config.filesystemIsolation === undefined ? {} : { filesystemIsolation: config.filesystemIsolation }),
     ...(config.sandboxSharing === undefined ? {} : { sandboxSharing: config.sandboxSharing }),
     ...(config.updateChannel === undefined ? {} : { updateChannel: config.updateChannel }),
+    ...(config.setup === undefined ? {} : { setup: config.setup }),
     ...(config.worktrees === undefined ? {} : { worktrees: config.worktrees }),
     ...(config.dictation === undefined ? {} : { dictation: config.dictation }),
     // Omitted rather than defaulted when there is no Project Root, which is what

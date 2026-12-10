@@ -14,9 +14,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { UpdateSettings } from "@/components/settings-update.tsx";
 import { IsolationSettings } from "@/components/settings-isolation.tsx";
+import { useSetup } from "@/components/setup.tsx";
 import { NotificationSettings } from "@/components/settings-notifications.tsx";
 import { DictationSettings } from "@/components/settings-dictation.tsx";
 
@@ -32,6 +34,7 @@ export function GeneralSettings() {
   const { config } = useHost();
   const { sessions } = useAgentSessions();
   const { save, saving } = useSaveSettings();
+  const { go: goToSetup } = useSetup();
 
   const current = config.retention?.settled;
   const [settled, setSettled] = useState(current ?? "");
@@ -70,6 +73,11 @@ export function GeneralSettings() {
       <NotificationSettings />
       <DictationSettings />
       <IsolationSettings />
+      <SettingsGroup title="Setup" description="Walk through the Project Root, Projects, Isolation Mode and Backend again.">
+        <Button className="self-start" size="sm" variant="outline" onClick={() => goToSetup(0)}>
+          Run setup again
+        </Button>
+      </SettingsGroup>
       <SettingsGroup
         title="Retention"
         description={

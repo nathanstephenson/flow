@@ -15,16 +15,18 @@ import { toast } from "@/components/ui/toaster.tsx";
 
 /** A titled block with its own explanation. Every section is made of these. */
 export function SettingsGroup({
+  id,
   title,
   description,
   children,
 }: {
+  id?: string;
   title: string;
   description?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3">
+    <section id={id} className="flex scroll-mt-8 flex-col gap-3">
       <header className="flex flex-col gap-1">
         <h2 className="text-sm font-semibold">{title}</h2>
         {description === undefined ? null : (
