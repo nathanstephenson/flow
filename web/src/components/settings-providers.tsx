@@ -95,6 +95,7 @@ function DefaultBackendSettings({
   const automatic = resolveDefaultBackend(backends);
   return (
     <SettingsGroup
+      id="default-backend"
       title="Default Backend"
       description="Used by web and terminal for new Agent Sessions. An explicit backend choice takes precedence."
     >

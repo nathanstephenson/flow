@@ -71,6 +71,8 @@ export type DictationStatus =
   | { state: "stopped" | "downloading" | "starting" | "ready" }
   | { state: "failed"; reason: string };
 
+export type SetupSettings = { completed: boolean };
+
 export type Settings = {
   /** Omitted chooses Bubblewrap only when the machine's real launch probe succeeds. Never sandbox. */
   filesystemIsolation?: FilesystemIsolationMode;
@@ -78,6 +80,8 @@ export type Settings = {
   sandboxSharing?: SandboxSharing;
   /** Omitted means "stable". */
   updateChannel?: import("./update.ts").UpdateChannel;
+  /** Omitted until Setup is finished or skipped. */
+  setup?: SetupSettings;
   mcp?: import("./mcp.ts").McpConnection[];
   workflowRuntime?: WorkflowRuntimeSettings;
   worktrees?: WorktreeSettings;
@@ -187,6 +191,7 @@ export type SettingsPatch = {
   filesystemIsolation?: FilesystemIsolationMode | null;
   sandboxSharing?: SandboxSharing;
   updateChannel?: import("./update.ts").UpdateChannel;
+  setup?: SetupSettings;
   mcp?: import("./mcp.ts").McpConnection[];
   workflowRuntime?: Partial<WorkflowRuntimeSettings>;
   worktrees?: WorktreeSettings;

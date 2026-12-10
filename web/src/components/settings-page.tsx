@@ -3,6 +3,8 @@ const WorkflowsSettings = lazy(() => import('./settings-workflows.tsx'));
 const McpSettings = lazy(() => import('./settings-mcp.tsx'));
 const SecretsSettings = lazy(() => import('./settings-secrets.tsx'));
 import type { SettingsSection } from "@/presentation/route.ts";
+import { useSetup } from "@/components/setup.tsx";
+import { cn } from "@/lib/utils.ts";
 import { GeneralSettings } from "@/components/settings-general.tsx";
 import { ProjectsSettings } from "@/components/settings-projects.tsx";
 import { PermissionsSettings } from "@/components/settings-permissions.tsx";
@@ -21,9 +23,10 @@ import { KeyboardSettings } from "@/components/settings-keyboard.tsx";
  * were and a section can be linked to (web/src/presentation/route.ts).
  */
 export function SettingsPage({ section }: { section: SettingsSection }) {
+  const { step } = useSetup();
   return (
     <div className="transcript-scroller min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div className={`mx-auto flex ${section === 'workflows' ? 'w-full' : 'max-w-2xl'} flex-col gap-6 px-4 py-8 sm:px-6`}>
+      <div className={cn("mx-auto flex flex-col gap-6 px-4 py-8 sm:px-6", section === "workflows" ? "w-full" : "max-w-2xl", step !== undefined && "pb-44")}>
         {/*
          * Said once, at the top, rather than on each field. Settings live in the Session Host's
          * state root, so one value governs every Agent Session on the machine — which is exactly
