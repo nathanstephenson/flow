@@ -44,6 +44,9 @@ import { toast } from "@/components/ui/toaster.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
+import { Markdown } from "@/components/markdown.tsx";
+import { SessionLink } from "@/components/transcript-entry.tsx";
+import { parseMarkdown } from "@client/markdown.ts";
 
 export type AppendResult = "added" | "question" | "locked";
 export type ComposerHandle = { append: (block: string) => AppendResult };
@@ -853,7 +856,17 @@ export function Composer({
                     </TooltipContent>
                   </Tooltip>
                 </div>
-                <div className="min-w-0 max-w-[80%] space-y-2 rounded-2xl rounded-br-sm bg-muted px-3 py-2">
+                <div
+                  className={cn(
+                    "min-w-0 max-w-[80%] space-y-2 rounded-2xl rounded-br-sm px-3 py-2",
+                    message.fromSessionId === undefined ? "bg-muted" : "border border-border bg-muted/40 text-muted-foreground",
+                  )}
+                >
+                  {message.fromSessionId === undefined ? null : (
+                    <p className="m-0 text-xs text-muted-foreground">
+                      From <SessionLink sessionId={message.fromSessionId} query="" />
+                    </p>
+                  )}
                   {message.attachments?.length ? (
                     <div className="flex flex-wrap gap-2">
                       {message.attachments.map((attachmentId) => (
@@ -866,7 +879,11 @@ export function Composer({
                       ))}
                     </div>
                   ) : null}
-                  {message.text ? <div className="space-y-2 text-sm [overflow-wrap:anywhere]"><TextWithReferences text={message.text} /></div> : null}
+                  {!message.text ? null : message.fromSessionId === undefined ? (
+                    <div className="space-y-2 text-sm [overflow-wrap:anywhere]"><TextWithReferences text={message.text} /></div>
+                  ) : (
+                    <Markdown blocks={parseMarkdown(message.text)} query="" />
+                  )}
                 </div>
               </div>
             ))}

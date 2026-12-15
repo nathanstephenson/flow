@@ -478,7 +478,7 @@ export type AgentEvent =
    */
   | { type: "plan"; entries: TodoItem[]; callId?: string }
   | { type: "turn_ended"; turnId: string; reason: TurnEndReason }
-  | { type: "queue_changed"; pending: string[]; ids?: string[]; attachments?: string[][] }
+  | { type: "queue_changed"; pending: string[]; ids?: string[]; attachments?: string[][]; fromSessionIds?: (string | null)[] }
   /**
    * `used`/`window` are occupancy: how full the Conversation Context is, and so what the next turn
    * has room to do. `spend` is a different measure — everything billed for this Agent Session so

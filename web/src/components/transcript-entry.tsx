@@ -640,7 +640,7 @@ const NOTICE_TONE: Record<Of<"notice">["level"], string> = {
   error: "text-destructive",
 };
 
-function SessionLink({ sessionId, query }: { sessionId: string; query: string }) {
+export function SessionLink({ sessionId, query }: { sessionId: string; query: string }) {
   const { sessions } = useAgentSessions();
   const named = sessions.find((session) => session.id === sessionId);
   return named ? (
