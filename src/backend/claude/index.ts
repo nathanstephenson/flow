@@ -605,15 +605,12 @@ class ClaudeSession implements BackendSession {
   }
 
   /**
-   * `reloadSkills` and not `supportedCommands`, though the second is the one that sounds right.
+   * `reloadSkills()` returns only the Skills the model may invoke, so a Skill marked
+   * `disable-model-invocation` is absent from it. The non-`builtin` rows of `supportedCommands()`
+   * add those back without offering the CLI's own controls such as `/heapdump`.
    *
-   * `supportedCommands()` returns everything the CLI knows — 52 of them in this repo — with no field
-   * distinguishing a Skill from a built-in, so telling `/tdd` from `/heapdump` would mean a denylist
-   * of names that rots on the next CLI release. `reloadSkills()` returns the 18 that are actually
-   * Skills, which is the question being asked.
-   *
-   * That it also rescans the disk is the behaviour worth having: a human who has just written a
-   * Skill opens the menu expecting to find it.
+   * `reloadSkills()` goes first because it rescans the disk: a human who has just written a Skill
+   * opens the menu expecting to find it.
    */
   async planLimits(): Promise<PlanLimitWindows[]> {
     const { rate_limits } = await this.stream.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
@@ -624,7 +621,10 @@ class ClaudeSession implements BackendSession {
   async skills(): Promise<Skill[]> {
     if (this.options.workflowBuilder) return [];
     const { skills } = await this.stream.reloadSkills();
-    return skills.map((skill) => ({
+    const offered = new Set(skills.map((skill) => skill.name));
+    const humanOnly = (await this.stream.supportedCommands())
+      .filter((command) => !command.builtin && !offered.has(command.name));
+    return [...skills, ...humanOnly].map((skill) => ({
       name: skill.name,
       description: skill.description,
       ...(skill.argumentHint ? { argumentHint: skill.argumentHint } : {}),
