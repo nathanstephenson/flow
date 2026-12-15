@@ -58,16 +58,25 @@ export function TodoChecklist({ items, query = "", className }: { items: readonl
  * The back card of the composer's running-work stack, so the composer still owns its edge.
  */
 export function TodoListCard({ items }: { items: readonly TodoItem[] }) {
-  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const open = pinned || hovered;
   const { current, finished } = todoProgress(items);
 
   return (
-    <div className="overflow-hidden rounded-t-xl border border-b-0 bg-card text-xs leading-4 text-muted-foreground shadow-sm">
+    <div
+      onPointerEnter={(event) => event.pointerType === "mouse" && setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      className="overflow-hidden rounded-t-xl border border-b-0 bg-card text-xs leading-4 text-muted-foreground shadow-sm"
+    >
       <button
         type="button"
         aria-expanded={open}
-        aria-label={open ? "Hide Todo List" : "Show Todo List"}
-        onClick={() => setOpen((value) => !value)}
+        aria-label={pinned ? "Hide Todo List" : "Show Todo List"}
+        onClick={() => {
+          setPinned(!pinned);
+          setHovered(false);
+        }}
         className={cn(
           "group/todo flex w-full items-center gap-2 px-3 pt-1.5 pb-4.5 text-left outline-none hover:text-foreground",
           "focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:ring-inset",
@@ -83,9 +92,18 @@ export function TodoListCard({ items }: { items: readonly TodoItem[] }) {
           className={cn("ml-auto size-3.5 shrink-0 transition-transform motion-reduce:transition-none", open && "-rotate-90")}
         />
       </button>
-      {open ? (
-        <TodoChecklist items={items} className="-mt-3 max-h-48 overflow-y-auto px-3 pb-4.5" />
-      ) : null}
+      <div
+        aria-hidden={!open}
+        inert={!open}
+        className={cn(
+          "grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out motion-reduce:transition-none",
+          open ? "-mt-3 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="overflow-hidden">
+          <TodoChecklist items={items} className="max-h-48 overflow-y-auto px-3 pb-4.5" />
+        </div>
+      </div>
     </div>
   );
 }
