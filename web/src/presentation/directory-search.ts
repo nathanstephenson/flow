@@ -24,3 +24,8 @@ export function worthSearching(query: string): boolean {
   const trimmed = query.trim();
   return trimmed !== "";
 }
+
+export function folderFound(query: string, paths: readonly string[]): boolean {
+  const tail = query.startsWith("~/") ? query.slice(1) : undefined;
+  return paths.some((path) => path === query || (tail !== undefined && path.endsWith(tail)));
+}

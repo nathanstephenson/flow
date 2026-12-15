@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
 import type { DirectoryMatches, Project } from "../../../src/protocol/projects.ts";
 import { useHost } from "@/host.tsx";
-import { searchKind, worthSearching } from "@/presentation/directory-search.ts";
+import { folderFound, searchKind, worthSearching } from "@/presentation/directory-search.ts";
 import { groupProjects, includeEntryFor } from "@/presentation/projects.ts";
 import { SaveRow, SettingsGroup, useSaveSettings } from "@/components/settings-parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { authenticatedFetch } from "@/authentication.ts";
 
@@ -61,6 +62,7 @@ export function ProjectsSettings() {
     <>
       <IncludedProjects
         included={included}
+        gitMissing={config.git === false}
         onRemove={(index) =>
           writeInclude(include.filter((_, at) => at !== index), "Project removed.")
         }
@@ -99,16 +101,20 @@ export function ProjectsSettings() {
   );
 }
 
+
 /** The opted-in list, in configured order, with the stale ones marked rather than hidden. */
 function IncludedProjects({
   included,
+  gitMissing,
   onRemove,
 }: {
   included: Project[];
+  gitMissing: boolean;
   onRemove: (index: number) => void;
 }) {
   return (
     <SettingsGroup
+      id="projects"
       title={`Projects · ${included.length}`}
       description={
         included.length === 0
@@ -116,6 +122,11 @@ function IncludedProjects({
           : "What the New Agent Session view offers, in this order."
       }
     >
+      {gitMissing ? (
+        <p role="status" className="text-xs text-destructive">
+          git is not installed on this machine. Worktrees, branches and pull requests need it.
+        </p>
+      ) : null}
       {included.length === 0 ? null : (
         <div className="flex flex-col">
           {included.map((project, index) => (
@@ -340,6 +351,14 @@ function ProjectRootField({
   onSaved: () => Promise<void>;
 }) {
   const [root, setRoot] = useState(current);
+  const inputId = useId();
+  const query = root.trim();
+  const isPath = searchKind(query) === "completion";
+  const matches = useDirectoryMatches(isPath ? query : "");
+  const answered = matches?.query === query;
+  const folders = answered ? matches.paths : [];
+  const notFound = query !== current && query !== "" && !folders.some((path) => path !== query)
+    && (!isPath || (answered && !folderFound(query, matches.paths)));
 
   // A save elsewhere, or a reload, is the source of truth — not what is half-typed here.
   useEffect(() => setRoot(current), [current]);
@@ -354,26 +373,46 @@ function ProjectRootField({
 
   return (
     <SettingsGroup
+      id="project-root"
       title="Project Root"
       description={
         <>
           The directory Flow looks beneath for candidates, and the one it reports as its
-          default Scope. Absolute, or starting with{" "}
-          <code className="font-mono text-xs">~</code>. A Project outside it can still be added by
-          path.
+          default Scope. Type the start of a path, then pick a folder from the list. A Project
+          outside it can still be added by path.
         </>
       }
     >
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Where your repositories live</span>
-        <Input
-          className="font-mono"
-          value={root}
-          onChange={(event) => setRoot(event.target.value)}
-          placeholder="~/workspace"
-          spellCheck={false}
-        />
-      </label>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={inputId} className="text-sm font-medium">Where your repositories live</label>
+        <Combobox
+          items={folders}
+          filter={null}
+          inputValue={root}
+          onInputValueChange={setRoot}
+          onValueChange={(path) => {
+            if (typeof path === "string") setRoot(path);
+          }}
+        >
+          <ComboboxInput id={inputId} className="w-full font-mono" placeholder="~/workspace" spellCheck={false} />
+          {folders.length === 0 ? null : (
+            <ComboboxContent>
+              <ComboboxList>
+                {(path: string) => (
+                  <ComboboxItem key={path} value={path} className="font-mono text-xs">
+                    {path}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          )}
+        </Combobox>
+      </div>
+      {notFound ? (
+        <p className="text-xs text-muted-foreground">
+          Folder not found. Pick one from the list, or save the path as you typed it.
+        </p>
+      ) : null}
 
       <SaveRow
         dirty={root.trim() !== current}

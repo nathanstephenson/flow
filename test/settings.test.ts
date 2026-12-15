@@ -1015,3 +1015,26 @@ describe("update channel", () => {
     assert.throws(() => store.update({ updateChannel: "nightly" } as never), /updateChannel/);
   });
 });
+
+describe("setup", () => {
+  let root: string;
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flow-setup-")); });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  it("is absent until completed, and the completion survives other saves", () => {
+    const store = new ConfigStore(root);
+    assert.equal(store.view().setup, undefined);
+    store.update({ setup: { completed: true } });
+    store.update({ updateChannel: "beta" });
+    assert.deepEqual(new ConfigStore(root).view().setup, { completed: true });
+  });
+
+  it("warns and ignores an invalid disk value, and refuses an invalid patch", () => {
+    writeFileSync(join(root, "config.json"), JSON.stringify({ setup: { completed: "yes" } }));
+    const store = new ConfigStore(root);
+    assert.match(store.warning ?? "", /setup\.completed must be true or false/);
+    assert.equal(store.view().setup, undefined);
+    assert.throws(() => store.update({ setup: { completed: "yes" } } as never), /setup\.completed/);
+    assert.throws(() => store.update({ setup: { completed: true, other: 1 } } as never), /setup: unknown field other/);
+  });
+});

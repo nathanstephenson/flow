@@ -476,6 +476,10 @@ still choose for themselves.
 any Worktree is cut, for Agent Sessions and scheduled Workflow Occurrences. If that fails, the
 Worktree is cut from the local branch: an Agent Session gets a `warn` notice with git's message, and
 a Workflow Occurrence gets a generic `warning`.
+
+`setup.completed` records that Setup was finished or skipped. While it is absent, the web UI shows
+Setup on each load. Closing Setup without Finish or Skip does not set it. **Settings → General →
+Setup** opens Setup again and does not clear the value.
 _Avoid_: config, preferences, options, profile
 
 **Effort**:

@@ -21,6 +21,7 @@ import { KeyboardLayer, type KeyboardHandlers } from "@/components/keyboard-laye
 import { NewAgentSessionPage } from "@/components/new-agent-session-page.tsx";
 import { RailResizeHandle } from "@/components/rail-resize-handle.tsx";
 import { SettingsDialog } from "@/components/settings-dialog.tsx";
+import { SetupCard, SetupContext, useSetupState } from "@/components/setup.tsx";
 import { WorkflowSchedulesPage } from "@/components/workflow-schedules-page.tsx";
 import { SpendPage } from "@/components/spend-page.tsx";
 import { PullRequestsPage } from "@/components/pull-requests-page.tsx";
@@ -69,6 +70,7 @@ export function AppShell() {
     leaveSettings,
   } = useRoute();
   const run = useCommand();
+  const setup = useSetupState(openSettings, leaveSettings);
 
   // Identity, not an index: attention events may reorder the rail while the keyboard is in it.
   const [cursorId, setCursorId] = useState<string | undefined>(undefined);
@@ -389,7 +391,10 @@ export function AppShell() {
           onClose={() => openArtifact(focusedId)}
         />
       ) : null}
-      <SettingsDialog section={route.settings} onSelect={openSettings} onClose={leaveSettings} />
+      <SetupContext value={setup}>
+        <SettingsDialog section={route.settings} onSelect={openSettings} onClose={leaveSettings} />
+        {route.settings === undefined ? <SetupCard section={undefined} className="fixed right-4 bottom-4" /> : null}
+      </SetupContext>
     </KeyboardLayer>
   );
 }

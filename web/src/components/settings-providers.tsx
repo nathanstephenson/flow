@@ -95,6 +95,7 @@ function DefaultBackendSettings({
   const automatic = resolveDefaultBackend(backends);
   return (
     <SettingsGroup
+      id="default-backend"
       title="Default Backend"
       description="Used by web and terminal for new Agent Sessions. An explicit backend choice takes precedence."
     >
@@ -218,8 +219,9 @@ function BackendSettings({
 
   return (
     <details
+      id={isDefault ? "default-model" : undefined}
       name="provider-backends"
-      className="group rounded-lg border bg-card"
+      className="group scroll-mt-8 rounded-lg border bg-card"
     >
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <div className="min-w-0 flex-1">

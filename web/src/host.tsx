@@ -25,6 +25,7 @@ export type HostConfig = {
   /** Fresh machine capability and effective mode, reported by the Session Host. */
   filesystemIsolationStatus?: FilesystemIsolationStatus;
   sandboxSharing?: Settings["sandboxSharing"];
+  setup?: Settings["setup"];
   worktrees?: Settings["worktrees"];
   dictation?: Settings["dictation"];
   /** Absent where this Session Host has no whisper engine. */
@@ -188,6 +189,7 @@ export function HostProvider({ children }: { children: ReactNode }) {
               filesystemIsolation: body.filesystemIsolation,
               filesystemIsolationStatus: body.filesystemIsolationStatus,
               sandboxSharing: body.sandboxSharing,
+              setup: body.setup,
               worktrees: body.worktrees,
               dictation: body.dictation,
               dictationStatus: body.dictationStatus,

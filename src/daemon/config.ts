@@ -14,6 +14,7 @@ import {
   WHISPER_MODELS,
   type FilesystemIsolationMode,
   type SandboxSharing,
+  type SetupSettings,
   type WorkflowRuntimeSettings,
   type WorktreeSettings,
   formatDuration,
@@ -58,6 +59,7 @@ export type Config = {
   filesystemIsolation?: FilesystemIsolationMode;
   sandboxSharing?: SandboxSharing;
   updateChannel?: UpdateChannel;
+  setup?: SetupSettings;
   mcp?: McpConnection[];
   workflowRuntime?: WorkflowRuntimeSettings;
   worktrees?: WorktreeSettings;
@@ -174,6 +176,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
   const filesystemIsolation = readFilesystemIsolation(parsed, warnings);
   const sandboxSharing = readSandboxSharing(parsed, warnings);
   const updateChannel = readUpdateChannel(parsed, warnings);
+  const setup = readSetup(parsed, warnings);
   const worktrees = readWorktrees(parsed, warnings);
   const dictation = readDictation(parsed, warnings);
 
@@ -184,6 +187,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
       ...(filesystemIsolation === undefined ? {} : { filesystemIsolation }),
       ...(sandboxSharing === undefined ? {} : { sandboxSharing }),
       ...(updateChannel === undefined ? {} : { updateChannel }),
+      ...(setup === undefined ? {} : { setup }),
       mcp: readMcp(parsed, warnings),
       workflowRuntime: readWorkflowRuntime(parsed, warnings),
       ...(worktrees === undefined ? {} : { worktrees }),
@@ -344,6 +348,22 @@ function patchUpdateChannel(current: UpdateChannel | undefined, value: unknown):
   if (value === undefined) return current;
   if (!updateChannels.includes(value)) throw new ConfigError('updateChannel must be "stable" or "beta"');
   return value as UpdateChannel;
+}
+
+function readSetup(parsed: unknown, warnings: string[]): SetupSettings | undefined {
+  const value = (parsed as { setup?: unknown } | null)?.setup;
+  if (value === undefined) return undefined;
+  try { return patchSetup(undefined, value); }
+  catch { warnings.push("setup.completed must be true or false; showing Setup"); return undefined; }
+}
+
+function patchSetup(current: SetupSettings | undefined, value: unknown): SetupSettings | undefined {
+  if (value === undefined) return current;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ConfigError("setup.completed must be true or false");
+  refuseUnknownKeys(value, ["completed"], "setup");
+  const { completed } = value as { completed?: unknown };
+  if (typeof completed !== "boolean") throw new ConfigError("setup.completed must be true or false");
+  return { completed };
 }
 
 function parseProviders(parsed: unknown, warnings: string[]): Providers | undefined {
@@ -629,19 +649,21 @@ export function applyPatch(current: Config, patch: unknown): Config {
     throw new ConfigError("expected an object");
   }
   const body = patch as SettingsPatch;
-  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "worktrees", "dictation"], "config");
+  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "setup", "worktrees", "dictation"], "config");
   const projects = patchProjects(current.projects, body.projects);
   const permissions = patchPermissions(current.permissions, body.permissions);
   const providers = patchProviders(current.providers, body.providers);
   const filesystemIsolation = patchFilesystemIsolation(current.filesystemIsolation, body.filesystemIsolation);
   const sandboxSharing = patchSandboxSharing(current.sandboxSharing, body.sandboxSharing);
   const updateChannel = patchUpdateChannel(current.updateChannel, body.updateChannel);
+  const setup = patchSetup(current.setup, body.setup);
   const worktrees = patchWorktrees(current.worktrees, body.worktrees);
   const dictation = patchDictation(current.dictation, body.dictation);
   return {
     ...(filesystemIsolation === undefined ? {} : { filesystemIsolation }),
     ...(sandboxSharing === undefined ? {} : { sandboxSharing }),
     ...(updateChannel === undefined ? {} : { updateChannel }),
+    ...(setup === undefined ? {} : { setup }),
     mcp: body.mcp === undefined ? current.mcp ?? [] : parseMcp(body.mcp),
     workflowRuntime: patchWorkflowRuntime(current.workflowRuntime, body.workflowRuntime),
     ...(worktrees === undefined ? {} : { worktrees }),
