@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImportableConversation, ImportMode } from "../../../src/protocol/imports.ts";
 import { relativeTime } from "../../../src/client/relative-time.ts";
 import { useCommand } from "@/agent-sessions.tsx";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { backendLabel } from "@/components/settings-providers.tsx";
@@ -13,7 +14,8 @@ export function importSourceLabel(backend: string): string {
 
 /**
  * The Chat tab's Import section: the conversations the chosen backend's own tool recorded in the
- * chosen Project, each importable to continue or to read (ADR 0047).
+ * chosen Project, each importable to continue or to read (ADR 0047). Hidden until the listing
+ * finds at least one, so a Project with nothing to import shows no section.
  *
  * Listed per Project rather than machine-wide, because the tool keys its conversations by the
  * directory it ran in and an Agent Session is bound to its Scope for life — a conversation from
@@ -69,51 +71,45 @@ export function ImportConversations({
   );
 
   const source = importSourceLabel(backend);
-  if (scope === undefined) {
-    return <p className="text-center text-sm text-muted-foreground">Choose a Project to see the {source} conversations recorded in it.</p>;
-  }
-  if (conversations === null) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
-        <span>Could not list the {source} conversations in {projectName ?? "this Project"}.</span>
-        <Button size="sm" variant="ghost" onClick={() => setAttempt((count) => count + 1)}>Try again</Button>
-      </div>
-    );
-  }
-  if (conversations === undefined) {
-    return <p className="text-sm text-muted-foreground">Looking for {source} conversations…</p>;
-  }
-  if (conversations.length === 0) {
-    return (
-      <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-        {source} has recorded no conversations in {projectName ?? "this Project"}.
-      </p>
-    );
-  }
+  if (conversations === undefined || conversations?.length === 0) return null;
 
   return (
-    <ul className="grid gap-2" aria-label={`${source} conversations`}>
-      {conversations.map((conversation) => (
-        <li key={conversation.id} className="flex items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-medium">{conversation.title}</span>
-              {conversation.importedAs ? <Badge variant="secondary">Imported</Badge> : null}
+    <Accordion>
+      <AccordionItem value="import">
+        <AccordionTrigger>Import from {source}</AccordionTrigger>
+        <AccordionContent>
+          {conversations === null ? (
+            <div className="flex items-center gap-2 text-sm text-destructive" role="alert">
+              <span>Could not list the {source} conversations in {projectName ?? "this Project"}.</span>
+              <Button size="sm" variant="ghost" onClick={() => setAttempt((count) => count + 1)}>Try again</Button>
             </div>
-            <span className="text-xs text-muted-foreground">
-              {relativeTime(conversation.updatedAt)} · {conversation.prompts} {conversation.prompts === 1 ? "prompt" : "prompts"}
-            </span>
-          </div>
-          <div className="flex shrink-0 gap-1">
-            <Button size="sm" variant="ghost" disabled={importing !== undefined} onClick={() => void bring(conversation, "view")}>
-              Read only
-            </Button>
-            <Button size="sm" disabled={importing !== undefined} onClick={() => void bring(conversation, "continue")}>
-              {importing === conversation.id ? "Importing…" : "Continue"}
-            </Button>
-          </div>
-        </li>
-      ))}
-    </ul>
+          ) : (
+            <ul className="grid gap-2" aria-label={`${source} conversations`}>
+              {conversations.map((conversation) => (
+                <li key={conversation.id} className="flex items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium">{conversation.title}</span>
+                      {conversation.importedAs ? <Badge variant="secondary">Imported</Badge> : null}
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {relativeTime(conversation.updatedAt)} · {conversation.prompts} {conversation.prompts === 1 ? "prompt" : "prompts"}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <Button size="sm" variant="ghost" disabled={importing !== undefined} onClick={() => void bring(conversation, "view")}>
+                      Read only
+                    </Button>
+                    <Button size="sm" disabled={importing !== undefined} onClick={() => void bring(conversation, "continue")}>
+                      {importing === conversation.id ? "Importing…" : "Continue"}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 }

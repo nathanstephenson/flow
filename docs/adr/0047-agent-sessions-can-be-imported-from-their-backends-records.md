@@ -89,4 +89,5 @@ the original. The backend is the Agent Session's own `backendName`.
 
 In the web client, Import is a collapsed section beneath the Chat composer, not a tab of its own:
 an import is another way to start a chat. It lists the conversations for the backend chosen on the
-page. `flow import --backend B` does the same in the terminal.
+page, and shows only when it finds at least one. `flow import --backend B` does the same in the
+terminal.
