@@ -70,11 +70,14 @@ export type DraftStash = {
    */
   scope: () => string | undefined;
   setScope: (scope: string) => void;
+  parent: () => string | undefined;
+  setParent: (parentId: string | undefined) => void;
 };
 
 export function useDraftStash(knownSessionIds: readonly string[]): DraftStash {
   const drafts = useRef<Record<string, Draft>>({});
   const scope = useRef<string | undefined>(undefined);
+  const parent = useRef<string | undefined>(undefined);
 
   const read = useCallback((key: string): Draft => drafts.current[key] ?? EMPTY_DRAFT, []);
 
@@ -87,6 +90,10 @@ export function useDraftStash(knownSessionIds: readonly string[]): DraftStash {
   const readScope = useCallback((): string | undefined => scope.current, []);
   const setScope = useCallback((next: string): void => {
     scope.current = next;
+  }, []);
+  const readParent = useCallback((): string | undefined => parent.current, []);
+  const setParent = useCallback((next: string | undefined): void => {
+    parent.current = next;
   }, []);
 
   /**
@@ -102,7 +109,7 @@ export function useDraftStash(knownSessionIds: readonly string[]): DraftStash {
   }, [knownSessionIds]);
 
   return useMemo(
-    () => ({ read, write, scope: readScope, setScope }),
-    [read, write, readScope, setScope],
+    () => ({ read, write, scope: readScope, setScope, parent: readParent, setParent }),
+    [read, write, readScope, setScope, readParent, setParent],
   );
 }

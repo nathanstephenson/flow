@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { SessionSummary } from "../../../src/protocol/commands.ts";
-import { railTrees, type RailTreeRow } from "./session-tree.ts";
+import { railTrees, sessionPath, type RailTreeRow } from "./session-tree.ts";
 
 function session(id: string, status: SessionSummary["status"], parentId?: string, attention?: SessionSummary["attention"]): SessionSummary {
   return {
@@ -75,5 +75,25 @@ describe("the Agent Session rail trees", () => {
   it("does not fold the Children of a settled Parent", () => {
     const sessions = [session("p", "settled"), session("s", "settled", "p")];
     assert.deepEqual(drawn(railTrees(sessions)[0]!.rows), ["p", "  s"]);
+  });
+});
+
+describe("the path to an Agent Session", () => {
+  const ids = (sessions: SessionSummary[]) => sessions.map(({ id }) => id);
+
+  it("goes from the root to the Agent Session, with the siblings of each level below the root", () => {
+    const sessions = [session("r", "idle"), session("r2", "idle"), session("p", "idle", "r"), session("q", "idle", "r"), session("c", "idle", "p")];
+    const path = sessionPath(sessions, "c");
+    assert.deepEqual(path.map(({ session }) => session.id), ["r", "p", "c"]);
+    assert.deepEqual(path.map(({ siblings }) => ids(siblings)), [[], ["p", "q"], []]);
+  });
+
+  it("starts at an Agent Session whose Parent is not listed", () => {
+    const path = sessionPath([session("c", "idle", "gone"), session("d", "idle", "gone")], "c");
+    assert.deepEqual(path.map(({ session, siblings }) => [session.id, ids(siblings)]), [["c", []]]);
+  });
+
+  it("is empty for an Agent Session that is not listed", () => {
+    assert.deepEqual(sessionPath([session("a", "idle")], "b"), []);
   });
 });

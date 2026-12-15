@@ -58,7 +58,7 @@ const bundle = await build({
             </div>)}
           </section>
           <main data-pane className="relative h-96" aria-label="Agent Session pane">
-            <header><AgentSessionPaneHeader sessionId="fixture" title="Fixture Agent Session" chrome={chrome} /></header>
+            <header><AgentSessionPaneHeader sessionId="fixture" title="Fixture Agent Session" path={[]} onOpenSession={() => {}} chrome={chrome} /></header>
             <Composer id="fixture" chrome={chrome} actions={actions} drafts={drafts}
               floating={floating} authorisingSummary={undefined} onShowSubagents={() => {}} />
           </main>

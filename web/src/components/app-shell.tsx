@@ -16,6 +16,7 @@ import { useMobileViewport } from "@/lib/use-mobile-viewport.ts";
 import { railWidthValue } from "@/presentation/rail-width.ts";
 import { nextHeldAttention, visibleSessions, withHeldAttention, type HeldAttention } from "@/presentation/rail-sections.ts";
 import { moveSessionCursor, retainSessionCursor } from "@/presentation/session-cursor.ts";
+import { sessionProject } from "@/presentation/session-project.ts";
 import { sessionTree } from "@/presentation/session-tree.ts";
 import { useRoute } from "@/route.ts";
 import { useAttentionNotifications } from "@/notifications.ts";
@@ -218,9 +219,17 @@ export function AppShell() {
     [focusedId, openArtifact],
   );
 
+  const openNew = useCallback(() => {
+    drafts.setParent(undefined);
+    openNewAgentSession();
+  }, [drafts, openNewAgentSession]);
+
+  const [newPageKey, setNewPageKey] = useState(0);
   const openProject = useCallback(
-    (path: string) => {
+    (path: string, parentId?: string) => {
       drafts.setScope(path);
+      drafts.setParent(parentId);
+      setNewPageKey((key) => key + 1);
       openNewAgentSession();
     },
     [drafts, openNewAgentSession],
@@ -269,7 +278,7 @@ export function AppShell() {
 
   const handlers = useMemo<KeyboardHandlers>(
     () => ({
-      "new-agent-session": openNewAgentSession,
+      "new-agent-session": openNew,
       "sidebar-next": () => moveCursor(1),
       "sidebar-previous": () => moveCursor(-1),
       "sidebar-first": () => setCursorId(visible[0]?.id),
@@ -325,7 +334,7 @@ export function AppShell() {
       focus,
       focusInPane,
       focusedId,
-      openNewAgentSession,
+      openNew,
       openSettings,
       moveCursor,
       run,
@@ -373,11 +382,11 @@ export function AppShell() {
             onRemoveFromParent={(sessionId) => void run({ type: "set_parent", sessionId, parentId: null })}
             onNewChild={(sessionId) => {
               const parent = sessions.find(({ id }) => id === sessionId);
-              if (parent) openProject(parent.scope);
+              if (parent) openProject(sessionProject(parent, config.projectList ?? [])?.path ?? parent.scope, sessionId);
             }}
             onFocus={focus}
             onSettle={settle}
-            onNew={openNewAgentSession}
+            onNew={openNew}
             onOpenSettings={openSettings}
             onSchedules={() => openSchedules()}
             onSpend={openSpend}
@@ -403,7 +412,7 @@ export function AppShell() {
              * had its say, so a reader with work waiting is not shown a form on the way to it.
              */
             landed ? (
-              <NewAgentSessionPage drafts={drafts} onCreated={onCreated} initialBackend={route.backend} />
+              <NewAgentSessionPage key={newPageKey} drafts={drafts} onCreated={onCreated} initialBackend={route.backend} />
             ) : (
               <div className="min-h-0" />
             )

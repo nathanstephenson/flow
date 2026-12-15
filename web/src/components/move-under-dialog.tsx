@@ -27,19 +27,37 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.tsx";
 
-type Target = { session: SessionSummary; depth: number; refusal: string | undefined };
+export type Target = { session: SessionSummary; depth: number; refusal: string | undefined };
+
+export function parentTargets(sessions: SessionSummary[], childId: string | undefined): Target[] {
+  const tree = sessionTree(sessions);
+  return railTrees(sessions, new Set(), new Set(), new Set(sessions.map(({ id }) => id))).flatMap(({ rows }) =>
+    rows.flatMap((row) =>
+      "session" in row && row.session.id !== childId
+        ? [{ session: row.session, depth: row.depth, refusal: parentRefusal(tree, childId, row.session.id) }]
+        : [],
+    ),
+  );
+}
+
+export function TargetItem({ target }: { target: Target }) {
+  return (
+    <ComboboxItem value={target} disabled={target.refusal !== undefined} style={{ paddingLeft: `${0.5 + target.depth}rem` }}>
+      <StatusDot status={target.session.status} working={working(target.session)} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{sessionLabel(target.session)}</span>
+        {target.refusal === undefined ? null : (
+          <span className="block truncate text-xs text-muted-foreground">{target.refusal}</span>
+        )}
+      </span>
+    </ComboboxItem>
+  );
+}
 
 export function MoveUnderDialog({ session, sessions, onClose }: { session: SessionSummary; sessions: SessionSummary[]; onClose: () => void }) {
   const run = useCommand();
   const [target, setTarget] = useState<Target | null>(null);
-  const tree = sessionTree(sessions);
-  const targets = railTrees(sessions, new Set(), new Set(), new Set(sessions.map(({ id }) => id))).flatMap(({ rows }) =>
-    rows.flatMap((row) =>
-      "session" in row && row.session.id !== session.id
-        ? [{ session: row.session, depth: row.depth, refusal: parentRefusal(tree, session.id, row.session.id) }]
-        : [],
-    ),
-  );
+  const targets = parentTargets(sessions, session.id);
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -66,22 +84,7 @@ export function MoveUnderDialog({ session, sessions, onClose }: { session: Sessi
           <ComboboxContent>
             <ComboboxInput showTrigger={false} placeholder="Filter Agent Sessions" />
             <ComboboxList>
-              {(candidate: Target) => (
-                <ComboboxItem
-                  key={candidate.session.id}
-                  value={candidate}
-                  disabled={candidate.refusal !== undefined}
-                  style={{ paddingLeft: `${0.5 + candidate.depth}rem` }}
-                >
-                  <StatusDot status={candidate.session.status} working={working(candidate.session)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{sessionLabel(candidate.session)}</span>
-                    {candidate.refusal === undefined ? null : (
-                      <span className="block truncate text-xs text-muted-foreground">{candidate.refusal}</span>
-                    )}
-                  </span>
-                </ComboboxItem>
-              )}
+              {(candidate: Target) => <TargetItem key={candidate.session.id} target={candidate} />}
             </ComboboxList>
             <ComboboxEmpty>No Agent Session matches.</ComboboxEmpty>
           </ComboboxContent>

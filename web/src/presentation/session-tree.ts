@@ -50,3 +50,16 @@ export function railTrees(
 export function sessionTree(sessions: readonly SessionSummary[]): SessionTree {
   return new Map(sessions.map((session) => [session.id, { parentId: session.parentId, lifecycle: session.status }]));
 }
+
+export type PathStep = { session: SessionSummary; siblings: SessionSummary[] };
+
+export function sessionPath(sessions: readonly SessionSummary[], id: string): PathStep[] {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const path: PathStep[] = [];
+  for (let session = byId.get(id); session; session = session.parentId === undefined ? undefined : byId.get(session.parentId)) {
+    const { parentId } = session;
+    const siblings = parentId !== undefined && byId.has(parentId) ? sessions.filter((candidate) => candidate.parentId === parentId) : [];
+    path.unshift({ session, siblings: siblings.length > 1 ? siblings : [] });
+  }
+  return path;
+}
