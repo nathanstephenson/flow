@@ -1,6 +1,7 @@
 import type { WorkflowParent } from "../backend/workflow-tools.ts";
 import { waitForAbort } from "../backend/worker/rpc.ts";
-import { sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, showImageInput, showArtifactInput, artifactCommentsInput, artifactReplyInput, type SessionTools } from '../backend/session-tools.ts';
+import { sessionListInput, sessionInspectInput, sessionCreateInput, sessionSendInput, sessionSettleInput, showImageInput, showArtifactInput, artifactCommentsInput, artifactReplyInput, type SessionTools } from '../backend/session-tools.ts';
+import { ancestors, depth, descendants, MAX_DEPTH, parentRefusal } from './session-tree.ts';
 import { readShownImages, ShownImageRefused, writeShownImages } from './shown-images.ts';
 import { ArtifactNotFound, ArtifactRefused, ArtifactService, copyArtifactRevision, readArtifactBundle } from './artifacts.ts';
 import { sessionToolSummary, sessionToolPage } from './session-tool-views.ts';
@@ -238,6 +239,7 @@ type SessionRecord = {
   worktree: { path: string; repo: string; branch: string } | undefined;
   readOnly?: true;
   scheduledOccurrenceId?: string;
+  parentId?: string | undefined;
   /**
    * A line held back to ride along with the next message, telling the model the branch moved under
    * it. See `switchBranch` for why it cannot go through the Steering Queue.
@@ -1094,6 +1096,7 @@ export class SessionHost {
           ...(git ? { git } : {}),
           ...(record.worktree ? { worktree: true as const } : {}),
           ...(record.readOnly ? { readOnly: true as const } : {}),
+          ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
           ...(record.session || existsSync(record.scope) ? {} : {
             scopeMissing: true as const,
             ...this.suggestion(record.scope),
@@ -1169,6 +1172,7 @@ export class SessionHost {
         worktree: meta.worktree,
         ...(meta.readOnly ? { readOnly: true as const } : {}),
         ...(meta.scheduledOccurrenceId ? { scheduledOccurrenceId: meta.scheduledOccurrenceId } : {}),
+        parentId: meta.parentId,
         pendingBranchNote: undefined,
         capabilities: capabilitiesFrom(entries),
         spend: spendFrom(entries),
@@ -1193,6 +1197,11 @@ export class SessionHost {
       if (record.lifecycle === "dormant" && lastEventType(record.log.since(0)) !== "session_dormant") {
         record.log.append({ type: "session_dormant", reason: "host restarted" });
       }
+      this.persist(record);
+    }
+    for (const record of this.sessions.values()) {
+      if (record.parentId === undefined || this.sessions.has(record.parentId)) continue;
+      record.parentId = undefined;
       this.persist(record);
     }
     this.spendLedger?.finishBackfill();
@@ -1248,6 +1257,7 @@ export class SessionHost {
     /** Cut a worktree from `scope` and bind the Agent Session to that instead. */
     worktree?: { from: string; branch?: string };
     readOnly?: true;
+    parentId?: string;
     fork?: { source: SessionRecord; userMessageId: string; prefix: LoggedEvent[] };
   }): Promise<string> {
     if (options.scheduled) {
@@ -1272,6 +1282,7 @@ export class SessionHost {
       if (root === undefined || scopeKey(options.scope) !== scopeKey(root)) throw new CommandRefused("A Read-only Scope must be the Project Root.");
       if (options.worktree) throw new CommandRefused("A Read-only Scope cannot be a Worktree.");
     }
+    if (options.parentId !== undefined) this.checkParent(undefined, options.parentId);
     const cut = options.scheduled?.worktree || !options.worktree ? undefined : await this.cutWorktree(options.scope, options.worktree);
     const worktree = options.scheduled?.worktree ?? cut?.worktree;
     // The Scope from here down, and for this Agent Session's whole life. Resolved before any record
@@ -1316,6 +1327,7 @@ export class SessionHost {
       branchGeneration: 0,
       worktree,
       ...(options.readOnly ? { readOnly: true as const } : {}),
+      parentId: options.parentId,
       pendingBranchNote: undefined,
       capabilities: undefined,
       spend: undefined,
@@ -1814,6 +1826,26 @@ export class SessionHost {
     this.touch(record);
   }
 
+  setParent(sessionId: string, parentId: string | null): void {
+    const record = this.record(sessionId);
+    if (parentId !== null) this.checkParent(sessionId, parentId);
+    record.parentId = parentId ?? undefined;
+    this.touch(record);
+  }
+
+  private checkParent(childId: string | undefined, parentId: string): void {
+    const refusal = parentRefusal(this.sessions, childId, parentId);
+    if (refusal) throw new CommandRefused(refusal);
+  }
+
+  private moveChildrenUp(record: SessionRecord): void {
+    for (const child of this.sessions.values()) {
+      if (child.parentId !== record.id) continue;
+      child.parentId = record.parentId;
+      this.persist(child);
+    }
+  }
+
   private permissionDefault(backend: string): AgentPermissionMode {
     return this.defaultPermissionMode?.(backend) ?? (backend === "claude" ? "auto" : backend === "pi" ? "always" : "ask");
   }
@@ -2178,6 +2210,7 @@ export class SessionHost {
       mcpConnectionIds: source.mcpConnectionIds ?? [],
       ...(worktree === undefined ? {} : { worktree }),
       ...(source.readOnly ? { readOnly: true as const } : {}),
+      ...(source.parentId === undefined ? {} : { parentId: source.parentId }),
       fork: { source, userMessageId, prefix: events.filter((entry) => entry.seq < at.seq) },
     });
   }
@@ -2647,6 +2680,7 @@ export class SessionHost {
     const record = this.sessions.get(sessionId);
     if (!record) return;
     this.refuseGitOperation(record.scope);
+    this.moveChildrenUp(record);
     this.dropTour(sessionId);
     const session = record.session;
     record.session = undefined;
@@ -2669,6 +2703,13 @@ export class SessionHost {
    * you forget about is reaped (ADR 0006).
    */
   async settle(sessionId: string): Promise<void> {
+    for (const id of descendants(this.sessions, sessionId).reverse()) {
+      if (this.record(id).lifecycle !== "ended") await this.settleOne(id);
+    }
+    await this.settleOne(sessionId);
+  }
+
+  private async settleOne(sessionId: string): Promise<void> {
     const record = this.record(sessionId);
     this.refuseGitOperation(record.scope);
     if (record.lifecycle === "ended") throw new Error(`Session ${sessionId} has ended`);
@@ -2737,6 +2778,7 @@ export class SessionHost {
         await this.releaseWorktree(record);
         record.log.closeSubscribers();
         this.artifacts.forget(record.id);
+        this.moveChildrenUp(record);
         this.sessions.delete(record.id);
         this.dropTour(record.id);
         this.store?.deleteSession(record.id);
@@ -2929,6 +2971,7 @@ export class SessionHost {
           ...(command.mcpConnectionIds === undefined ? {} : { mcpConnectionIds: command.mcpConnectionIds }),
           ...(command.worktree === undefined ? {} : { worktree: command.worktree }),
           ...(command.readOnly ? { readOnly: true as const } : {}),
+          ...(command.parentId === undefined ? {} : { parentId: command.parentId }),
         });
       case "send":
         return await this.send(command.sessionId, command.text, command.when, command.attachments);
@@ -2946,6 +2989,8 @@ export class SessionHost {
         return await this.dispose(command.sessionId);
       case "settle":
         return await this.settle(command.sessionId);
+      case "set_parent":
+        return this.setParent(command.sessionId, command.parentId);
       case "acknowledge":
         return this.acknowledge(command.sessionId, command.throughVersion);
       case "set_model":
@@ -3259,9 +3304,9 @@ export class SessionHost {
     return {
       list: async input => {
         check();
-        const { offset, limit } = sessionListInput.parse(input);
+        const { offset, limit, parentId } = sessionListInput.parse(input);
         // Stable identity ordering makes offset pages independent of live activity changes.
-        const all = this.list().sort((a, b) => a.id.localeCompare(b.id));
+        const all = this.list().filter(summary => parentId === undefined || summary.parentId === parentId).sort((a, b) => a.id.localeCompare(b.id));
         return { callerSessionId: source.id, total: all.length,
           sessions: all.slice(offset, offset + limit).map(sessionToolSummary),
           nextOffset: offset + limit < all.length ? offset + limit : null };
@@ -3276,7 +3321,13 @@ export class SessionHost {
       },
       create: (input, signal) => owned(async () => {
         check(signal);
-        const { text, worktree, scope = worktree ? source.worktree?.repo ?? source.scope : source.scope, backend: name = source.backendName, modelId, effort } = sessionCreateInput.parse(input);
+        const { text, worktree, scope = worktree ? source.worktree?.repo ?? source.scope : source.scope, backend: name = source.backendName, modelId, effort, parentId = source.id } = sessionCreateInput.parse(input);
+        if (parentId === source.id && depth(this.sessions, source.id) >= MAX_DEPTH) {
+          throw new CommandRefused(`You are at the maximum depth of ${MAX_DEPTH} levels and cannot have a Child. For a sibling, set parentId to your parent ${source.parentId}. For a top-level Agent Session, set parentId to null.`);
+        }
+        if (parentId !== null && parentId !== source.id && parentId !== source.parentId && !ancestors(this.sessions, parentId).includes(source.id)) {
+          throw new CommandRefused('parentId must be your id, your parent id, the id of one of your descendants, or null');
+        }
         if (!isAbsolute(scope)) throw new CommandRefused('Scope must be an absolute directory');
         const readOnly = source.readOnly && !(this.projectPaths?.() ?? []).some(path => scopeKey(path) === scopeKey(scope));
         if (readOnly && scopeKey(scope) !== scopeKey(this.projectRoot?.() ?? scope)) throw new CommandRefused('A read-only Agent Session can create Agent Sessions only in a Project or at the Project Root');
@@ -3285,6 +3336,7 @@ export class SessionHost {
           ...(modelId === undefined ? {} : { modelId }),
           ...(effort === undefined ? {} : { effort }),
           ...(worktree === undefined ? {} : { worktree: { from: worktree.from, ...(worktree.branch === undefined ? {} : { branch: worktree.branch }) } }),
+          ...(parentId === null ? {} : { parentId }),
           mcpConnectionIds: source.mcpConnectionIds ?? [],
           permissionMode: source.permissionMode === 'auto' && name !== 'claude' ? 'ask' : source.permissionMode });
         // Persist a receipt even if cancellation loses the RPC result; never blindly recreate.
@@ -3304,6 +3356,13 @@ export class SessionHost {
         if (sessionId === source.id) throw new CommandRefused('Use the current conversation instead of messaging yourself');
         await this.send(sessionId, attributed(text), 'after_turn', undefined, () => check(signal), text, source.id);
         return { sessionId, delivery: 'accepted' };
+      }),
+      settle: (input, signal) => owned(async () => {
+        check(signal);
+        const { sessionId } = sessionSettleInput.parse(input);
+        if (!descendants(this.sessions, source.id).includes(sessionId)) throw new CommandRefused('You can settle only an Agent Session that is your descendant');
+        await this.settle(sessionId);
+        return { sessionId, status: 'settled' };
       }),
       showImage: (input, callId, signal) => owned(async () => {
         check(signal);
@@ -3986,6 +4045,7 @@ export class SessionHost {
       ...(record.initialEffortUnconfirmed ? { initialEffortUnconfirmed: true } : {}),
       ...(record.worktree === undefined ? {} : { worktree: record.worktree }),
       ...(record.readOnly ? { readOnly: true as const } : {}),
+      ...(record.parentId === undefined ? {} : { parentId: record.parentId }),
     };
     this.store.writeMeta(meta);
   }

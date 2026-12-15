@@ -9,6 +9,12 @@ Flow lets an engineer run and watch coding-agent sessions from a terminal or bro
 **Agent Session**: The durable unit of work, bound to a Scope and owning a Presentation Transcript. Survives a Session Host restart as Dormant.
 _Avoid_: session, run, job
 
+**Parent Agent Session**: An Agent Session that has one or more Child Agent Sessions. Its Children and their descendants make one tree of at most three levels.
+_Avoid_: owner, root session, orchestrator
+
+**Child Agent Session**: An Agent Session placed under one Parent Agent Session. It is a full Agent Session: it can have its own Scope or Worktree, it gets full instructions, and a human can talk to it. It can be in a different Project from its Parent. Not a Subagent.
+_Avoid_: child session, sub-session, Subagent
+
 **Backend Session**: The execution boundary serving an Agent Session, owning its Conversation Context, Subagents and Background Calls. Several may serve one Agent Session over its life.
 _Avoid_: session, process, connection
 
@@ -31,7 +37,7 @@ _Avoid_: usage log, cost history
 _Avoid_: category, kind
 
 **Subagent**: Delegated work with its own conversation, owned by a Backend Session and identified by its spawning tool call or Workflow Step attempt, not its name. Backgrounded work can outlive a turn, but not the Backend Session, and does not occupy the Agent Session. Work started by backgrounded work is backgrounded too.
-_Avoid_: child session, task, sidechain, agent
+_Avoid_: task, sidechain, agent
 
 **Background Call**: A tool call continuing past its turn, owned by its Backend Session and identified by the call. Unlike a Subagent, it has no conversation; it does not occupy the Agent Session.
 _Avoid_: background task, async tool, Subagent
@@ -150,7 +156,7 @@ _Avoid_: activity, occupancy, per-client read state
 **Dormant**: No Backend Session is running; the Presentation Transcript is readable and the Agent Session can be Revived.
 _Avoid_: idle, stopped, dead
 
-**Settled**: Declared done by its owner, with no Backend Session running. Remains readable and can be Revived, but is eligible for Reaping.
+**Settled**: Declared done by its owner, with no Backend Session running. Remains readable and can be Revived, but is eligible for Reaping. To settle an Agent Session also settles all of its descendants.
 _Avoid_: closed, archived, ended
 
 **Reap**: Delete a Settled Agent Session and its Presentation Transcript after its retention window.

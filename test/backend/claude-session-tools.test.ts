@@ -12,10 +12,11 @@ import type { BackendCreateOptions } from "../../src/backend/types.ts";
 import type { BackendEvent } from "../../src/protocol/events.ts";
 
 const id = "930a74e4-c171-4e72-ad93-d6fb58dfe6ed";
-const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image", "show_artifact", "artifact_comments", "artifact_reply"];
-const preApproved = new Set(["session_list", "session_inspect", "show_image", "show_artifact", "artifact_comments", "artifact_reply"]);
+const names = ["session_list", "session_inspect", "session_create", "session_send", "session_settle", "show_image", "show_artifact", "artifact_comments", "artifact_reply"];
+const preApproved = new Set(["session_list", "session_inspect", "session_settle", "show_image", "show_artifact", "artifact_comments", "artifact_reply"]);
 const sessionTools: SessionTools = { list: async input => ({ method: "list", input }), inspect: async input => ({ method: "inspect", input }),
   create: async input => ({ method: "create", input }), send: async input => ({ method: "send", input }),
+  settle: async input => ({ method: "settle", input }),
   showImage: async (input, callId) => ({ method: "showImage", input, callId }),
   showArtifact: async (input, callId) => ({ method: "showArtifact", input, callId }),
   artifactComments: async input => ({ method: "artifactComments", input }),
@@ -51,6 +52,7 @@ it("Claude registers shared session schemas/descriptions and executes every capa
   const server = sessionToolsServer({ ...sessionTools,
     create: async (input, signal) => { signals.push(signal); return sessionTools.create(input, signal); },
     send: async (input, signal) => { signals.push(signal); return sessionTools.send(input, signal); },
+    settle: async (input, signal) => { signals.push(signal); return sessionTools.settle(input, signal); },
   }).flow_sessions!;
   const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
@@ -66,13 +68,13 @@ it("Claude registers shared session schemas/descriptions and executes every capa
     assert.equal(list.inputSchema.required, undefined);
     for (const tool of listed.tools) assert.equal(tool._meta?.["anthropic/alwaysLoad"], true);
     for (const [name, args] of [["session_list", {}], ["session_inspect", { sessionId: id }],
-      ["session_create", { text: "Start work" }], ["session_send", { sessionId: id, text: "More work" }]] as const) {
+      ["session_create", { text: "Start work" }], ["session_send", { sessionId: id, text: "More work" }], ["session_settle", { sessionId: id }]] as const) {
       const result = await client.callTool({ name, arguments: args });
       assert.equal(result.isError, undefined);
       const content = result.content as { text: string }[];
       assert.equal(JSON.parse(content[0]!.text).method, name.slice("session_".length));
     }
-    assert.equal(signals.length, 2);
+    assert.equal(signals.length, 3);
     assert.ok(signals.every(signal => signal instanceof AbortSignal));
     // The CLI names the calling tool_use in `_meta`; that id is what the transcript row is keyed on.
     const shown = await client.callTool({ name: "show_image", arguments: { paths: ["chart.png"], caption: "Chart" },
@@ -105,7 +107,7 @@ it("Claude pre-approves only session reads and show_image, and routes writes thr
   for (const name of names) assert.equal(f.launch.allowedTools?.includes(`${prefix}${name}`), preApproved.has(name));
   assert.equal((await f.ask("session_list"))?.behavior, "allow");
   assert.equal((await f.ask("session_inspect"))?.behavior, "allow");
-  for (const name of ["show_image", "show_artifact", "artifact_comments", "artifact_reply"]) assert.equal((await f.ask(name))?.behavior, "allow");
+  for (const name of ["session_settle", "show_image", "show_artifact", "artifact_comments", "artifact_reply"]) assert.equal((await f.ask(name))?.behavior, "allow");
   const create = f.ask("session_create");
   assert.equal(f.events.filter(event => event.type === "permission" && event.state === "asked").length, 1);
   assert.equal(await f.session.answerPermission!("session_create", "allow"), true);

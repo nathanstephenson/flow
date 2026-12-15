@@ -115,6 +115,7 @@ export type SessionMeta = {
   worktree?: { path: string; repo: string; branch: string };
   readOnly?: true;
   scheduledOccurrenceId?: string;
+  parentId?: string;
 };
 
 export function defaultStateRoot(): string {
