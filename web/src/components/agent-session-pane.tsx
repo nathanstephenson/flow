@@ -22,6 +22,7 @@ import {
 } from "@/presentation/mobile-navigation.ts";
 import { tabLabel, type DockSide } from "@/presentation/docks.ts";
 import { sessionProject } from "@/presentation/session-project.ts";
+import { sessionPath } from "@/presentation/session-tree.ts";
 import type { DraftStash } from "@/drafts.ts";
 import type { AgentSessionView, Chrome } from "@/store/contract.ts";
 import { AgentSessionPaneHeader } from "@/components/agent-session-pane-header.tsx";
@@ -457,6 +458,8 @@ function AttachedPane({
         project={summary ? projectName(summary.scope, summary.worktree, summary.readOnly) : undefined}
         onOpenProject={project ? () => onOpenProject(project.path) : undefined}
         title={title}
+        path={sessionPath(sessions, sessionId)}
+        onOpenSession={onOpenSession}
         chrome={chrome}
         docks={mobile ? undefined : docks}
         {...(summary?.readOnly ? {} : { onOpenPullRequest: () => docks.dispatch({ type: "open-git", pullRequest: true }) })}

@@ -111,7 +111,7 @@ describe("New Agent Session tabs integration", () => {
       if (name.endsWith("/protocol/settings.ts")) {
         return { resolveDefaultBackend: (backends: string[]) => backends[0] };
       }
-      if (name === "@/agent-sessions.tsx") return { useCommand: () => async () => undefined };
+      if (name === "@/agent-sessions.tsx") return { useAgentSessions: () => ({ sessions: [] }), useCommand: () => async () => undefined };
       if (name === "@/branches.ts") return { useBranches: () => ({ load() {}, list: { repository: false } }) };
       if (name === "@/drafts.ts") return { NEW_AGENT_SESSION_DRAFT: "new", DraftStash: undefined };
       if (name === "@/host.tsx") return { useHost: () => ({ config, refresh: () => Promise.resolve() }) };
@@ -139,11 +139,12 @@ describe("New Agent Session tabs integration", () => {
       if (name === "@/lib/quiet-trigger.ts") return { QUIET_TRIGGER: "quiet" };
       if (name === "@/lib/utils.ts") return { cn: (...values: string[]) => values.filter(Boolean).join(" ") };
       if (name === "@/components/import-conversations.tsx") return { ImportConversations: "ImportConversations", importSourceLabel: String };
+      if (name === "@/components/move-under-dialog.tsx") return { parentTargets: () => [], TargetItem: "TargetItem" };
       if (name.startsWith("@/components/")) return ui;
       return {};
     },
   );
-  const drafts = { scope: () => project.path, setScope() {}, write() {} };
+  const drafts = { scope: () => project.path, setScope() {}, parent: () => undefined, setParent() {}, write() {} };
   const render = () => {
     hook = 0;
     return page.NewAgentSessionPage({ drafts, onCreated() {} });

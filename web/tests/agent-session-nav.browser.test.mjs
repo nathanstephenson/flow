@@ -95,7 +95,7 @@ const bundle = await build({
         }
       });
       window.renderRail();
-      window.mountTranscriptHeader = (sessions = []) => {
+      window.mountTranscriptHeader = (sessions = [], path = []) => {
         // The actual header, with only the Session Host boundary mocked.
         window.fetch = async input => new Response(JSON.stringify(
           String(input).includes('/api/config') ? { scope: '/tmp/project', backends: ['pi'] } : String(input).includes('/api/sessions') ? sessions : []
@@ -106,7 +106,7 @@ const bundle = await build({
         document.querySelector('[data-slot="sidebar-wrapper"]').append(container);
         createRoot(container).render(<HostProvider><SessionsProvider><TooltipProvider>
           <AgentSessionPaneHeader sessionId="a" project="project" title="Transcript title"
-            chrome={{ status: 'running', backend: 'pi' }} />
+            path={path} onOpenSession={(id) => { window.opened = id; }} chrome={{ status: 'running', backend: 'pi' }} />
         </TooltipProvider></SessionsProvider></HostProvider>);
       };
     `,
@@ -288,6 +288,31 @@ describe("Agent Session rail DOM focus and material", () => {
     assert.equal(await page.locator('svg[class*="lucide-git-pull-request"], svg.lucide-git-merge').count(), 0);
     assert.equal(await header.getByRole('link').count(), 0);
     assert.doesNotMatch(await page.locator('[data-sidebar="menu"]').first().textContent(), /#\d/);
+  });
+
+  it("shows the path to the Agent Session with a sibling menu beside a name that only focuses", async () => {
+    await page.evaluate(() => {
+      const root = window.summary('root');
+      const parent = { ...window.summary('parent'), parentId: 'root' };
+      const other = { ...window.summary('other'), parentId: 'root' };
+      const current = { ...window.summary('a'), parentId: 'parent' };
+      window.mountTranscriptHeader([root, parent, other, current], [
+        { session: root, siblings: [] },
+        { session: parent, siblings: [parent, other] },
+        { session: current, siblings: [] },
+      ]);
+    });
+    const header = page.locator('[data-transcript-header]');
+    await header.getByRole('button', { name: 'parent', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.opened), 'parent');
+    assert.equal(await page.getByRole('menuitemradio').count(), 0);
+    await header.getByRole('button', { name: 'root', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.opened), 'root');
+    assert.equal(await header.getByRole('button', { name: 'Agent Sessions under the same Parent' }).count(), 1);
+    await header.getByRole('button', { name: 'Agent Sessions under the same Parent' }).click();
+    assert.equal(await page.getByRole('menuitemradio', { name: 'parent' }).getAttribute('aria-checked'), 'true');
+    await page.getByRole('menuitemradio', { name: 'other' }).click();
+    assert.equal(await page.evaluate(() => window.opened), 'other');
   });
 
   it("moves DOM focus with repeated arrow cursor changes", async () => {

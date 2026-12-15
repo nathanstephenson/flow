@@ -6,7 +6,8 @@ import type { Project } from "../../../src/protocol/projects.ts";
 import { resolveDefaultBackend } from "../../../src/protocol/settings.ts";
 import type { WorkflowExecutionView, WorkflowRuntimeStatus } from "../../../src/protocol/workflow-executions.ts";
 import type { Json, WorkflowDefinition } from "../../../src/protocol/workflows.ts";
-import { useCommand } from "@/agent-sessions.tsx";
+import { sessionLabel } from "@client/session-label.ts";
+import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useBranches } from "@/branches.ts";
 import type { ComposerActions } from "@/composer-actions.ts";
 import { NEW_AGENT_SESSION_DRAFT, type DraftStash } from "@/drafts.ts";
@@ -29,6 +30,7 @@ import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { initialValue, ValueEditor } from "@/components/workflow-editors.tsx";
 import { workflowApi, useWorkflowResource } from "@/components/workflow-api.ts";
 import { TurnStrip } from "@/components/turn-strip.tsx";
+import { parentTargets, TargetItem, type Target } from "@/components/move-under-dialog.tsx";
 import type { Chrome } from "@/store/contract.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion.tsx";
@@ -86,6 +88,9 @@ export function NewAgentSessionPage({
   const uncurated = (config.projectCandidates ?? []).length;
 
   const [projectPath, setProjectPath] = useState<string | undefined>(() => drafts.scope());
+  const [parentId, setParentId] = useState<string | undefined>(() => drafts.parent());
+  const targets = parentTargets(useAgentSessions().sessions, undefined);
+  const parent = targets.find((target) => target.session.id === parentId);
   const project = projects.find((candidate) => candidate.path === projectPath);
   const projectRoot = config.projects?.root ? config.scope : undefined;
   const readOnly = projectRoot !== undefined && projectPath === READ_ONLY_ROOT.path;
@@ -198,10 +203,10 @@ export function NewAgentSessionPage({
   const create = useCallback(async (): Promise<string | undefined> => {
     if (!command || capabilityProblem || !model) return;
     setFailure(undefined);
-    const created = await run<string>({ ...command, mcpConnectionIds });
+    const created = await run<string>({ ...command, mcpConnectionIds, ...(parent ? { parentId: parent.session.id } : {}) });
     if (!created) setFailure("The Session Host refused this. Check the Project and branch to cut from.");
     return created;
-  }, [capabilityProblem, command, mcpConnectionIds, model, run]);
+  }, [capabilityProblem, command, mcpConnectionIds, model, parent, run]);
 
   const send = useCallback(
     async (text: string, attachments: IncomingAttachment[]): Promise<unknown | undefined> => {
@@ -339,12 +344,9 @@ export function NewAgentSessionPage({
     if (scope === undefined) projectField.current?.querySelector("button")?.focus();
     else document.querySelector<HTMLElement>("[data-new-session] [data-composer-input]")?.focus();
   }, []);
-  useEffect(
-    () => () => {
-      if (projectPath !== undefined) drafts.setScope(projectPath);
-    },
-    [drafts, projectPath],
-  );
+  useEffect(() => {
+    if (projectPath !== undefined) drafts.setScope(projectPath);
+  }, [drafts, projectPath]);
 
   const groups = groupProjects(projectRoot === undefined ? projects : [READ_ONLY_ROOT, ...projects]);
 
@@ -369,6 +371,42 @@ export function NewAgentSessionPage({
           }}
           className="contents"
         >
+          {projects.length === 0 && projectRoot === undefined ? null : (
+            <div className="flex items-center justify-center gap-2">
+              <Select
+                value={backend}
+                onValueChange={(value) => {
+                  if (typeof value !== "string") return;
+                  setBackend(value);
+                  setPermissionMode(undefined);
+                  setChosenModel(undefined);
+                  setEffort(undefined);
+                }}
+              >
+                <SelectTrigger aria-label="Backend" size="sm" className={cn(QUIET_TRIGGER, "w-auto")}>
+                  <SelectValue>{() => backend}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {config.backends.map((name) => (
+                    <SelectItem key={name} value={name}>{name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <ProjectPicker
+                fieldRef={projectField}
+                groups={groups}
+                projects={projects}
+                project={readOnly ? READ_ONLY_ROOT : project}
+                onPick={(picked) => {
+                  setProjectPath(picked.path);
+                  setCutFrom(undefined);
+                  setInWorktree(false);
+                }}
+              />
+              {targets.length === 0 ? null : <ParentPicker targets={targets} parent={parent} onPick={setParentId} />}
+            </div>
+          )}
+
           <TabsList aria-label="New Agent Session mode" className="flex w-full">
             {(["chat", "workflow"] as const).map((mode) => (
               <TabsTrigger key={mode} value={mode} className="h-8 min-w-0 flex-1">
@@ -388,39 +426,6 @@ export function NewAgentSessionPage({
             </>
           ) : (
             <>
-              <div className="flex items-center justify-center gap-2">
-                <Select
-                  value={backend}
-                  onValueChange={(value) => {
-                    if (typeof value !== "string") return;
-                    setBackend(value);
-                    setPermissionMode(undefined);
-                    setChosenModel(undefined);
-                    setEffort(undefined);
-                  }}
-                >
-                  <SelectTrigger aria-label="Backend" size="sm" className={cn(QUIET_TRIGGER, "w-auto")}>
-                    <SelectValue>{() => backend}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {config.backends.map((name) => (
-                      <SelectItem key={name} value={name}>{name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <ProjectPicker
-                  fieldRef={projectField}
-                  groups={groups}
-                  projects={projects}
-                  project={readOnly ? READ_ONLY_ROOT : project}
-                  onPick={(picked) => {
-                    setProjectPath(picked.path);
-                    setCutFrom(undefined);
-                    setInWorktree(false);
-                  }}
-                />
-              </div>
-
               {readOnly && !enforced ? (
                 <p className="text-center text-xs text-muted-foreground" role="note">
                   Isolation cannot enforce read-only here. Flow removes write tools, but this is not a boundary.
@@ -618,6 +623,51 @@ export function ProjectPicker({
         </ComboboxContent>
       </Combobox>
     </label>
+  );
+}
+
+type ParentChoice = Target | "none";
+
+const choiceId = (choice: ParentChoice) => (choice === "none" ? "" : choice.session.id);
+
+function ParentPicker({
+  targets,
+  parent,
+  onPick,
+}: {
+  targets: Target[];
+  parent: Target | undefined;
+  onPick: (parentId: string | undefined) => void;
+}) {
+  return (
+    <Combobox
+      items={["none", ...targets]}
+      value={parent ?? "none"}
+      isItemEqualToValue={(left: ParentChoice, right: ParentChoice) => choiceId(left) === choiceId(right)}
+      itemToStringLabel={(choice: ParentChoice) => (choice === "none" ? "None" : sessionLabel(choice.session))}
+      itemToStringValue={choiceId}
+      onValueChange={(value) => {
+        const picked = value as ParentChoice | null;
+        if (picked) onPick(picked === "none" ? undefined : picked.session.id);
+      }}
+    >
+      <ComboboxTrigger aria-label="Parent Agent Session" render={<Button variant="ghost" size="sm" className={cn(QUIET_TRIGGER, "w-auto")} />}>
+        <ComboboxValue>
+          {(picked: ParentChoice | null) => picked === null || picked === "none"
+            ? "No parent"
+            : <span className="max-w-48 truncate">Parent: {sessionLabel(picked.session)}</span>}
+        </ComboboxValue>
+      </ComboboxTrigger>
+      <ComboboxContent className="w-96">
+        <ComboboxInput showTrigger={false} placeholder="Filter Agent Sessions" />
+        <ComboboxList>
+          {(choice: ParentChoice) => choice === "none"
+            ? <ComboboxItem key="none" value="none">None</ComboboxItem>
+            : <TargetItem key={choice.session.id} target={choice} />}
+        </ComboboxList>
+        <ComboboxEmpty>No Agent Session matches.</ComboboxEmpty>
+      </ComboboxContent>
+    </Combobox>
   );
 }
 

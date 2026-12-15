@@ -1,11 +1,13 @@
-import { MoreHorizontal, PanelBottom, PanelRight } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, MoreHorizontal, PanelBottom, PanelRight } from "lucide-react";
+import { Fragment, useState } from "react";
 
-import { canRevive, occupied } from "@client/status.ts";
+import { sessionLabel } from "@client/session-label.ts";
+import { canRevive, occupied, working } from "@client/status.ts";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import type { Docks } from "@/docks.ts";
 import { useHost } from "@/host.tsx";
 import type { DockSide } from "@/presentation/docks.ts";
+import type { PathStep } from "@/presentation/session-tree.ts";
 import type { Chrome } from "@/store/contract.ts";
 import {
   AlertDialog,
@@ -19,11 +21,14 @@ import {
 } from "@/components/ui/alert-dialog.tsx";
 import { PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
 import { McpConnectionMenu, useMcpConnectionStatus } from "@/components/mcp-status.tsx";
+import { StatusDot } from "@/components/status-indicator.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.tsx";
@@ -64,6 +69,8 @@ export type AgentSessionPaneHeaderProps = {
   /** Absent when the Scope is not a listed Project, so the name is plain text. */
   onOpenProject: (() => void) | undefined;
   title: string;
+  path: PathStep[];
+  onOpenSession: (sessionId: string) => void;
   chrome: Chrome;
   /** Absent where the host cannot open a Shell, which is how the controls disappear rather than break. */
   docks?: Docks;
@@ -78,15 +85,20 @@ const BLUR_LAYERS = [
   { blur: 8, from: 50, to: 70 },
 ];
 
+const CRUMB = "cursor-pointer rounded-sm text-muted-foreground outline-none transition-[color,text-shadow] duration-150 hover:text-foreground hover:[text-shadow:0_0_8px_color-mix(in_srgb,currentColor_60%,transparent)] focus-visible:ring-3 focus-visible:ring-ring/30";
+
 export function AgentSessionPaneHeader({
   sessionId,
   project,
   onOpenProject,
   title,
+  path,
+  onOpenSession,
   chrome,
   docks,
   onOpenPullRequest,
 }: AgentSessionPaneHeaderProps) {
+  const current = path.at(-1);
   const pr = useAgentSessions().sessions.find((session) => session.id === sessionId)?.git?.pr;
   return (
     <div className="relative z-10 mb-[calc(var(--header-overlap,0px)*-1)] text-foreground">
@@ -115,7 +127,7 @@ export function AgentSessionPaneHeader({
               {onOpenProject ? (
                 <button
                   type="button"
-                  className="shrink-0 cursor-pointer rounded-sm text-muted-foreground outline-none transition-[color,text-shadow] duration-150 hover:text-foreground hover:[text-shadow:0_0_8px_color-mix(in_srgb,currentColor_60%,transparent)] focus-visible:ring-3 focus-visible:ring-ring/30"
+                  className={cn(CRUMB, "shrink-0")}
                   title={`New Agent Session in ${project}`}
                   onClick={onOpenProject}
                 >
@@ -127,7 +139,21 @@ export function AgentSessionPaneHeader({
               <span aria-hidden className="text-muted-foreground">/</span>
             </>
           )}
+          {path.slice(0, -1).map((step) => (
+            <Fragment key={step.session.id}>
+              <button
+                type="button"
+                className={cn(CRUMB, "min-w-12 shrink-[100] truncate")}
+                onClick={() => onOpenSession(step.session.id)}
+              >
+                {sessionLabel(step.session)}
+              </button>
+              {step.siblings.length > 0 ? <SiblingMenu step={step} onOpenSession={onOpenSession} /> : null}
+              <span aria-hidden className="text-muted-foreground">/</span>
+            </Fragment>
+          ))}
           <span className="truncate font-medium">{title}</span>
+          {current && current.siblings.length > 0 ? <SiblingMenu step={current} onOpenSession={onOpenSession} /> : null}
           {pr ? (
             <span className="ml-0.5 flex shrink-0 items-center gap-1.5 text-xs">
               <a
@@ -161,6 +187,30 @@ export function AgentSessionPaneHeader({
         </div>
       </div>
     </div>
+  );
+}
+
+function SiblingMenu({ step, onOpenSession }: { step: PathStep; onOpenSession: (sessionId: string) => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="ghost" size="icon-xs" className="-mx-1 shrink-0 self-center text-muted-foreground" aria-label="Agent Sessions under the same Parent">
+            <ChevronDown aria-hidden />
+          </Button>
+        }
+      />
+      <DropdownMenuContent className="w-max max-w-96 min-w-56">
+        <DropdownMenuRadioGroup value={step.session.id} onValueChange={(id: string) => onOpenSession(id)}>
+          {step.siblings.map((sibling) => (
+            <DropdownMenuRadioItem key={sibling.id} value={sibling.id} closeOnClick>
+              <StatusDot status={sibling.status} working={working(sibling)} />
+              <span className="truncate">{sessionLabel(sibling)}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
