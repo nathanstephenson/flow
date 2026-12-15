@@ -11,6 +11,7 @@ import { ToolChain } from "@/components/tool-chain.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ownKeys } from "@/presentation/subagent-rows.ts";
 import { backgroundKeyOf, foldBackgroundCalls } from "@/presentation/background-rows.ts";
+import { namedReceipts, sentMessage } from "@/presentation/sent-message.ts";
 
 /**
  * The Presentation Transcript, as a document.
@@ -63,7 +64,9 @@ export function TranscriptView({
   // running stays its own row: it is what says the work has not finished (ADR 0021).
   // A Background Call is drawn on the tool row that launched it. Observation still uses `shown`:
   // the folded row's status is on screen, on that tool row.
-  const rows = useMemo(() => foldBackgroundCalls(shown), [shown]);
+  const folded = useMemo(() => foldBackgroundCalls(shown), [shown]);
+  const receipts = useCreatedReceipts(view, folded);
+  const rows = useMemo(() => (receipts.size === 0 ? folded : folded.filter((key) => !receipts.has(key))), [folded, receipts]);
   const running = useRunningBackgroundCalls(view, rows);
   const pictured = useShownImageRows(view, rows);
   const segments = useMemo(
@@ -435,7 +438,7 @@ function useFilteredKeys(view: AgentSessionView, keys: readonly string[], query:
   }, [view, keys, query, cache, filtered]);
 }
 
-/** The tool rows carrying Shown Images or Artifacts: they are drawn as content, so a Tool Chain must not fold them. */
+/** The tool rows carrying Shown Images, Artifacts or sent messages: they are drawn as content, so a Tool Chain must not fold them. */
 function useShownImageRows(view: AgentSessionView, keys: readonly string[]): ReadonlySet<string> {
   const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
   const snapshot = useCallback(
@@ -444,11 +447,19 @@ function useShownImageRows(view: AgentSessionView, keys: readonly string[]): Rea
         .filter((key) => {
           if (!key.startsWith("tool:")) return false;
           const entry = view.getEntry(key);
-          return entry?.kind === "tool" && (entry.shown !== undefined || entry.artifact !== undefined);
+          return entry?.kind === "tool" && (entry.shown !== undefined || entry.artifact !== undefined || sentMessage(entry) !== undefined);
         })
         .join("\n"),
     [view, keys],
   );
+  const joined = useSyncExternalStore(subscribe, snapshot);
+  return useMemo(() => new Set(joined === "" ? [] : joined.split("\n")), [joined]);
+}
+
+/** The "Created Agent Session" notices whose session a sent-message bubble already names. */
+function useCreatedReceipts(view: AgentSessionView, keys: readonly string[]): ReadonlySet<string> {
+  const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
+  const snapshot = useCallback(() => namedReceipts(keys, (key) => view.getEntry(key)).join("\n"), [view, keys]);
   const joined = useSyncExternalStore(subscribe, snapshot);
   return useMemo(() => new Set(joined === "" ? [] : joined.split("\n")), [joined]);
 }

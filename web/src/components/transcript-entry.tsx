@@ -24,6 +24,7 @@ import { ToolName } from "@/components/tool-name.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import { toolOutcome } from "@/presentation/tool-display.ts";
+import { sentMessage, type SentMessage } from "@/presentation/sent-message.ts";
 import { todoPrecis } from "@/presentation/todo-list.ts";
 import { TodoChecklist } from "@/components/todo-list.tsx";
 import { messageTime } from "@/presentation/message-time.ts";
@@ -65,12 +66,16 @@ function entryView({ entry, query, sessionId, background }: TranscriptEntryProps
       return <AssistantEntryView entry={entry} query={query} />;
     case "thinking":
       return <ThinkingEntryView entry={entry} query={query} />;
-    case "tool":
+    case "tool": {
+      const message = sentMessage(entry);
       return entry.artifact
         ? <ArtifactEntryView entry={entry} artifact={entry.artifact} query={query} sessionId={sessionId} />
         : entry.shown
         ? <ShownImageEntryView entry={entry} shown={entry.shown} query={query} sessionId={sessionId} />
+        : message
+        ? <SentMessageEntryView message={message} query={query} />
         : <ToolCallEntryView entry={entry} query={query} background={background} />;
+    }
     case "subagent":
       return <SubagentEntryView entry={entry} query={query} />;
     case "background_call":
@@ -203,6 +208,20 @@ function ShownImageEntryView({ entry, shown, query, sessionId }: {
       ) : null}
       {entry.status === "error" ? <p className="m-0 text-xs text-destructive">The call that showed these failed.</p> : null}
     </figure>
+  );
+}
+
+function SentMessageEntryView({ message, query }: { message: SentMessage; query: string }) {
+  return (
+    <div className="flex flex-col items-start py-3">
+      <div className="relative min-w-0 max-w-[90%] rounded-2xl rounded-bl-sm border border-border bg-muted/40 px-4 py-3 text-muted-foreground sm:max-w-[80%]">
+        <p className="m-0 mb-2 text-xs text-muted-foreground">
+          To {message.sessionId === undefined ? "a new Agent Session" : <SessionLink sessionId={message.sessionId} query={query} />}
+        </p>
+        <Markdown blocks={parseMarkdown(message.text)} query={query} />
+        {message.failed ? <p className="m-0 mt-2 text-xs text-destructive">Not sent.</p> : null}
+      </div>
+    </div>
   );
 }
 
