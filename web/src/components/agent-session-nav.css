@@ -55,9 +55,22 @@
 
 /* The actions sit on the row: they have no surface of their own. */
 .agent-session-settle[data-sidebar="menu-action"],
+.agent-session-more[data-sidebar="menu-action"],
 .agent-session-pin[data-sidebar="menu-action"] {
   background: transparent;
   color: var(--sidebar-foreground);
+}
+
+.agent-session-child {
+  padding-left: calc(var(--agent-session-depth) * 1rem);
+}
+
+.agent-session-child::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--agent-session-depth) * 1rem - 0.5rem);
+  border-left: 1px solid var(--sidebar-border);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -87,6 +100,7 @@
  * after the pointer moved away. Keyboard focus still reveals them. Pinned rows keep the pin. */
 @media (min-width: 64rem) {
   [data-sidebar="menu-item"]:not(:hover):not(:has(:focus-visible)) .agent-session-settle[data-sidebar="menu-action"],
+  [data-sidebar="menu-item"]:not(:hover):not(:has(:focus-visible)) .agent-session-more[data-sidebar="menu-action"]:not([data-popup-open]),
   [data-sidebar="menu-item"]:not(:hover):not(:has(:focus-visible)) .agent-session-pin[data-sidebar="menu-action"]:not([aria-pressed="true"]) {
     opacity: 0;
   }

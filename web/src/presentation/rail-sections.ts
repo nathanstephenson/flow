@@ -1,5 +1,6 @@
 import type { SessionSummary } from "../../../src/protocol/commands.ts";
 import { railGroup } from "../../../src/client/status.ts";
+import { railTrees } from "./session-tree.ts";
 
 export type RailSection = "needs-input" | "unread" | "pinned" | "working" | "idle" | "filed-away";
 export type CollapsibleRailSection = "working" | "idle" | "filed-away";
@@ -21,14 +22,12 @@ export function visibleSessions(
   sessions: readonly SessionSummary[],
   open: ReadonlySet<CollapsibleRailSection>,
   pinned: ReadonlySet<string>,
+  closedParents: ReadonlySet<string> = new Set(),
+  unfoldedParents: ReadonlySet<string> = new Set(),
 ): SessionSummary[] {
-  const rank = (session: SessionSummary) => RAIL_SECTIONS.indexOf(railSection(session, pinned));
-  return sessions
-    .filter((session) => {
-      const section = railSection(session, pinned);
-      return !collapsible(section) || open.has(section);
-    })
-    .sort((a, b) => rank(a) - rank(b));
+  return railTrees(sessions, pinned, closedParents, unfoldedParents)
+    .filter(({ section }) => !collapsible(section) || open.has(section))
+    .flatMap(({ rows }) => rows.flatMap((row) => ("session" in row ? [row.session] : [])));
 }
 
 export function parsePinnedSessions(raw: string | null): Set<string> {

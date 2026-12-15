@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { Command, SessionSummary } from "../../src/protocol/commands.ts";
+import { MoveUnderDialog } from "@/components/move-under-dialog.tsx";
 import { RelocateDialog } from "@/components/relocate-dialog.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { useHost } from "@/host.tsx";
@@ -42,6 +43,7 @@ type SessionsValue = {
   nudge: () => void;
   /** Open the Relocate dialog for an Agent Session whose Scope is gone. */
   relocate: (sessionId: string) => void;
+  moveUnder: (sessionId: string) => void;
 };
 
 const SessionsContext = createContext<SessionsValue | undefined>(undefined);
@@ -57,6 +59,7 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [relocatingId, setRelocatingId] = useState<string | undefined>(undefined);
+  const [movingId, setMovingId] = useState<string | undefined>(undefined);
   const nudgeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -117,11 +120,13 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
 
   const nudge = useCallback(() => nudgeRef.current(), []);
   const relocating = sessions.find((session) => session.id === relocatingId);
+  const moving = sessions.find((session) => session.id === movingId);
 
   return (
-    <SessionsContext.Provider value={{ sessions, loaded, nudge, relocate: setRelocatingId }}>
+    <SessionsContext.Provider value={{ sessions, loaded, nudge, relocate: setRelocatingId, moveUnder: setMovingId }}>
       {children}
       {relocating ? <RelocateDialog session={relocating} onClose={() => { setRelocatingId(undefined); nudge(); }} /> : null}
+      {moving ? <MoveUnderDialog session={moving} sessions={sessions} onClose={() => setMovingId(undefined)} /> : null}
     </SessionsContext.Provider>
   );
 }

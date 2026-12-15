@@ -219,8 +219,9 @@ function PaneOverflowMenu({ sessionId, chrome }: { sessionId: string; chrome: Ch
   const summaryModel = chrome.backend === undefined ? undefined
     : providers?.summaries?.[chrome.backend] ?? (providers?.summary?.backend === chrome.backend ? providers.summary : undefined);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const { sessions, relocate } = useAgentSessions();
-  const scopeMissing = sessions.find((session) => session.id === sessionId)?.scopeMissing;
+  const { sessions, relocate, moveUnder } = useAgentSessions();
+  const summary = sessions.find((session) => session.id === sessionId);
+  const scopeMissing = summary?.scopeMissing;
 
   return (
     <>
@@ -284,6 +285,12 @@ function PaneOverflowMenu({ sessionId, chrome }: { sessionId: string; chrome: Ch
               Name this Agent Session again
             </DropdownMenuItem>
           ) : null}
+          <DropdownMenuItem onClick={() => moveUnder(sessionId)}>Move under…</DropdownMenuItem>
+          {summary?.parentId === undefined ? null : (
+            <DropdownMenuItem onClick={() => void run({ type: "set_parent", sessionId, parentId: null })}>
+              Remove from parent
+            </DropdownMenuItem>
+          )}
           <McpConnectionMenu {...mcp} />
           <DropdownMenuItem onClick={() => void navigator.clipboard?.writeText(sessionId)}>
             Copy Agent Session id
