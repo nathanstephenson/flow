@@ -6,7 +6,7 @@ import { sessionListInput, sessionListDescription, type SessionTools } from "../
 import { piFixture, until } from "./pi-fixture.ts";
 
 const id = "930a74e4-c171-4e72-ad93-d6fb58dfe6ed";
-const names = ["session_list", "session_inspect", "session_create", "session_send", "show_image", "show_artifact", "artifact_comments", "artifact_reply"];
+const names = ["session_list", "session_inspect", "session_create", "session_send", "session_settle", "show_image", "show_artifact", "artifact_comments", "artifact_reply"];
 const flowTool = (name: string) => name.startsWith("session_") || name.startsWith("artifact_") || name === "show_image" || name === "show_artifact";
 const builder = { instructions: "Build only", read: async () => "", list: async () => "", write: async () => "" };
 function capabilities() {
@@ -15,7 +15,7 @@ function capabilities() {
     calls.push({ method, input, ...(signal ? { signal } : {}) });
     return { method, ok: true };
   };
-  const sessionTools: SessionTools = { list: call("list"), inspect: call("inspect"), create: call("create"), send: call("send"),
+  const sessionTools: SessionTools = { list: call("list"), inspect: call("inspect"), create: call("create"), send: call("send"), settle: call("settle"),
     showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, ...(signal ? { signal } : {}) }); return { shown: 1 }; },
     showArtifact: async (input, callId, signal) => { calls.push({ method: "showArtifact", input: { input, callId }, ...(signal ? { signal } : {}) }); return { artifactId: "a", revision: 1 }; },
     artifactComments: call("artifactComments"),
@@ -43,6 +43,7 @@ it("Pi parent exposes session tools, pre-approves only reads, and gates create/s
   const f = await piFixture(t, request => request.messages.at(-1)?.role === "user" ? { tools: [
     { id: "list", name: "session_list", arguments: {} },
     { id: "inspect", name: "session_inspect", arguments: { sessionId: id } },
+    { id: "settle", name: "session_settle", arguments: { sessionId: id } },
     { id: "create", name: "session_create", arguments: { text: "Start work" } },
     { id: "send", name: "session_send", arguments: { sessionId: id, text: "More work" } },
   ] } : { text: "done" });
@@ -55,7 +56,7 @@ it("Pi parent exposes session tools, pre-approves only reads, and gates create/s
   await until(() => f.events.some(event => event.type === "permission" && event.callId === "send" && event.state === "asked"));
   assert.equal(await session.answerPermission!("send", "deny"), true);
   await prompt;
-  assert.deepEqual(calls.map(call => call.method).sort(), ["create", "inspect", "list"]);
+  assert.deepEqual(calls.map(call => call.method).sort(), ["create", "inspect", "list", "settle"]);
   assert.ok(calls.find(call => call.method === "create")!.signal instanceof AbortSignal);
   assert.deepEqual(f.events.filter(event => event.type === "permission" && event.state === "asked").map(event => event.tool), ["session_create", "session_send"]);
 });

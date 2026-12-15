@@ -15,6 +15,7 @@ const inputs = {
   inspect: { sessionId, before: 12, limit: 6 },
   create: { scope: "/example", backend: "claude", modelId: "model", effort: "high", worktree: { from: "main", branch: "feature" }, text: "  create instructions  " },
   send: { sessionId, text: "  message  " },
+  settle: { sessionId },
 } as const;
 const builder: NonNullable<BackendCreateOptions["workflowBuilder"]> = {
   instructions: "restricted", read: async () => "", list: async () => "", write: async () => "",
@@ -44,6 +45,7 @@ function spies() {
     inspect: async input => { calls.push({ method: "inspect", input }); return { result: "inspect" }; },
     create: async (input, signal) => { calls.push({ method: "create", input, signal }); return { result: "create", sessionId }; },
     send: async (input, signal) => { calls.push({ method: "send", input, signal }); return { result: "send", accepted: true }; },
+    settle: async (input, signal) => { calls.push({ method: "settle", input, signal }); return { result: "settle" }; },
     showImage: async (input, callId, signal) => { calls.push({ method: "showImage", input: { input, callId }, signal }); return { result: "showImage" }; },
     showArtifact: async (input, callId, signal) => { calls.push({ method: "showArtifact", input: { input, callId }, signal }); return { result: "showArtifact" }; },
     artifactComments: async input => { calls.push({ method: "artifactComments", input }); return { result: "artifactComments" }; },
@@ -61,13 +63,13 @@ for (const raw of [false, true]) {
       await session.prompt("capabilities");
       assert.deepEqual(message("capabilities"), { sessionTools: true, workflowBuilder: false });
     }
-    for (const method of ["list", "inspect", "create", "send"] as const) {
+    for (const method of ["list", "inspect", "create", "send", "settle"] as const) {
       await session.prompt(JSON.stringify({ method: raw ? `session.${method}` : method, input: inputs[method] }));
       const call = calls.at(-1)!;
       assert.equal(call.method, method);
       const input = inputs[method];
       assert.deepEqual(call.input, { ...input, ...("text" in input ? { text: input.text.trim() } : {}) });
-      if (method === "create" || method === "send") assert.ok(call.signal instanceof AbortSignal);
+      if (method === "create" || method === "send" || method === "settle") assert.ok(call.signal instanceof AbortSignal);
       assert.deepEqual(message("result"), { result: method, ...(method === "create" ? { sessionId } : method === "send" ? { accepted: true } : {}) });
     }
     await session.prompt(JSON.stringify({ method: raw ? "session.list" : "list", input: {} }));

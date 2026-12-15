@@ -23,6 +23,7 @@ export default {
           case "inspect": result = await options.sessionTools!.inspect(input); break;
           case "create": result = await options.sessionTools!.create(input, controller.signal); break;
           case "send": result = await options.sessionTools!.send(input, controller.signal); break;
+          case "settle": result = await options.sessionTools!.settle(input, controller.signal); break;
           case "showImage": result = await options.sessionTools!.showImage(input, callId, controller.signal); break;
           case "showArtifact": result = await options.sessionTools!.showArtifact(input, callId, controller.signal); break;
           case "artifactComments": result = await options.sessionTools!.artifactComments(input); break;

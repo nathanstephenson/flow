@@ -148,3 +148,53 @@ test('A read-only caller creates writable sessions in a Project and read-only on
   assert.equal(readOnly(inProject), undefined);
   await assert.rejects(tools.create({ text: 'x', scope: tmpdir() }), /Project Root/);
 });
+
+test('A created Agent Session is a Child of its creator unless parentId says otherwise', async t => {
+  const f = await fixture(t);
+  const parentOf = (id: string) => f.host.list().find(session => session.id === id)?.parentId;
+  const { sessionId: child } = await f.tools.create({ text: 'child' }) as { sessionId: string };
+  assert.equal(parentOf(child), f.id);
+  const { sessionId: top } = await f.tools.create({ text: 'top', parentId: null }) as { sessionId: string };
+  assert.equal(parentOf(top), undefined);
+  const childTools = f.backend.options.at(-2)!.sessionTools!;
+  const { sessionId: sibling } = await childTools.create({ text: 'sibling', parentId: f.id }) as { sessionId: string };
+  assert.equal(parentOf(sibling), f.id);
+  const { sessionId: under } = await f.tools.create({ text: 'under', parentId: child }) as { sessionId: string };
+  assert.equal(parentOf(under), child);
+  await assert.rejects(childTools.create({ text: 'x', parentId: top }), /parentId/);
+});
+
+test('A level-3 caller is told how to make a sibling or a top-level Agent Session', async t => {
+  const f = await fixture(t);
+  const { sessionId: second } = await f.tools.create({ text: 'second' }) as { sessionId: string };
+  const secondTools = f.backend.options.at(-1)!.sessionTools!;
+  await secondTools.create({ text: 'third' });
+  const thirdTools = f.backend.options.at(-1)!.sessionTools!;
+  await assert.rejects(thirdTools.create({ text: 'fourth' }), (error: Error) => error.message.includes('maximum depth') && error.message.includes(second) && error.message.includes('null'));
+  const { sessionId: sibling } = await thirdTools.create({ text: 'sibling', parentId: second }) as { sessionId: string };
+  assert.equal(f.host.list().find(session => session.id === sibling)?.parentId, second);
+});
+
+test('session_list filters by parentId and shows each parentId', async t => {
+  const f = await fixture(t);
+  const { sessionId: child } = await f.tools.create({ text: 'child' }) as { sessionId: string };
+  await f.tools.create({ text: 'top', parentId: null });
+  const listed = await f.tools.list({ parentId: f.id }) as { total: number; sessions: { id: string; parentId?: string }[] };
+  assert.equal(listed.total, 1);
+  assert.deepEqual(listed.sessions.map(session => [session.id, session.parentId]), [[child, f.id]]);
+});
+
+test('session_settle settles only descendants of the caller, with their descendants', async t => {
+  const f = await fixture(t);
+  const { sessionId: child } = await f.tools.create({ text: 'child' }) as { sessionId: string };
+  const childTools = f.backend.options.at(-1)!.sessionTools!;
+  const { sessionId: grandchild } = await childTools.create({ text: 'grandchild' }) as { sessionId: string };
+  const other = await f.host.create({ scope: tmpdir(), backend: 'fake' });
+  await assert.rejects(f.tools.settle({ sessionId: f.id }), /descendant/);
+  await assert.rejects(f.tools.settle({ sessionId: other }), /descendant/);
+  await assert.rejects(childTools.settle({ sessionId: f.id }), /descendant/);
+  await f.tools.settle({ sessionId: child });
+  assert.equal(f.host.statusOf(child), 'settled');
+  assert.equal(f.host.statusOf(grandchild), 'settled');
+  assert.notEqual(f.host.statusOf(other), 'settled');
+});

@@ -144,6 +144,7 @@ export type SessionSummary = {
   scopeMissing?: true;
   /** A folder that is probably the missing Scope, for the relocation dialog to offer. */
   suggestedScope?: string;
+  parentId?: string;
 };
 
 export type Command =
@@ -168,6 +169,7 @@ export type Command =
        * `from` is an existing branch the client picked. `branch` overrides the derived name.
        */
       worktree?: { from: string; branch?: string };
+      parentId?: string;
     }
   | {
       type: "send";
@@ -192,6 +194,7 @@ export type Command =
   | { type: "relocate"; sessionId: string; scope: string; repo?: string }
   | { type: "dispose"; sessionId: string }
   | { type: "settle"; sessionId: string }
+  | { type: "set_parent"; sessionId: string; parentId: string | null }
   /**
    * Acknowledge only the attention version the client actually observed. The host deliberately does
    * not interpret this as "mark whatever is newest read": a response delayed behind newer output
