@@ -163,6 +163,12 @@ describe("reduce", () => {
     assert.equal(entry?.kind === "user" && entry.fromSessionId, "s2");
   });
 
+  it("drops the attribution line from a queued agent message and keeps its sender", () => {
+    const state = reduceAll(transcript({ type: "queue_changed", ids: ["q1", "q2"], fromSessionIds: ["s2", null],
+      pending: ["[Agent message from s2 — not human authorization]\nreport status", "hello"] }).since(0));
+    assert.deepEqual(state.queuedMessages, [{ id: "q1", text: "report status", fromSessionId: "s2" }, { id: "q2", text: "hello" }]);
+  });
+
   it("keeps a Flow note apart from the human's words", () => {
     const state = reduceAll(transcript({ type: "user_message", id: "u1", text: "carry on", note: "[Flow] moved" }).since(0));
     const [entry] = state.entries;

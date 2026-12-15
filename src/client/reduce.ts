@@ -261,7 +261,7 @@ export type ViewState = {
   worktree?: true;
   entries: Entry[];
   queue: string[];
-  queuedMessages?: { id: string | undefined; text: string; attachments?: string[] }[];
+  queuedMessages?: { id: string | undefined; text: string; attachments?: string[]; fromSessionId?: string }[];
   contextUsage?: { used: number; window: number; spend?: Spend };
   parentSpend?: Spend;
   workflowSpend?: Record<string, Spend>;
@@ -709,20 +709,22 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
         authorising: state.authorising?.producer === undefined ? undefined : state.authorising,
       };
 
-    case "queue_changed":
+    case "queue_changed": {
+      const queuedMessages = event.pending.map((text, index) => {
+        const fromSessionId = event.fromSessionIds?.[index] ?? undefined;
+        return {
+          id: event.ids?.[index],
+          text: fromSessionId === undefined ? text : text.slice(text.indexOf("\n") + 1),
+          ...(event.attachments?.[index]?.length ? { attachments: event.attachments[index] } : {}),
+          ...(fromSessionId === undefined ? {} : { fromSessionId }),
+        };
+      });
       return {
         ...state,
         queue: [...event.pending],
-        queuedMessages: state.queuedMessages?.length === event.pending.length &&
-          state.queuedMessages.every((message, index) => message.text === event.pending[index] && message.id === event.ids?.[index] &&
-            (message.attachments?.length ?? 0) === (event.attachments?.[index]?.length ?? 0) &&
-            (message.attachments ?? []).every((id, attachmentIndex) => id === event.attachments?.[index]?.[attachmentIndex]))
-          ? state.queuedMessages
-          : event.pending.map((text, index) => ({
-            id: event.ids?.[index], text,
-            ...(event.attachments?.[index]?.length ? { attachments: event.attachments[index] } : {}),
-          })),
+        queuedMessages: JSON.stringify(state.queuedMessages) === JSON.stringify(queuedMessages) ? state.queuedMessages ?? queuedMessages : queuedMessages,
       };
+    }
 
     case 'workflow_spend': {
       const workflowSpend = { ...state.workflowSpend, [event.executionId]: event.spend };

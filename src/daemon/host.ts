@@ -4250,6 +4250,7 @@ function queueChanged(queue: QueuedMessage[]): Extract<AgentEvent, { type: "queu
     pending: queue.map((message) => message.text),
     ids: queue.map((message) => message.id),
     attachments: queue.map((message) => message.attachments),
+    fromSessionIds: queue.map((message) => message.fromSessionId ?? null),
   };
 }
 
