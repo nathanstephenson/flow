@@ -24,7 +24,7 @@ import { groupProjects, type ProjectGroup } from "@/presentation/projects.ts";
 import { workflowIssue } from "@/presentation/workflows.ts";
 import { retainWorkflowLaunch } from "@/workflow-launch.ts";
 import { Composer } from "@/components/composer.tsx";
-import { ImportConversations, importSourceLabel } from "@/components/import-conversations.tsx";
+import { ImportConversations } from "@/components/import-conversations.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { initialValue, ValueEditor } from "@/components/workflow-editors.tsx";
 import { workflowApi, useWorkflowResource } from "@/components/workflow-api.ts";
@@ -446,20 +446,9 @@ export function NewAgentSessionPage({
                     drafts={drafts}
                     authorisingSummary={undefined}
                   />
-                  {/*
-                    * Beside the composer rather than a tab of its own: an import is another way to
-                    * start a chat, not a third kind of work. Collapsed by default, and its panel
-                    * unmounts when closed, so the Project's conversations are read only when asked for.
-                    */}
+                  {/* Beside the composer rather than a tab of its own: an import is another way to start a chat. */}
                   {backend === "" ? null : (
-                    <Accordion>
-                      <AccordionItem value="import">
-                        <AccordionTrigger>Import from {importSourceLabel(backend)}</AccordionTrigger>
-                        <AccordionContent>
-                          <ImportConversations backend={backend} scope={scope} projectName={project?.name} onImported={(id) => onCreated(id)} />
-                        </AccordionContent>
-                      </AccordionItem>
-                    </Accordion>
+                    <ImportConversations backend={backend} scope={scope} projectName={project?.name} onImported={(id) => onCreated(id)} />
                   )}
                 </TabsContent>
                 <TabsContent value="workflow" keepMounted hidden={false} className="col-start-1 row-start-1 grid content-start gap-3 data-hidden:invisible">
