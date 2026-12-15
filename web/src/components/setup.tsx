@@ -11,7 +11,9 @@ const STEPS: { section: SettingsSection; target: string; title: string; descript
   { section: "projects", target: "project-root", title: "Project Root", description: "Set the folder where your repositories are." },
   { section: "projects", target: "projects", title: "Projects", description: "Add the repositories you work in." },
   { section: "general", target: "isolation", title: "Isolation Mode", description: "Choose what an agent can change on this machine." },
-  { section: "providers", target: "default-backend", title: "Backend", description: "Choose the Backend and model. A Backend that is not logged in shows the fix below." },
+  { section: "providers", target: "default-backend", title: "Backend", description: "Choose the Backend for new Agent Sessions. A Backend that is not logged in shows the fix below." },
+  { section: "providers", target: "default-model", title: "Default Model", description: "Choose the model for new Agent Sessions on the default Backend." },
+  { section: "general", target: "notifications", title: "Notifications", description: "Get a notification when an Agent Session needs your answer." },
 ];
 
 type Setup = { step: number | undefined; go: (step: number) => void; stop: () => void; leave: () => void };
@@ -45,7 +47,10 @@ export function SetupCard({ section, className }: { section: SettingsSection | u
   const current = step === undefined ? undefined : STEPS[step]!;
 
   useEffect(() => {
-    if (current !== undefined && current.section === section) document.getElementById(current.target)?.scrollIntoView({ behavior: "smooth" });
+    if (current === undefined || current.section !== section) return;
+    const target = document.getElementById(current.target);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    target?.scrollIntoView({ behavior: "smooth" });
   }, [current, section]);
 
   if (step === undefined || current === undefined) return null;

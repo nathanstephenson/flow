@@ -62,6 +62,7 @@ export function ProjectsSettings() {
     <>
       <IncludedProjects
         included={included}
+        gitMissing={config.git === false}
         onRemove={(index) =>
           writeInclude(include.filter((_, at) => at !== index), "Project removed.")
         }
@@ -104,9 +105,11 @@ export function ProjectsSettings() {
 /** The opted-in list, in configured order, with the stale ones marked rather than hidden. */
 function IncludedProjects({
   included,
+  gitMissing,
   onRemove,
 }: {
   included: Project[];
+  gitMissing: boolean;
   onRemove: (index: number) => void;
 }) {
   return (
@@ -119,6 +122,11 @@ function IncludedProjects({
           : "What the New Agent Session view offers, in this order."
       }
     >
+      {gitMissing ? (
+        <p role="status" className="text-xs text-destructive">
+          git is not installed on this machine. Worktrees, branches and pull requests need it.
+        </p>
+      ) : null}
       {included.length === 0 ? null : (
         <div className="flex flex-col">
           {included.map((project, index) => (

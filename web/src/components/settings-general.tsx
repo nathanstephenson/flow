@@ -73,7 +73,7 @@ export function GeneralSettings() {
       <NotificationSettings />
       <DictationSettings />
       <IsolationSettings />
-      <SettingsGroup title="Setup" description="Walk through the Project Root, Projects, Isolation Mode and Backend again.">
+      <SettingsGroup title="Setup" description="Walk through the key Settings again.">
         <Button className="self-start" size="sm" variant="outline" onClick={() => goToSetup(0)}>
           Run setup again
         </Button>

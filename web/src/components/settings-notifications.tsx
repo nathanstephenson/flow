@@ -18,7 +18,7 @@ export function NotificationSettings() {
   };
 
   return (
-    <SettingsGroup title="Notifications" description="This browser only.">
+    <SettingsGroup id="notifications" title="Notifications" description="This browser only.">
       <label className="flex items-center justify-between gap-4">
         <span className="flex flex-col gap-1">
           <span className="text-sm">Notify when an Agent Session needs attention</span>
