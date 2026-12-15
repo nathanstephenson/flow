@@ -1,4 +1,4 @@
-import { CalendarClock, ChartColumn, ChevronDown, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, Pin, PinOff, Plus, Settings } from "lucide-react";
+import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Pin, PinOff, Plus, Settings } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { SessionStatus, SessionSummary } from "../../../src/protocol/commands.ts";
@@ -7,18 +7,19 @@ import { sessionLabel } from "@client/session-label.ts";
 import { scopeKindLabel } from "@client/scope-kind.ts";
 import { projectName } from "@client/project-name.ts";
 import { canSettle, railGroupLabel, working } from "@client/status.ts";
-import {
-  collapsible,
-  railSection,
-  RAIL_SECTIONS,
-  type CollapsibleRailSection,
-  type RailSection,
-} from "@/presentation/rail-sections.ts";
+import { collapsible, type CollapsibleRailSection, type RailSection } from "@/presentation/rail-sections.ts";
+import { railTrees, type RailTree, type RailTreeRow } from "@/presentation/session-tree.ts";
 import { activityStatusText } from "@/presentation/activity.ts";
 import { BackendIcon } from "@/components/backend-icon.tsx";
 import { PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
-import { statusIndicatorColor } from "@/components/status-indicator.tsx";
+import { StatusDot, statusIndicatorColor } from "@/components/status-indicator.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.tsx";
 import {
   SidebarContent,
   SidebarFooter,
@@ -79,6 +80,13 @@ export type AgentSessionNavProps = {
   /** Pinned sessions show below Unread, whatever their activity, until they are Settled. */
   pinned: ReadonlySet<string>;
   onPinnedChange: (sessionId: string, pinned: boolean) => void;
+  closedParents: ReadonlySet<string>;
+  onParentOpenChange: (sessionId: string, open: boolean) => void;
+  unfoldedParents: ReadonlySet<string>;
+  onUnfold: (sessionId: string) => void;
+  onMoveUnder: (sessionId: string) => void;
+  onRemoveFromParent: (sessionId: string) => void;
+  onNewChild: (sessionId: string) => void;
   onFocus: (sessionId: string) => void;
   onSettle: (sessionId: string) => void;
   onNew: () => void;
@@ -109,24 +117,20 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
       closeMobile();
     },
   };
-  const grouped = new Map(RAIL_SECTIONS.map((section) => [section, [] as SessionSummary[]]));
-  for (const session of props.sessions) grouped.get(railSection(session, props.pinned))?.push(session);
-  const sections = RAIL_SECTIONS.map((section) => ({ section, sessions: grouped.get(section)! }))
-    .filter(({ sessions }) => sessions.length > 0);
-  const attentionSections = sections.filter(({ section }) => !collapsible(section));
-  const collapsibleSections = sections.filter(
-    (entry): entry is { section: CollapsibleRailSection; sessions: SessionSummary[] } => collapsible(entry.section),
+  const trees = railTrees(props.sessions, props.pinned, props.closedParents, props.unfoldedParents);
+  const attentionSections = trees.filter(({ section }) => !collapsible(section));
+  const collapsibleSections = trees.filter(
+    (tree): tree is RailTree & { section: CollapsibleRailSection } => collapsible(tree.section),
   );
-  const menu = (section: RailSection, sessions: SessionSummary[]) => (
+  const menu = ({ section, sessions, rows }: RailTree) => (
     <AgentSessionMenu
       {...navigationProps}
       label={`${sectionLabel(section, sessions)} Agent Sessions`}
-      sessions={sessions}
+      rows={rows}
       now={now}
     />
   );
-  const cursorSession = props.sessions.find((session) => session.id === props.cursorId);
-  const cursorSectionId = cursorSession ? railSection(cursorSession, props.pinned) : undefined;
+  const cursorSectionId = trees.find(({ sessions }) => sessions.some((session) => session.id === props.cursorId))?.section;
 
   const list = useRef<HTMLDivElement>(null);
   const rowHasFocus = useRef(false);
@@ -170,24 +174,24 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
         }}
       >
         <div className="transcript-scroller max-h-1/2 shrink-0 overflow-y-auto">
-          {attentionSections.map(({ section, sessions }) => (
-            <SidebarGroup key={section} className="p-0">
-              <SidebarGroupContent>{menu(section, sessions)}</SidebarGroupContent>
+          {attentionSections.map((tree) => (
+            <SidebarGroup key={tree.section} className="p-0">
+              <SidebarGroupContent>{menu(tree)}</SidebarGroupContent>
             </SidebarGroup>
           ))}
         </div>
 
         {collapsibleSections.length > 0 ? (
           <div className="mt-auto flex min-h-0 flex-col border-t border-sidebar-border">
-            {collapsibleSections.map(({ section, sessions }) => (
+            {collapsibleSections.map((tree) => (
               <CollapsibleGroup
-                key={section}
-                label={sectionLabel(section, sessions)}
-                count={sessions.length}
-                open={props.openSections.has(section)}
-                onOpenChange={(open) => props.onSectionOpenChange(section, open)}
+                key={tree.section}
+                label={sectionLabel(tree.section, tree.sessions)}
+                count={tree.sessions.length}
+                open={props.openSections.has(tree.section)}
+                onOpenChange={(open) => props.onSectionOpenChange(tree.section, open)}
               >
-                {menu(section, sessions)}
+                {menu(tree)}
               </CollapsibleGroup>
             ))}
           </div>
@@ -230,33 +234,59 @@ function moveWithinRow(event: KeyboardEvent<HTMLElement>): void {
   next.focus();
 }
 
-type MenuProps = AgentSessionNavProps & { sessions: SessionSummary[]; now: number; label: string };
+type MenuProps = AgentSessionNavProps & { rows: RailTreeRow[]; now: number; label: string };
 
-function AgentSessionMenu({ sessions, now, label, ...props }: MenuProps) {
+function AgentSessionMenu({ rows, now, label, ...props }: MenuProps) {
   return (
     /* Inset rounded rows with a small gap, the same shape as the Agents tab rows.
        Clip the hover tilt here so it cannot enlarge the parent scroller's overflow area. */
     <SidebarMenu className="gap-1 overflow-clip px-2 py-0.5" aria-label={label}>
-      {sessions.map((session) => (
-        <AgentSessionRow
-          key={session.id}
-          summary={session}
-          now={now}
-          status={(session.id === props.focusedId ? props.focusedStatus : undefined) ?? session.status}
-          selected={session.id === props.focusedId}
-          cursored={session.id === props.cursorId}
-          onFocus={props.onFocus}
-          onSettle={props.onSettle}
-          pinned={props.pinned.has(session.id)}
-          onPinnedChange={props.onPinnedChange}
-        />
-      ))}
+      {rows.map((row) =>
+        "session" in row ? (
+          <AgentSessionRow
+            key={row.session.id}
+            summary={row.session}
+            depth={row.depth}
+            childSessions={row.children}
+            open={row.open}
+            now={now}
+            status={(row.session.id === props.focusedId ? props.focusedStatus : undefined) ?? row.session.status}
+            selected={row.session.id === props.focusedId}
+            cursored={row.session.id === props.cursorId}
+            onFocus={props.onFocus}
+            onSettle={props.onSettle}
+            pinned={props.pinned.has(row.session.id)}
+            onPinnedChange={props.onPinnedChange}
+            onOpenChange={props.onParentOpenChange}
+            onMoveUnder={props.onMoveUnder}
+            onRemoveFromParent={props.onRemoveFromParent}
+            onNewChild={props.onNewChild}
+          />
+        ) : (
+          <SidebarMenuItem
+            key={`settled-${row.settledUnder}`}
+            className="agent-session-child"
+            style={{ "--agent-session-depth": row.depth } as CSSProperties}
+          >
+            <button
+              type="button"
+              className="w-full rounded-lg px-2.5 py-0.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              onClick={() => props.onUnfold(row.settledUnder)}
+            >
+              +{row.count} settled
+            </button>
+          </SidebarMenuItem>
+        ),
+      )}
     </SidebarMenu>
   );
 }
 
 type RowProps = {
   summary: SessionSummary;
+  depth: number;
+  childSessions: SessionSummary[];
+  open: boolean;
   now: number;
   status: SessionStatus;
   selected: boolean;
@@ -265,10 +295,17 @@ type RowProps = {
   onSettle: (sessionId: string) => void;
   pinned: boolean;
   onPinnedChange: (sessionId: string, pinned: boolean) => void;
+  onOpenChange: (sessionId: string, open: boolean) => void;
+  onMoveUnder: (sessionId: string) => void;
+  onRemoveFromParent: (sessionId: string) => void;
+  onNewChild: (sessionId: string) => void;
 };
 
 function AgentSessionRow({
   summary,
+  depth,
+  childSessions,
+  open,
   now,
   status,
   selected,
@@ -277,6 +314,10 @@ function AgentSessionRow({
   onSettle,
   pinned,
   onPinnedChange,
+  onOpenChange,
+  onMoveUnder,
+  onRemoveFromParent,
+  onNewChild,
 }: RowProps) {
   /**
    * The roving tabindex, in one expression. Only the cursor row is reachable by `Tab`; its action
@@ -287,22 +328,35 @@ function AgentSessionRow({
   const tabIndex = cursored ? 0 : -1;
   const isWorking = working({ ...summary, status });
   const statusAccent = status === "running" || status === "awaiting" || (status === "idle" && isWorking);
+  const isParent = childSessions.length > 0;
+  const showPin = canSettle(status) && depth === 0;
 
   return (
     /* Upstream's own shape, kept: a `relative` item with the action positioned over the row rather
        than beside it. A flex line here instead would shrink the button to less than the row, and the
        selection highlight would visibly stop short of the action. */
-    <SidebarMenuItem className="cursor-tilt overflow-clip rounded-lg">
+    <SidebarMenuItem
+      className={cn("cursor-tilt overflow-clip rounded-lg", depth > 0 && "agent-session-child")}
+      style={{ "--agent-session-depth": depth } as CSSProperties}
+    >
       <SidebarMenuButton
         size="lg"
         isActive={selected}
         // A list with one current row, not a tablist — see this file's header.
         aria-current={selected ? "true" : undefined}
+        aria-expanded={isParent ? open : undefined}
         data-cursor={cursored ? "true" : undefined}
         data-status-accent={statusAccent ? "true" : undefined}
         style={{ "--agent-session-status": statusIndicatorColor(status, isWorking) } as CSSProperties}
         tabIndex={tabIndex}
         onClick={() => onFocus(summary.id)}
+        onKeyDown={(event) => {
+          const toggles = isParent && (event.key === "ArrowLeft" ? open : event.key === "ArrowRight" && !open);
+          if (!toggles) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenChange(summary.id, !open);
+        }}
         className={cn(
           // `pr-8` is
           // upstream's reservation for an overlaid action — applied unconditionally rather than
@@ -314,11 +368,24 @@ function AgentSessionRow({
           // the lines against the button's own overflow clipping, so the padding stays py-1.5.
           // The keyboard-only focus outline lives inside the face, clear of the status edge.
           // The retained cursor controls tab order, not decoration outside the rail.
-          "agent-session-row h-auto overflow-clip rounded-lg py-1.5 pr-8",
+          "agent-session-row h-auto items-start overflow-clip rounded-lg py-1.5 pr-8",
+          showPin ? "min-h-20" : canSettle(status) && "min-h-15",
         )}
       >
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
+            {isParent ? (
+              <span
+                aria-hidden
+                className="-ml-1 flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-sidebar-accent"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpenChange(summary.id, !open);
+                }}
+              >
+                <ChevronRight className={cn("size-3.5! transition-transform", open && "rotate-90")} />
+              </span>
+            ) : null}
             <span className={cn("min-w-0 flex-1 truncate text-sm", summary.attention && "font-semibold")}>
               {sessionLabel(summary)}
             </span>
@@ -354,6 +421,14 @@ function AgentSessionRow({
             <BackendIcon backend={summary.backend} />
             <span className="sr-only">{summary.backend}</span>
             <span className="truncate">{projectName(summary.scope, summary.worktree, summary.readOnly)}</span>
+            {isParent ? (
+              <span className="flex shrink-0 items-center gap-0.5">
+                {childSessions.map((child) => (
+                  <StatusDot key={child.id} status={child.status} working={working(child)} className="size-1.5" />
+                ))}
+                {open ? null : <span className="ml-0.5 tabular-nums">{childSessions.length}</span>}
+              </span>
+            ) : null}
             {/* Attention rows show the qualifying event's age above. Ordinary rows keep Resting,
                 the same timestamp that orders their group. */}
             {!summary.attention ? (
@@ -377,7 +452,7 @@ function AgentSessionRow({
        * No placeholder when the row cannot be Settled: the button reserves its `pr-8` regardless, so
        * there is nothing left for an absent action to move.
        */}
-      {canSettle(status) ? (
+      {showPin ? (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -403,6 +478,30 @@ function AgentSessionRow({
           <TooltipContent side="right">{pinned ? "Unpin" : "Pin"}</TooltipContent>
         </Tooltip>
       ) : null}
+
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <SidebarMenuAction
+              className={cn("agent-session-more", showPin && "top-1/2! -translate-y-1/2")}
+              showOnHover
+              tabIndex={tabIndex}
+              aria-label="More actions"
+            />
+          }
+        >
+          <MoreHorizontal aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="min-w-56">
+          <DropdownMenuItem onClick={() => onMoveUnder(summary.id)}>Move under…</DropdownMenuItem>
+          {summary.parentId === undefined ? null : (
+            <DropdownMenuItem onClick={() => onRemoveFromParent(summary.id)}>Remove from parent</DropdownMenuItem>
+          )}
+          <DropdownMenuItem disabled={depth >= 2} onClick={() => onNewChild(summary.id)}>
+            New Child Agent Session
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {canSettle(status) ? (
         <Tooltip>

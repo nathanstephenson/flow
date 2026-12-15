@@ -49,6 +49,15 @@ const bundle = await build({
           if (pin) next.add(id); else next.delete(id);
           window.renderRail({ pinned: next });
         },
+        closedParents: new Set(),
+        onParentOpenChange(id, open) {
+          const next = new Set(props.closedParents);
+          if (open) next.delete(id); else next.add(id);
+          window.renderRail({ closedParents: next });
+        },
+        unfoldedParents: new Set(),
+        onUnfold(id) { window.renderRail({ unfoldedParents: new Set([...props.unfoldedParents, id]) }); },
+        onMoveUnder() {}, onRemoveFromParent() {}, onNewChild() {},
         onFocus() {}, onSettle() {}, onNew() {}, onOpenSettings() {},
       };
       window.summary = summary;
@@ -185,6 +194,43 @@ describe("Agent Session rail DOM focus and material", () => {
         }
       }
     }
+  });
+
+  it("draws Child Agent Sessions under their Parent and opens and closes the Parent", async () => {
+    await page.evaluate(() => window.renderRail({
+      withTranscriptHeader: true,
+      openSections: new Set(['working', 'idle']),
+      cursorId: 'p', focusedId: 'p',
+      sessions: [
+        window.summary('p'),
+        { ...window.summary('c', 'running'), parentId: 'p' },
+        { ...window.summary('g'), parentId: 'c' },
+        { ...window.summary('s', 'settled'), parentId: 'p' },
+        window.summary('solo'),
+      ],
+    }));
+    const row = id => page.locator('[data-sidebar="menu-item"]', { has: page.getByText(id, { exact: true }) });
+    const titles = () => page.locator('[data-sidebar="menu-item"]').evaluateAll(items => items.map(item => item.innerText.split('\n')[0]));
+    assert.deepEqual(await titles(), ['p', 'c', 'g', '+1 settled', 'solo']);
+    const [parentBox, childBox] = await Promise.all([row('p').boundingBox(), row('c').locator('[data-sidebar="menu-button"]').boundingBox()]);
+    assert.ok(childBox.x > parentBox.x, 'the Child is indented');
+    assert.equal(await row('c').locator('.agent-session-pin').count(), 0, 'a Child has no Pin');
+    assert.equal(await row('c').getByRole('button', { name: 'More actions' }).count(), 1);
+    await row('c').getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Remove from parent' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '+1 settled' }).click();
+    assert.deepEqual(await titles(), ['p', 'c', 'g', 's', 'solo']);
+    await cursor().focus();
+    await page.keyboard.press('ArrowLeft');
+    assert.deepEqual(await titles(), ['p', 'solo']);
+    assert.equal(await cursor().getAttribute('aria-expanded'), 'false');
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual(await titles(), ['p', 'c', 'g', 's', 'solo']);
+    await page.keyboard.press('ArrowRight');
+    await focusedIs(row('p').locator('.agent-session-pin'));
+    await page.keyboard.press('ArrowRight');
+    await focusedIs(row('p').getByRole('button', { name: 'More actions' }));
   });
 
   it("shows the pull request state and checks as icons on the rail row and in the header", async () => {

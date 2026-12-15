@@ -74,6 +74,15 @@ describe("the Agent Session rail sections", () => {
     assert.deepEqual(visibleSessions(all, new Set(["idle"]), pinned).map(({ id }) => id), ["unread", "running", "dormant", "idle"]);
   });
 
+  it("orders the cursor as the trees are drawn, without the Children of closed Parents", () => {
+    const parent = session("parent", "idle");
+    const child = { ...session("child", "running"), parentId: "parent" };
+    const sessions = [running, parent, idle, child];
+    const open = new Set(["working", "idle"] as const);
+    assert.deepEqual(visibleSessions(sessions, open, new Set()).map(({ id }) => id), ["running", "parent", "child", "idle"]);
+    assert.deepEqual(visibleSessions(sessions, open, new Set(), new Set(["parent"])).map(({ id }) => id), ["running", "parent", "idle"]);
+  });
+
   it("reads only session ids as pins from storage", () => {
     assert.deepEqual([...parsePinnedSessions('["a",1,"b"]')], ["a", "b"]);
     assert.deepEqual([...parsePinnedSessions("not json")], []);

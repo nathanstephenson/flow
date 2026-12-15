@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
-import { occupied, railGroup } from "@client/status.ts";
+import { descendants } from "../../../src/daemon/session-tree.ts";
+import { sessionLabel } from "@client/session-label.ts";
+import { canSettle, occupied, railGroup } from "@client/status.ts";
 import { useAgentSessionChrome } from "@/agent-session-view.tsx";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useDocks } from "@/docks.ts";
@@ -9,10 +11,12 @@ import { useHost } from "@/host.tsx";
 import { useRailWidth } from "@/rail-width.ts";
 import { useRailSections } from "@/rail-sections.ts";
 import { usePinnedSessions } from "@/pinned-sessions.ts";
+import { useClosedParents } from "@/rail-tree-open.ts";
 import { useMobileViewport } from "@/lib/use-mobile-viewport.ts";
 import { railWidthValue } from "@/presentation/rail-width.ts";
 import { nextHeldAttention, visibleSessions, withHeldAttention, type HeldAttention } from "@/presentation/rail-sections.ts";
 import { moveSessionCursor, retainSessionCursor } from "@/presentation/session-cursor.ts";
+import { sessionTree } from "@/presentation/session-tree.ts";
 import { useRoute } from "@/route.ts";
 import { useAttentionNotifications } from "@/notifications.ts";
 import { AgentSessionPane } from "@/components/agent-session-pane.tsx";
@@ -26,6 +30,16 @@ import { WorkflowSchedulesPage } from "@/components/workflow-schedules-page.tsx"
 import { SpendPage } from "@/components/spend-page.tsx";
 import { PullRequestsPage } from "@/components/pull-requests-page.tsx";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { ArtifactFullView } from "@/components/artifact-full-view.tsx";
 
@@ -59,7 +73,7 @@ export function AppShell() {
   useMobileViewport();
   useAttentionNotifications();
   const { config } = useHost();
-  const { sessions, loaded } = useAgentSessions();
+  const { sessions, loaded, moveUnder } = useAgentSessions();
   const {
     route,
     sessionId: focusedId,
@@ -87,14 +101,16 @@ export function AppShell() {
   const rail = useRailWidth();
   const railSections = useRailSections();
   const { pinned, setPinned } = usePinnedSessions();
+  const closedParents = useClosedParents();
+  const [unfoldedParents, setUnfoldedParents] = useState<ReadonlySet<string>>(new Set());
   const [heldAttention, setHeldAttention] = useState<HeldAttention>();
   useEffect(() => {
     setHeldAttention((current) => nextHeldAttention(current, sessions, focusedId));
   }, [sessions, focusedId]);
   const railSessions = useMemo(() => withHeldAttention(sessions, heldAttention), [sessions, heldAttention]);
   const visible = useMemo(
-    () => visibleSessions(railSessions, railSections.open, pinned),
-    [railSessions, railSections.open, pinned],
+    () => visibleSessions(railSessions, railSections.open, pinned, closedParents.closed, unfoldedParents),
+    [railSessions, railSections.open, pinned, closedParents.closed, unfoldedParents],
   );
 
   /*
@@ -210,7 +226,7 @@ export function AppShell() {
     [drafts, openNewAgentSession],
   );
 
-  const settle = useCallback(
+  const settleNow = useCallback(
     (sessionId: string) => {
       setPinned(sessionId, false);
       setCursorId((current) =>
@@ -225,6 +241,20 @@ export function AppShell() {
       });
     },
     [run, setPinned, visible],
+  );
+
+  const [settling, setSettling] = useState({ sessionId: "", label: "", children: 0 });
+  const [confirmSettle, setConfirmSettle] = useState(false);
+  const settle = useCallback(
+    (sessionId: string) => {
+      const children = descendants(sessionTree(sessions), sessionId)
+        .filter((id) => sessions.some((session) => session.id === id && canSettle(session.status))).length;
+      const session = sessions.find(({ id }) => id === sessionId);
+      if (children === 0 || !session) return settleNow(sessionId);
+      setSettling({ sessionId, label: sessionLabel(session), children });
+      setConfirmSettle(true);
+    },
+    [sessions, settleNow],
   );
 
   /**
@@ -335,6 +365,16 @@ export function AppShell() {
             onSectionOpenChange={railSections.setOpen}
             pinned={pinned}
             onPinnedChange={setPinned}
+            closedParents={closedParents.closed}
+            onParentOpenChange={closedParents.setOpen}
+            unfoldedParents={unfoldedParents}
+            onUnfold={(sessionId) => setUnfoldedParents((current) => new Set(current).add(sessionId))}
+            onMoveUnder={moveUnder}
+            onRemoveFromParent={(sessionId) => void run({ type: "set_parent", sessionId, parentId: null })}
+            onNewChild={(sessionId) => {
+              const parent = sessions.find(({ id }) => id === sessionId);
+              if (parent) openProject(parent.scope);
+            }}
             onFocus={focus}
             onSettle={settle}
             onNew={openNewAgentSession}
@@ -395,6 +435,27 @@ export function AppShell() {
         <SettingsDialog section={route.settings} onSelect={openSettings} onClose={leaveSettings} />
         {route.settings === undefined ? <SetupCard section={undefined} className="fixed right-4 bottom-4" /> : null}
       </SetupContext>
+      <AlertDialog open={confirmSettle} onOpenChange={setConfirmSettle}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Settle “{settling.label}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This also settles {settling.children} {settling.children === 1 ? "Child Agent Session" : "Child Agent Sessions"}. Working ones stop.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmSettle(false);
+                settleNow(settling.sessionId);
+              }}
+            >
+              Settle all
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </KeyboardLayer>
   );
 }

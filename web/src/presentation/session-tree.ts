@@ -1,0 +1,52 @@
+import type { SessionSummary } from "../../../src/protocol/commands.ts";
+import { railGroup } from "../../../src/client/status.ts";
+import type { SessionTree } from "../../../src/daemon/session-tree.ts";
+import { RAIL_SECTIONS, railSection, type RailSection } from "./rail-sections.ts";
+
+export type RailTreeRow =
+  | { session: SessionSummary; depth: number; children: SessionSummary[]; open: boolean }
+  | { settledUnder: string; depth: number; count: number };
+
+export type RailTree = { section: RailSection; sessions: SessionSummary[]; rows: RailTreeRow[] };
+
+export function railTrees(
+  sessions: readonly SessionSummary[],
+  pinned: ReadonlySet<string> = new Set(),
+  closed: ReadonlySet<string> = new Set(),
+  unfolded: ReadonlySet<string> = new Set(),
+): RailTree[] {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const parentOf = (session: SessionSummary) => (session.parentId === undefined ? undefined : byId.get(session.parentId));
+  const childrenOf = (session: SessionSummary) => sessions.filter((candidate) => parentOf(candidate) === session);
+  const membersOf = (session: SessionSummary): SessionSummary[] => [session, ...childrenOf(session).flatMap(membersOf)];
+  const rootOf = (session: SessionSummary): SessionSummary => {
+    const parent = parentOf(session);
+    return parent ? rootOf(parent) : session;
+  };
+  const filedAway = (session: SessionSummary) => railGroup(session) === "filed-away";
+  const sectionOf = (root: SessionSummary) =>
+    RAIL_SECTIONS[Math.min(...membersOf(root).map((member) => RAIL_SECTIONS.indexOf(railSection(member, member === root ? pinned : undefined))))];
+
+  const rowsOf = (session: SessionSummary, depth: number): RailTreeRow[] => {
+    const children = childrenOf(session);
+    const open = !closed.has(session.id) || membersOf(session).slice(1).some((member) => railGroup(member) === "needs-input");
+    const row = { session, depth, children, open };
+    if (!open) return [row];
+    const folded = filedAway(session) || unfolded.has(session.id) ? [] : children.filter((child) => membersOf(child).every(filedAway));
+    return [
+      row,
+      ...children.filter((child) => !folded.includes(child)).flatMap((child) => rowsOf(child, depth + 1)),
+      ...(folded.length > 0 ? [{ settledUnder: session.id, depth: depth + 1, count: folded.length }] : []),
+    ];
+  };
+
+  const roots = [...new Set(sessions.map(rootOf))];
+  return RAIL_SECTIONS.map((section) => {
+    const trees = roots.filter((root) => sectionOf(root) === section);
+    return { section, sessions: trees.flatMap(membersOf), rows: trees.flatMap((root) => rowsOf(root, 0)) };
+  }).filter(({ rows }) => rows.length > 0);
+}
+
+export function sessionTree(sessions: readonly SessionSummary[]): SessionTree {
+  return new Map(sessions.map((session) => [session.id, { parentId: session.parentId, lifecycle: session.status }]));
+}
