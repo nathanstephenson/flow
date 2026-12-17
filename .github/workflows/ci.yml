@@ -121,5 +121,7 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
           node --experimental-strip-types scripts/test-ci-isolation.mjs
+      # Workflow TypeScript's scoped fs walks differ per OS (ADR 0055); no Bubblewrap needed.
+      - run: node --experimental-strip-types --test test/workflow-scoped-fs.test.ts
       - run: node --experimental-strip-types --test test/install-update.test.ts test/install-process.test.ts test/host-control.test.ts test/host-control-client.test.ts test/host-runtime.test.ts
       - run: npm run test:package

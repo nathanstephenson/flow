@@ -23,6 +23,9 @@ separation stays on. HTTP MCP and network access do not change.
 - If a real Linux Bubblewrap launch check succeeds, automatic mode selects Bubblewrap.
 - If enforcement is unsupported or unavailable, automatic mode selects **UNRESTRICTED**. This
   includes macOS, missing Bubblewrap and unavailable namespaces.
+  On macOS this leaves Workflow TypeScript's scoped `fs` API as the only Scope enforcement for
+  TypeScript steps: it refuses symlinks, hard links and other mounts on macOS 11+ and reports itself
+  unavailable on older kernels (ADR 0055).
 - Automatic mode never selects sandbox.
 - The check must finish before automatic work starts.
 - The first automatic choice stays fixed until the Session Host restarts. A failed launch never
