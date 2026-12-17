@@ -18,13 +18,15 @@ import { occurrenceId } from '../src/workflows/schedules.ts';
 const definition: WorkflowDefinition = { version: 1, id: 'scheduled', name: 'Scheduled', backend: 'fake', inputSchema: { type: 'object', fields: {} }, steps: [{ id: 'code', name: 'Code', kind: 'shell', command: 'printf success' }], edges: [] };
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 async function until(check: () => boolean, attempts = 300) { for (let i = 0; i < attempts; i++) { if (check()) return; await tick(); } assert.fail('Timed out'); }
-async function fixture(t: import('node:test').TestContext, mode: 'none' | 'sandbox' = 'none') {
+async function fixture(t: import('node:test').TestContext, mode: 'none' | 'sandbox' = 'none', naming = false) {
   let cleanup = async () => {}; t.after(() => cleanup());
   const f = fakeProvider(t);
   const state = f.stateRoot, root = f.scope;
   const config = new ConfigStore(state); config.update({ workflowRuntime: { nodePath: process.execPath }, filesystemIsolation: mode });
   const transcripts = new TranscriptStore(state), workflows = new WorkflowStore(state), backend = new FakeBackend();
-  const host = new SessionHost({ store: transcripts, retention: 0, filesystemIsolationMode: () => mode, sandboxSupport: () => f.support, mcpConnections: config.mcpConnections }); host.registerBackend(backend);
+  const summary = new FakeBackend(); summary.autoReply = 'Scheduled work name';
+  const host = new SessionHost({ store: transcripts, retention: 0, filesystemIsolationMode: () => mode, sandboxSupport: () => f.support, mcpConnections: config.mcpConnections, ...(naming ? { summaryModel: () => ({ backend: 'summary', modelId: 'fake-2', automatic: true }) } : {}) }); host.registerBackend(backend);
+  if (naming) host.registerBackend({ ...summary, name: 'summary', create: create => summary.create(create) });
   const runtime = join(state, 'runtime.cjs'); execFileSync(process.execPath, ['scripts/build-workflow-runtime.mjs', runtime]);
   const executions = new WorkflowExecutionService(host, workflows, new SecretStore(state), config, runtime);
   await host.load();
@@ -32,7 +34,7 @@ async function fixture(t: import('node:test').TestContext, mode: 'none' | 'sandb
   let attaches = 0;
   const id = occurrenceId('test', 1, 60_000);
   const launch = (graph = definition, occurrence = id, mcpConnectionIds: string[] = []) => executions.startScheduled({ occurrenceId: occurrence, definition: graph, input: {}, scope: root, projectId: root, mcpConnectionIds, attach: async () => { attaches++; return host.create({ scope: root, backend: 'fake', scheduled: { id: 'scheduled-parent', occurrenceId: occurrence } }); } });
-  return { ...f, root, state, config, host, backend, workflows, executions, launch, id, agents: () => backend.sessions.filter(session => !session.toolless), attaches: () => attaches };
+  return { ...f, root, state, config, host, backend, summary, workflows, executions, launch, id, agents: () => backend.sessions.filter(session => !session.toolless), attaches: () => attaches };
 }
 test('pure code success has no Agent/Backend Session, summary or session directory; history is occurrence-owned', async t => {
   const f = await fixture(t); const view = await f.launch();
@@ -53,6 +55,18 @@ test('parallel agents attach once, retain checkpoint ownership and use existing 
   assert.equal(result.sessionId, 'scheduled-parent'); assert.equal(f.executions.scheduler.occupied('scheduled-parent'), false);
   assert.equal(f.executions.list('scheduled-parent').executions[0]!.id, result.id);
   assert.equal(f.workflows.getExecution('scheduled-parent', result.id).occurrenceId, f.id);
+});
+test('an attached occurrence names its Agent Session from the reached Agent Step', async t => {
+  const f = await fixture(t, 'none', true);
+  const agent = { id: 'a', name: 'A', kind: 'agent' as const, model: 'fake-1', effort: 'medium' as const, instructions: 'Summarise the nightly report', outputSchema: { type: 'string' as const } };
+  const view = await f.launch({ ...definition, steps: [agent] });
+  assert.equal(view.execution.naming, 'pending');
+  await until(() => f.agents()[0]?.workflowSubagents.length === 1);
+  await until(() => f.host.list()[0]?.title === 'Scheduled work name');
+  assert.match(f.summary.sessions.flatMap(session => session.prompts)[0]!, /Summarise the nightly report/);
+  f.agents()[0]!.workflowSubagents[0]!.complete('"done"');
+  await f.executions.scheduler.wait(`occurrence-${f.id}`, view.execution.id);
+  assert.equal(f.summary.sessions.flatMap(session => session.prompts).length, 1);
 });
 test('preflight failure creates no session; execution failure promotes once for recovery', async t => {
   const f = await fixture(t);
