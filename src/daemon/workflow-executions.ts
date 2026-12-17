@@ -567,7 +567,7 @@ export class WorkflowExecutionService {
       if (this.scheduler.occupied(owner)) throw new WorkflowConflict();
       prepared.assertCurrent();
       this.checkingCode = prepared.code;
-      try { record = this.scheduler.start(prepared.definition, prepared.session, launch.options.input, manual?.stepId, manual?.launchId, !!manual?.nameSession && !manual.stepId, prepared.manifest); }
+      try { record = this.scheduler.start(prepared.definition, prepared.session, launch.options.input, manual?.stepId, manual?.launchId, manual ? !!manual.nameSession && !manual.stepId : true, prepared.manifest); }
       finally { this.checkingCode = undefined; }
       this.secretValues.set(record.id, values);
       this.runtimeSnapshots.set(record.id, prepared.runtime);
