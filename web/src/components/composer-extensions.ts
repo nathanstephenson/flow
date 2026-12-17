@@ -518,6 +518,10 @@ export function composerExtensions(options: ComposerExtensionOptions): Extension
     // What `focusInPane` finds. The selector used to be `textarea`, which this element is not.
     EditorView.contentAttributes.of({
       "data-composer-input": "",
+      spellcheck: "true",
+      autocorrect: "on",
+      autocapitalize: "sentences",
+      writingsuggestions: "true",
       ...(options.ariaLabel ? { "aria-label": options.ariaLabel } : {}),
     }),
     THEME,
