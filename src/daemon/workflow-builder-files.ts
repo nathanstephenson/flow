@@ -1,47 +1,21 @@
 import { constants } from 'node:fs';
-import { mkdir, mkdtemp, open, opendir, realpath, rm, symlink, writeFile, type FileHandle } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { open, opendir, realpath, type FileHandle } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { isSea } from 'node:sea';
 import { fileURLToPath } from 'node:url';
 import { launchWorker } from '../backend/worker/launcher.ts';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { expandHome } from './projects.ts';
+import { O_NOFOLLOW_ANY, probeDarwinNoFollowAny } from '../workflows/no-follow-any.ts';
+
+export { probeDarwinNoFollowAny };
 
 const MAX_READ = 128_000;
 const MAX_ENTRIES = 200;
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-// Darwin xnu bsd/sys/fcntl.h, introduced in macOS 11; Node does not expose it.
-// https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h
-// Never combine this with O_NOFOLLOW. Unsupported kernels must fail the probe.
-const O_NOFOLLOW_ANY = 0x20000000;
 const descriptorPath = (file: FileHandle) => `/proc/self/fd/${file.fd}`;
 let darwinGuard: Promise<void> | undefined;
 
-/** Exercise the kernel, not just a constant/version check. Exported for fail-closed tests. */
-export async function probeDarwinNoFollowAny(flags = O_NOFOLLOW_ANY): Promise<void> {
-  const temporary = await mkdtemp(join(await realpath(tmpdir()), 'flow-reader-probe-'));
-  try {
-    await mkdir(join(temporary, 'directory'));
-    await writeFile(join(temporary, 'directory', 'file'), 'probe');
-    await symlink('directory', join(temporary, 'ancestor'));
-    await symlink('directory/file', join(temporary, 'leaf'));
-    for (const [path, extra] of [['directory', constants.O_DIRECTORY], ['directory/file', 0]] as const) {
-      const file = await open(join(temporary, path), constants.O_RDONLY | flags | extra);
-      await file.close();
-    }
-    for (const [path, extra] of [['ancestor/file', 0], ['ancestor', constants.O_DIRECTORY], ['leaf', 0]] as const) {
-      let refused = false;
-      try {
-        const file = await open(join(temporary, path), constants.O_RDONLY | flags | extra);
-        await file.close();
-      } catch (error) {
-        // O_NOFOLLOW_ANY specifically reports ELOOP, not arbitrary I/O failure.
-        refused = (error as NodeJS.ErrnoException).code === 'ELOOP';
-      }
-      if (!refused) throw new Error('Workflow builder Scope is unavailable');
-    }
-  } finally { await rm(temporary, { recursive: true, force: true }); }
-}
 const within = (root: string, path: string) => path === root || path.startsWith(root === sep ? sep : root + sep);
 
 /** Fail closed, including ancestor symlinks. Directory descriptors prevent symlink-swap races. */

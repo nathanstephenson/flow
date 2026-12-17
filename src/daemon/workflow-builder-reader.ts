@@ -1,4 +1,4 @@
-// Disposable, trusted reader entry. Keep all runtime imports builtins-only: no host,
+// Disposable, trusted reader entry. Keep all runtime imports builtins-only (or builtins-only local modules): no host,
 // Backend Adapter, plugin, user configuration, or model-provided code is loaded here.
 import { constants, fstatSync } from 'node:fs';
 import { lstat, open, opendir, type FileHandle } from 'node:fs/promises';
@@ -7,10 +7,9 @@ import { isSea } from 'node:sea';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
 
-// https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h
-// Darwin (macOS 11+). This is NOT O_NOFOLLOW and the two
-// flags must not be combined. The parent feature-probes actual kernel behavior.
-const O_NOFOLLOW_ANY = 0x20000000;
+// Darwin (macOS 11+). This is NOT O_NOFOLLOW and the two flags must not be
+// combined. The parent feature-probes actual kernel behavior.
+import { O_NOFOLLOW_ANY } from '../workflows/no-follow-any.ts';
 const MAX_READ = 128_000;
 const MAX_ENTRIES = 200;
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | O_NOFOLLOW_ANY;
