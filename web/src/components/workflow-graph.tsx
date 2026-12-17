@@ -4,6 +4,7 @@ import {
   Background,
   Controls,
   Handle,
+  PanOnScrollMode,
   Position,
   applyNodeChanges,
   applyEdgeChanges,
@@ -330,6 +331,8 @@ export function WorkflowGraph({
         minZoom={execution ? EXECUTION_MIN_ZOOM : EDITOR_MIN_ZOOM}
         fitView
         fitViewOptions={FIT_VIEW_OPTIONS}
+        panOnScroll
+        panOnScrollMode={PanOnScrollMode.Free}
         zIndexMode="manual"
       >
         <Background />
