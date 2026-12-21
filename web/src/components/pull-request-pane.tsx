@@ -599,7 +599,7 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
             <AlertDialogDescription>{confirm?.action === "rebase" ? `Rebase only this branch locally onto the latest ${confirm.input.baseBranch}. No push or stack rebase. Requires a clean Scope. Conflicts abort the rebase.` : `${methodLabels[confirm?.input.method!]} on GitHub.${settleId ? " Merge and settle also settles the Agent Session." : ""}`}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            {confirm?.action === "merge" && settleId ? <AlertDialogAction variant="outline" disabled={locked} onClick={() => act(settleId)}>Merge and settle</AlertDialogAction> : null}
+            {confirm?.action === "merge" && settleId ? <AlertDialogAction disabled={locked} onClick={() => act(settleId)}>Merge and settle</AlertDialogAction> : null}
             <AlertDialogCancel disabled={locked}>Cancel</AlertDialogCancel>
             <AlertDialogAction disabled={locked} onClick={() => act()}>{confirm?.action === "rebase" ? "Rebase" : methodLabels[confirm?.input.method!]}</AlertDialogAction>
           </AlertDialogFooter>
