@@ -171,6 +171,7 @@ export function Dock({
       <div className="relative min-h-0 min-w-0 overflow-hidden">
         {dock.tabs.length === 0 ? (
           <ContentPicker
+            side={side}
             onChooseWorkflows={() => dispatch({ type: "open-workflows", side })}
             {...(git ? { onChooseGit: () => dispatch({ type: "open-git", side }) } : {})}
             onChooseSubagents={() => dispatch({ type: "open-subagents", side })}
@@ -304,6 +305,7 @@ function DockTabPanel({
         ) : null
       ) : (
         <ContentPicker
+          side={side}
           onChooseWorkflows={() => dispatch({ type: "open-workflows", side, tabId: tab.id })}
           {...(git ? { onChooseGit: () => dispatch({ type: "open-git", side, tabId: tab.id }) } : {})}
           onChooseSubagents={() => dispatch({ type: "open-subagents", side, tabId: tab.id })}
@@ -317,12 +319,14 @@ function DockTabPanel({
 }
 
 function ContentPicker({
+  side,
   onChooseWorkflows,
   onChooseShell,
   onChooseSubagents,
   onChooseArtifacts,
   onChooseGit,
 }: {
+  side: DockSide;
   onChooseArtifacts: () => void;
   onChooseWorkflows: () => void;
   onChooseGit?: () => void;
@@ -330,7 +334,12 @@ function ContentPicker({
   onChooseSubagents: () => void;
 }) {
   return (
-    <div className="flex h-full min-h-0 flex-wrap items-center justify-center gap-2 overflow-auto p-4">
+    <div
+      className={cn(
+        "flex h-full min-h-0 items-center justify-center gap-2 overflow-auto p-4",
+        side === "right" ? "flex-col *:w-full *:max-w-40" : "flex-wrap",
+      )}
+    >
       {onChooseShell === undefined ? null : (
         <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseShell}>
           <SquareTerminal aria-hidden data-icon="inline-start" />
