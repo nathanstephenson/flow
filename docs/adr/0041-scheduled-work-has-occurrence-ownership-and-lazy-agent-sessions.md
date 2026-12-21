@@ -48,7 +48,8 @@ Code and direct MCP execute without a Backend Session. Only reaching an agent st
 input, or entering recovery attaches an Agent Session. Preflight model validation does not attach one.
 Concurrent attachment requests share one intended Agent Session identity to prevent duplicates. Failed attachment remains visible and requires explicit retry; uncertain
 effects are not replayed. Attached work uses existing parent relays, authorisation, Attention,
-completion and Spend. Pure automated success has no naming or completion-model turn.
+completion and Spend. An attached Agent Session is named automatically like a manual launch. Pure
+automated success has no naming or completion-model turn.
 
 ### Isolation
 
