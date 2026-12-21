@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { constants, existsSync, mkdirSync, openSync, closeSync, readFileSync, fstatSync, writeFileSync, realpathSync } from 'node:fs';
+import { constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, readFileSync, fstatSync, ftruncateSync, writeFileSync, realpathSync, type Stats } from 'node:fs';
 import { resolve, relative, isAbsolute, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { API, flattenDiagnosticMessage, ModuleKind, ScriptTarget } from 'typescript/sync';
 import { createFileSystemWithLib } from 'typescript/fs';
 import { isExportDeclaration, isImportDeclaration, isImportEqualsDeclaration, isImportTypeNode, SyntaxKind, type Node } from 'typescript/ast';
 import { getQuickJS } from 'quickjs-emscripten';
+import { O_NOFOLLOW_ANY, probeDarwinNoFollowAnySync } from './no-follow-any.ts';
 
 const LIMIT = 100_000;
 const controller = new AbortController();
@@ -110,38 +111,11 @@ async function guest(request: { scope: string; code?: string; compilerPath?: str
   const errorText = (value: unknown): string => JSON.stringify(redactError(value)) ?? 'Guest execution failed';
   const code = compile(request.compilerPath!, request.code!, request.inputType, request.outputType, Object.keys(request.secrets));
   const root = realpathSync(request.scope);
-  const descriptors = process.platform === 'linux' ? '/proc/self/fd' : '/dev/fd';
-  const scoped = <T>(path: string, createDirectories: boolean, use: (path: string) => T): T => {
-    if (!path || isAbsolute(path) || path.includes('\0')) throw new Error('Path must be Scope-relative');
-    const rel = relative(root, resolve(root, path));
-    if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('Path escapes Scope');
-    const parts = rel.split('/').filter(Boolean);
-    const leaf = createDirectories ? '.' : parts.pop() ?? '.';
-    let fd = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-    try {
-      for (const part of parts) {
-        const next = `${descriptors}/${fd}/${part}`;
-        if (createDirectories) {
-          try { mkdirSync(next, { mode: 0o700 }); }
-          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-        }
-        const child = openSync(next, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-        closeSync(fd); fd = child;
-      }
-      return use(`${descriptors}/${fd}/${leaf}`);
-    } finally { closeSync(fd); }
-  };
+  const scoped = scopedFilesystem(root);
   const operations: Record<string, (...args: any[]) => Promise<unknown>> = {
-    readText: async (path: string) => {
-      const fd = scoped(path, false, target => openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK));
-      try { if (!fstatSync(fd).isFile()) throw new Error('Only regular files can be read'); return readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
-    },
-    writeText: async (path: string, text: string) => {
-      if (typeof text !== 'string') throw new Error('File content must be text');
-      const fd = scoped(path, false, target => openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600));
-      try { writeFileSync(fd, text); } finally { closeSync(fd); }
-    },
-    mkdir: async (path: string) => { scoped(path, true, () => {}); },
+    readText: (path: string) => scoped.readText(path),
+    writeText: (path: string, text: string) => scoped.writeText(path, text),
+    mkdir: (path: string) => scoped.mkdir(path),
     fetch: async (address: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
       let url = new URL(address);
       for (let redirects = 0; redirects <= 5; redirects++) {
@@ -208,4 +182,142 @@ async function guest(request: { scope: string; code?: string; compilerPath?: str
     await Promise.allSettled(pending);
     vm.dispose(); runtime.dispose();
   }
+}
+
+/**
+ * Scope-relative file access for the guest. Every directory is opened without following symlinks
+ * and the leaf is acted on relative to a verified directory; there is never a pathname check
+ * followed by a pathname operation. Linux walks `/proc/self/fd/<fd>/<name>`. Darwin's `/dev/fd`
+ * cannot reach directory children, so this one-shot guest process walks its own working
+ * directory with O_NOFOLLOW_ANY and rechecks each directory's identity (ADR 0055). Every
+ * operation body after the one-time probe is synchronous, so working-directory changes never
+ * interleave. Hard links, non-regular files and other mounts are refused on both platforms.
+ */
+function scopedFilesystem(root: string) {
+  const platform = process.platform;
+  const fail = (message: string) => { throw new Error(message); };
+  let pinned: { dev: number; ino: number } | undefined;
+  const pin = (stat: Stats) => {
+    if (!stat.isDirectory()) fail('Scope is not a directory');
+    pinned ??= { dev: stat.dev, ino: stat.ino };
+    if (pinned.dev !== stat.dev || pinned.ino !== stat.ino) fail('Scope changed during operation');
+    return pinned;
+  };
+  const directory = (stat: Stats, dev: number) => { if (!stat.isDirectory() || stat.dev !== dev) fail('Path must stay on the Scope filesystem'); };
+  const regular = (fd: number, dev: number, verb: string) => {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) fail(`Only regular files can be ${verb}`);
+    if (stat.nlink !== 1) fail('Hard-linked files are refused');
+    if (stat.dev !== dev) fail('Path must stay on the Scope filesystem');
+  };
+  const parse = (path: unknown, file: boolean): string[] => {
+    if (typeof path !== 'string' || !path || isAbsolute(path) || path.includes('\0')) fail('Path must be Scope-relative');
+    const rel = relative(root, resolve(root, path as string));
+    if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) fail('Path escapes Scope');
+    const parts = rel.split('/').filter(Boolean);
+    if (file && !parts.length) fail('Path must name a file');
+    return parts;
+  };
+  // Never expose host paths: Node errno messages embed the opened path.
+  const clean = (error: unknown): never => {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (!code) throw error;
+    throw new Error(code === 'ELOOP' ? 'Path must not traverse symlinks' : `${code}: filesystem operation failed`);
+  };
+  const ignoreExists = (create: () => void) => { try { create(); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; } };
+
+  type Walk = <T>(parts: string[], create: boolean, leaf: ((name: string, dev: number) => T) | undefined) => T | undefined;
+  let walk: Walk;
+  let ready: () => Promise<void> = async () => {};
+  let leafNoFollow: number;
+  if (platform === 'linux') {
+    const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+    leafNoFollow = constants.O_NOFOLLOW;
+    walk = (parts, create, leaf) => {
+      let fd = openSync(root, directoryFlags);
+      try {
+        const { dev } = pin(fstatSync(fd));
+        for (const part of parts) {
+          const next = `/proc/self/fd/${fd}/${part}`;
+          if (create) ignoreExists(() => mkdirSync(next, { mode: 0o700 }));
+          let child: number;
+          try { child = openSync(next, directoryFlags); }
+          catch (error) {
+            // Linux reports O_DIRECTORY|O_NOFOLLOW on a symlink as ENOTDIR. This lstat only
+            // chooses the message; nothing is opened or written through its result.
+            if ((error as NodeJS.ErrnoException).code === 'ENOTDIR' && lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) fail('Path must not traverse symlinks');
+            throw error;
+          }
+          closeSync(fd); fd = child;
+          directory(fstatSync(fd), dev);
+        }
+        return leaf?.(`/proc/self/fd/${fd}/`, dev);
+      } finally { closeSync(fd); }
+    };
+  } else if (platform === 'darwin') {
+    // Never combined with O_NOFOLLOW; the probe proves the kernel refuses every symlink component.
+    const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | O_NOFOLLOW_ANY;
+    leafNoFollow = O_NOFOLLOW_ANY;
+    let probe: Promise<void> | undefined;
+    ready = () => probe ??= (async () => {
+      try { probeDarwinNoFollowAnySync(O_NOFOLLOW_ANY); }
+      catch { fail('Scoped filesystem API is unavailable: the kernel does not enforce O_NOFOLLOW_ANY'); }
+    })();
+    const here = () => { const fd = openSync('.', directoryFlags); try { return fstatSync(fd); } finally { closeSync(fd); } };
+    const expect = (stat: Stats, expected: { dev: number; ino: number }) => { if (stat.dev !== expected.dev || stat.ino !== expected.ino) fail('Scope changed during operation'); };
+    walk = (parts, create, leaf) => {
+      const rootFd = openSync(root, directoryFlags);
+      try {
+        const scope = pin(fstatSync(rootFd));
+        process.chdir(root);
+        expect(here(), scope);
+        for (const part of parts) {
+          if (create) ignoreExists(() => mkdirSync(part, { mode: 0o700 }));
+          const fd = openSync(part, directoryFlags);
+          let stat: Stats;
+          try { stat = fstatSync(fd); } finally { closeSync(fd); }
+          directory(stat, scope.dev);
+          process.chdir(part);
+          expect(here(), stat);
+        }
+        return leaf?.('', scope.dev);
+      } finally { closeSync(rootFd); process.chdir('/'); }
+    };
+  } else {
+    const unavailable = async () => fail(`Scoped filesystem API is unavailable on ${platform}`);
+    return { readText: unavailable, writeText: unavailable, mkdir: unavailable };
+  }
+  // `prefix` is the Linux descriptor directory or '' for Darwin's verified working directory.
+  const file = <T>(path: string, use: (target: string, dev: number) => T): T => {
+    const parts = parse(path, true);
+    const name = parts.pop()!;
+    return walk(parts, false, (prefix, dev) => use(prefix + name, dev)) as T;
+  };
+  return {
+    readText: async (path: string) => {
+      await ready();
+      try {
+        return file(path, (target, dev) => {
+          const fd = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK | leafNoFollow);
+          try { regular(fd, dev, 'read'); return readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
+        });
+      } catch (error) { return clean(error); }
+    },
+    writeText: async (path: string, text: string) => {
+      if (typeof text !== 'string') throw new Error('File content must be text');
+      await ready();
+      try {
+        file(path, (target, dev) => {
+          // No O_TRUNC: nothing is truncated until the opened file passes every check.
+          const fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_NONBLOCK | leafNoFollow, 0o600);
+          try { regular(fd, dev, 'written'); ftruncateSync(fd, 0); writeFileSync(fd, text); } finally { closeSync(fd); }
+        });
+      } catch (error) { clean(error); }
+    },
+    mkdir: async (path: string) => {
+      const parts = parse(path, false);
+      await ready();
+      try { walk(parts, true, undefined); } catch (error) { clean(error); }
+    },
+  };
 }
