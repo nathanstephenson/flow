@@ -686,24 +686,36 @@ for (const draft of [true, false]) it(`${draft ? "marks a draft ready for review
   assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "set_pull_request_draft", sessionId: "session", input: { pr: prRef, draft: !draft } }]);
 });
 
-for (const action of ["merge", "rebase"]) it(`PR ${action} requires confirmation and sends the PR identity shown when it opened`, async () => {
+const confirmAction = (tree: Element, label: string) => find(tree, "AlertDialogAction", node => textContent(node.props.children) === label);
+const confirmOpen = (tree: Element) => find(tree, "AlertDialog").props.open;
+
+for (const action of ["merge", "rebase"]) it(`PR ${action} asks in a dialog and sends the PR identity shown when it opened`, async () => {
   let details = prDetails();
   const { render, load, flush, writes } = prPane(undefined, async () => details);
   await load();
+  assert.equal(confirmOpen(render()), false);
   trigger(render(), action === "merge" ? "Squash and merge" : "Rebase locally").props.onClick();
   assert.deepEqual(writes(), []);
-  assert.throws(() => find(render(), "select"));
-  if (action === "merge") {
-    const select = find(render(), "Select");
-    assert.equal(select.props.value, "SQUASH");
-    assert.equal(findAll(select, "SelectItem").length, 2);
-    select.props.onValueChange("REBASE");
-  } else assert.match(JSON.stringify(render()), /No push or stack rebase/);
+  assert.equal(confirmOpen(render()), true);
+  if (action === "rebase") assert.throws(() => confirmAction(render(), "Merge and settle"));
   details = prDetails({ headRefOid: "b".repeat(40) });
   await load(1);
-  find(render(), "form", node => node.props["aria-label"] === (action === "merge" ? "Confirm merge" : "Confirm rebase")).props.onSubmit({ preventDefault() {} });
+  confirmAction(render(), action === "merge" ? "Squash and merge" : "Rebase").props.onClick();
   await flush();
-  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "change_pull_request", sessionId: "session", action, input: { pr: prRef, headOid: "a".repeat(40), baseBranch: "main", ...(action === "merge" ? { method: "REBASE" } : {}) } }]);
+  assert.equal(confirmOpen(render()), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "change_pull_request", sessionId: "session", action, input: { pr: prRef, headOid: "a".repeat(40), baseBranch: "main", ...(action === "merge" ? { method: "SQUASH" } : {}) } }]);
+});
+
+it("Merge and settle settles the Agent Session only after the merge succeeds", async () => {
+  for (const fails of [false, true]) {
+    const { render, load, flush, writes } = prPane(undefined, undefined, async input => { if (fails && input.type === "change_pull_request") throw new Error("no"); });
+    await load();
+    trigger(render(), "Squash and merge").props.onClick();
+    confirmAction(render(), "Merge and settle").props.onClick();
+    await flush();
+    assert.deepEqual(writes().map(call => call.type), fails ? ["change_pull_request"] : ["change_pull_request", "settle"]);
+    if (!fails) assert.equal(writes()[1].sessionId, "session");
+  }
 });
 
 it("reads a project pull request by number, hides Rebase and Suggest, and sends the project with each write", async () => {
@@ -712,6 +724,7 @@ it("reads a project pull request by number, hides Rebase and Suggest, and sends 
   await load();
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { type: "pull_request", project: "/repo", number: 1 });
   assert.throws(() => menuItem(render(), "Rebase locally"));
+  assert.throws(() => confirmAction(render(), "Merge and settle"));
   menuItem(render(), "Edit title and body").props.onClick();
   assert.throws(() => findButton(render(), "Suggest"));
   menuItem(render(), "Convert to draft").props.onClick();
@@ -946,19 +959,21 @@ it("closes the Edit form on Cancel and opens it again with the current title and
 });
 
 for (const next of [null, "other"]) it(`closes the Merge, Rebase and Edit forms when the pull request becomes ${next ?? "absent"}`, async () => {
-  for (const [button, label] of [["Squash and merge", "Confirm merge"], ["Rebase locally", "Confirm rebase"], ["Edit title and body", "Edit pull request"]]) {
+  for (const [button, label] of [["Squash and merge", ""], ["Rebase locally", ""], ["Edit title and body", "Edit pull request"]]) {
     let details: unknown = prDetails();
     const { render, load } = prPane(undefined, async () => details);
     await load();
+    const shown = () => label ? Boolean(find(render(), "form", node => node.props["aria-label"] === label)) : confirmOpen(render());
+    const hidden = () => label ? assert.throws(shown, label) : assert.equal(confirmOpen(render()), false, button);
     trigger(render(), button!).props.onClick();
-    find(render(), "form", node => node.props["aria-label"] === label);
+    assert.equal(shown(), true);
     details = next === null ? null : prDetails({ id: "PR_two", number: 2 });
     await load(1);
-    assert.throws(() => find(render(), "form", node => node.props["aria-label"] === label), label);
+    hidden();
     if (next) {
       details = prDetails();
       await load(2);
-      assert.throws(() => find(render(), "form", node => node.props["aria-label"] === label), label);
+      hidden();
     }
   }
 });

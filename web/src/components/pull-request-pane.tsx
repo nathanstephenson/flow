@@ -7,11 +7,11 @@ import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequest
 import type { StackView } from "../../../src/protocol/stack.ts";
 import { useHost } from "@/host.tsx";
 import type { AppendResult } from "@/components/composer.tsx";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog.tsx";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
 import { ChangedFiles } from "@/components/changed-files.tsx";
@@ -109,6 +109,7 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
   const seenTarget = useRef<DiffExcerpt>(undefined);
   const [excerpt, setExcerpt] = useState<DiffExcerpt>();
   const locked = busy || disabled;
+  const settleId = target.sessionId ?? stack?.sessionId;
   const ref = pr ? { repo: pr.repo, number: pr.number, id: pr.id } : undefined;
 
   function read() {
@@ -202,6 +203,12 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
       read();
     } catch (failure) { setError({ text: failureText(failure), read: false }); }
     finally { setBusy(false); }
+  }
+
+  function act(settle?: string) {
+    if (!confirm || locked) return;
+    setConfirm(undefined);
+    void write({ type: "change_pull_request", ...target, action: confirm.action, input: confirm.input }, confirm.action === "merge" ? "Pull request merged." : "Branch rebased locally. Nothing was pushed.", settle ? () => void connection.command({ type: "settle", sessionId: settle }) : undefined);
   }
 
   async function suggest() {
@@ -585,29 +592,19 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
     <section aria-label="Pull request" className="min-w-0 space-y-3">
       {error ? <p role="alert">{error.read && pr ? "Showing the last pull request read. " : ""}{error.text}</p> : null}
       {notice ? <p role="status">{notice}</p> : null}
-      {pr && confirm ? (
-        <form aria-label={confirm.action === "merge" ? "Confirm merge" : "Confirm rebase"} className="space-y-3 rounded-md border p-3" onSubmit={(event) => {
-          event.preventDefault();
-          if (locked) return;
-          setConfirm(undefined);
-          void write({ type: "change_pull_request", ...target, action: confirm.action, input: confirm.input }, confirm.action === "merge" ? "Pull request merged." : "Branch rebased locally. Nothing was pushed.");
-        }}>
-          <p>{confirm.action === "merge" ? `${methodLabels[confirm.input.method!]}: merge #${pr.number} into ${confirm.input.baseBranch} on GitHub?` : `Rebase only ${pr.headRefName} locally onto the latest ${confirm.input.baseBranch}. No push or stack rebase. Requires a clean Scope. Conflicts abort the rebase.`}</p>
-          {confirm.action === "merge" && confirm.input.method ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>Merge method</span>
-              <Select value={confirm.input.method} disabled={locked} onValueChange={(method: MergeMethod | null) => { if (method) setConfirm({ ...confirm, input: { ...confirm.input, method } }); }}>
-                <SelectTrigger size="sm" aria-label="Merge method"><SelectValue>{methodLabels[confirm.input.method]}</SelectValue></SelectTrigger>
-                <SelectContent>{pr.mergeMethods.map(method => <SelectItem key={method} value={method}>{methodLabels[method]}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => setConfirm(undefined)}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={locked}>{confirm.action === "merge" ? "Confirm merge" : "Confirm rebase"}</Button>
-          </div>
-        </form>
-      ) : null}
+      <AlertDialog open={Boolean(pr && confirm)} onOpenChange={open => { if (!open) setConfirm(undefined); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirm?.action === "rebase" ? `Rebase ${pr?.headRefName}?` : `Merge #${pr?.number} into ${confirm?.input.baseBranch}?`}</AlertDialogTitle>
+            <AlertDialogDescription>{confirm?.action === "rebase" ? `Rebase only this branch locally onto the latest ${confirm.input.baseBranch}. No push or stack rebase. Requires a clean Scope. Conflicts abort the rebase.` : `${methodLabels[confirm?.input.method!]} on GitHub.${settleId ? " Merge and settle also settles the Agent Session." : ""}`}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            {confirm?.action === "merge" && settleId ? <AlertDialogAction variant="outline" disabled={locked} onClick={() => act(settleId)}>Merge and settle</AlertDialogAction> : null}
+            <AlertDialogCancel disabled={locked}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={locked} onClick={() => act()}>{confirm?.action === "rebase" ? "Rebase" : methodLabels[confirm?.input.method!]}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {pr && edit ? (
         <form aria-label="Edit pull request" className="space-y-3 rounded-md border p-3" onSubmit={(event) => {
           event.preventDefault();
