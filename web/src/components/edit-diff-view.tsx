@@ -1,5 +1,5 @@
 import type { Entry } from "@client/reduce.ts";
-import { toolDiffs, textDiff, type EditDiff } from "@client/diff.ts";
+import { lineDiff, toolDiffs, textDiff, type DiffLineKind, type EditDiff } from "@client/diff.ts";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { Highlighted } from "@/components/highlighted.tsx";
 import { DiffText, diffLineClass } from "@/components/diff-text.tsx";
@@ -10,11 +10,8 @@ import { cn } from "@/lib/utils.ts";
  * typed `diff` content where the backend reported it (a MultiEdit is several), otherwise its input,
  * which is all a transcript from before typed tool calls has.
  *
- * **Honest about what this is.** Each diff is a *before* block and then an *after* block, not
- * an interleaved unified hunk — Claude's Edit carries `old_string` and `new_string`, and there is no
- * line correspondence between them to interleave. So the two blocks sit one above the other and the
- * `-`/`+` signs carry the meaning. Dressing it up with `@@` headers would be a lie about the data,
- * and there are no line numbers because there are none to show.
+ * Each diff is a line-level diff of the two fragments: shared lines are context and each change
+ * shows where it happens. The fragments carry no line numbers, so there are no `@@` headers.
  */
 export function EditDiffView({ entry, query }: { entry: Extract<Entry, { kind: "tool" }>; query: string }) {
   const diffs = toolDiffs(entry);
@@ -31,11 +28,8 @@ function DiffBlock({ diff, query }: { diff: EditDiff; query: string }) {
     <div className="overflow-hidden rounded-md border bg-muted">
       {diff.path === undefined ? null : <PathHeader path={diff.path} />}
       <div className="overflow-x-auto">
-        {diff.removed.map((line, index) => (
-          <DiffLine key={`-${index}`} sign="-" line={line} query={query} kind="removed" />
-        ))}
-        {diff.added.map((line, index) => (
-          <DiffLine key={`+${index}`} sign="+" line={line} query={query} kind="added" />
+        {lineDiff(diff.removed, diff.added).map((line, index) => (
+          <DiffLine key={index} line={line.text} query={query} kind={line.kind} />
         ))}
       </div>
     </div>
@@ -53,16 +47,16 @@ function PathHeader({ path }: { path: string }) {
   );
 }
 
+const SIGNS: Record<DiffLineKind, string> = { removed: "-", added: "+", context: " " };
+
 function DiffLine({
-  sign,
   line,
   query,
   kind,
 }: {
-  sign: "-" | "+";
   line: string;
   query: string;
-  kind: "removed" | "added";
+  kind: DiffLineKind;
 }) {
   // Two static class strings rather than an inline style, so Tailwind's scanner sees both and the
   // colours stay tokens. `kind` is known at render time, so nothing here is assembled dynamically.
@@ -79,7 +73,7 @@ function DiffLine({
       )}
     >
       <span className="pl-2 select-none" aria-hidden>
-        {sign}
+        {SIGNS[kind]}
       </span>
       <span>
         <Highlighted text={line} query={query} />

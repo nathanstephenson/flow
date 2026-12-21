@@ -57,6 +57,69 @@ export function toolDiffs(call: { input: unknown; content?: readonly ToolCallCon
 export type DiffLineKind = "added" | "removed" | "context";
 export type TextDiffLine = { text: string; kind: DiffLineKind };
 
+/** Above this many line pairs the changed middle is not compared; it shows as removed then added. */
+const LINE_DIFF_LIMIT = 1_000_000;
+
+/**
+ * A line-level diff of two fragments with no line numbers — what ACP's `diff` content and Claude's
+ * Edit carry. Shared lines become context, so each change shows where it happens.
+ */
+export function lineDiff(removed: readonly string[], added: readonly string[]): TextDiffLine[] {
+  let start = 0;
+  while (start < removed.length && start < added.length && removed[start] === added[start]) start++;
+  let end = 0;
+  while (
+    end < removed.length - start &&
+    end < added.length - start &&
+    removed[removed.length - 1 - end] === added[added.length - 1 - end]
+  ) end++;
+
+  const before = removed.slice(start, removed.length - end);
+  const after = added.slice(start, added.length - end);
+  const context = (text: string): TextDiffLine => ({ text, kind: "context" });
+  return [
+    ...removed.slice(0, start).map(context),
+    ...middleDiff(before, after),
+    ...removed.slice(removed.length - end).map(context),
+  ];
+}
+
+function middleDiff(before: readonly string[], after: readonly string[]): TextDiffLine[] {
+  const rows = before.length;
+  const cols = after.length;
+  if (rows * cols > LINE_DIFF_LIMIT) {
+    return [
+      ...before.map((text): TextDiffLine => ({ text, kind: "removed" })),
+      ...after.map((text): TextDiffLine => ({ text, kind: "added" })),
+    ];
+  }
+
+  const common = new Uint32Array((rows + 1) * (cols + 1));
+  const at = (i: number, j: number) => i * (cols + 1) + j;
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      common[at(i, j)] = before[i] === after[j]
+        ? common[at(i + 1, j + 1)]! + 1
+        : Math.max(common[at(i + 1, j)]!, common[at(i, j + 1)]!);
+    }
+  }
+
+  const out: TextDiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < rows || j < cols) {
+    if (i < rows && j < cols && before[i] === after[j]) {
+      out.push({ text: before[i++]!, kind: "context" });
+      j++;
+    } else if (j >= cols || (i < rows && common[at(i + 1, j)]! >= common[at(i, j + 1)]!)) {
+      out.push({ text: before[i++]!, kind: "removed" });
+    } else {
+      out.push({ text: after[j++]!, kind: "added" });
+    }
+  }
+  return out;
+}
+
 /**
  * Labelled fences may contain just +/- fragments. Without a label, require a unified file header
  * and hunk, so ordinary tool output is not mistaken for changes. Keep every byte, including

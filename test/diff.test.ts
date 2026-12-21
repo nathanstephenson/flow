@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { editDiff, excerptHunks, hunksUnchanged, numberedDiff, textDiff, toolDiffs } from "../src/client/diff.ts";
+import { editDiff, excerptHunks, hunksUnchanged, lineDiff, numberedDiff, textDiff, toolDiffs } from "../src/client/diff.ts";
 
 describe("text diffs", () => {
   const unified = "diff --git a/a.txt b/a.txt\nindex 123..456 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n context\n-old\n+new\n\\ No newline at end of file\n";
@@ -176,5 +176,32 @@ describe("a tool call's diffs", () => {
     assert.deepEqual(toolDiffs({ input }), [editDiff(input)]);
     assert.deepEqual(toolDiffs({ input, content: [{ type: "content", content: { type: "text", text: "x" } }] }), [editDiff(input)]);
     assert.deepEqual(toolDiffs({ input: { command: "ls" } }), []);
+  });
+});
+
+describe("line diffs", () => {
+  it("keeps shared lines as context and puts each change where it happens", () => {
+    assert.deepEqual(lineDiff(["a", "b", "c", "d"], ["a", "B", "c", "d", "e"]), [
+      { text: "a", kind: "context" },
+      { text: "b", kind: "removed" },
+      { text: "B", kind: "added" },
+      { text: "c", kind: "context" },
+      { text: "d", kind: "context" },
+      { text: "e", kind: "added" },
+    ]);
+  });
+
+  it("shows a new file as all added and a deletion as all removed", () => {
+    assert.deepEqual(lineDiff([], ["x"]), [{ text: "x", kind: "added" }]);
+    assert.deepEqual(lineDiff(["x"], []), [{ text: "x", kind: "removed" }]);
+  });
+
+  it("falls back to removed then added when the changed middle is too large to compare", () => {
+    const before = Array.from({ length: 2000 }, (_, i) => `old ${i}`);
+    const after = Array.from({ length: 2000 }, (_, i) => `new ${i}`);
+    const lines = lineDiff(["head", ...before, "tail"], ["head", ...after, "tail"]);
+    assert.deepEqual(lines.map((line) => line.kind), [
+      "context", ...before.map(() => "removed"), ...after.map(() => "added"), "context",
+    ]);
   });
 });
