@@ -59,6 +59,14 @@ it("delegates one-shot initial fitting to React Flow without update or resize re
   assert.doesNotMatch(source, /\.fitView\(|ResizeObserver|onInit=/);
 });
 
+it("pans the canvas on scroll in any direction while keeping drag-to-pan", () => {
+  const source = readFileSync(new URL("./workflow-graph.tsx", import.meta.url), "utf8");
+  const reactFlow = source.match(/<ReactFlow[\s\S]*?\n\s*>\n/)?.[0] ?? "";
+  assert.match(reactFlow, /\spanOnScroll\n/);
+  assert.match(reactFlow, /panOnScrollMode=\{PanOnScrollMode\.Free\}/);
+  assert.doesNotMatch(reactFlow, /panOnDrag=\{false\}|selectionOnDrag/);
+});
+
 it("uses manual graph layering so loop-connected edges stay below containers and cards", () => {
   const source = readFileSync(new URL("./workflow-graph.tsx", import.meta.url), "utf8");
   assert.match(source, /zIndexMode="manual"/);
@@ -106,7 +114,7 @@ it("refreshes root and child topology with one execution id without relayout on 
           }
         },
       };
-      if (name === "@xyflow/react") return { ReactFlow: "ReactFlow", Position: {} };
+      if (name === "@xyflow/react") return { ReactFlow: "ReactFlow", PanOnScrollMode: { Free: "free" }, Position: {} };
       if (name === "../presentation/workflow-execution.ts") {
         const actual = require(name);
         return { ...actual, executionLayout: (...args: any[]) => {
