@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/combobox.tsx";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -90,7 +91,7 @@ export function MoveUnderDialog({ session, sessions, onClose }: { session: Sessi
           </ComboboxContent>
         </Combobox>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
           <Button
             disabled={target === null}
             onClick={() => {

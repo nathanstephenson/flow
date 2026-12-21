@@ -8,6 +8,7 @@ import { SettingsFact } from "@/components/settings-parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -58,7 +59,7 @@ export function RelocateDialog({ session, onClose }: { session: SessionSummary; 
         {session.worktree ? <FolderField label="Repository" value={repo} onChange={setRepo} /> : null}
         {error === undefined ? null : <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
           <Button disabled={!ready || busy} onClick={() => void submit()}>Relocate and revive</Button>
         </DialogFooter>
       </DialogContent>
