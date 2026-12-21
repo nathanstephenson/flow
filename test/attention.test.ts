@@ -157,6 +157,17 @@ describe("attention inbox", () => {
     assert.equal(host.list()[0]?.attention?.reason, "Failed");
   });
 
+  it("leaves independent-work failures during a turn to the turn outcome", async () => {
+    const { backend, host, id } = await fixture();
+    await host.send(id, "go", "now");
+    backend.latest.beginSubagent("failure").finish("error");
+    backend.latest.backgroundCall().settle("error");
+    assert.equal(host.list()[0]?.attention, undefined);
+    backend.latest.completeTurn("complete");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(host.list()[0]?.attention?.reason, "Completed");
+  });
+
   it("persists one machine-wide read boundary and Settle clears unread", async () => {
     const root = mkdtempSync(join(tmpdir(), "flow-attention-"));
     roots.push(root);

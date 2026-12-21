@@ -3811,9 +3811,9 @@ export class SessionHost {
       inputAttention = this.markAttention(record, "Input needed", `backend:${record.backendEpoch}:enquiry:${event.askId}`, logged.at);
     } else if (event.type === "turn_ended" && event.reason !== "aborted") {
       this.markAttention(record, event.reason === "error" ? "Failed" : "Completed", `backend:${record.backendEpoch}:turn:${event.turnId}`, logged.at);
-    } else if (event.type === "subagent" && event.state === "error" && subagentWasOpen) {
+    } else if (event.type === "subagent" && event.state === "error" && subagentWasOpen && !record.turnInFlight) {
       this.markAttention(record, "Failed", `backend:${record.backendEpoch}:subagent:${event.subagentId}`, logged.at);
-    } else if (event.type === "background_call" && event.state === "error" && backgroundWasOpen) {
+    } else if (event.type === "background_call" && event.state === "error" && backgroundWasOpen && !record.turnInFlight) {
       this.markAttention(record, "Failed", `backend:${record.backendEpoch}:background:${event.callId}`, logged.at);
     }
 
