@@ -20,6 +20,8 @@ export type ConformanceTarget = {
 
 const HOST_OWNED = new Set<string>(HOST_OWNED_EVENT_TYPES);
 
+const TOOL_KINDS = new Set<string>(["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"]);
+
 /**
  * The Backend Adapter contract. Every adapter runs this same spec unmodified — it is what stops
  * the Agent Event union quietly becoming the shape of whichever backend was written first.
@@ -89,6 +91,32 @@ export function runContract(target: ConformanceTarget): void {
         const started = events.filter((event) => event.type === "tool_started").map((event) => event.callId);
         const ended = new Set(events.filter((event) => event.type === "tool_ended").map((event) => event.callId));
         for (const callId of started) assert.ok(ended.has(callId), `tool ${callId} never ended`);
+      } finally {
+        await dispose();
+      }
+    });
+
+    /**
+     * The typed half of a tool call (ACP's `kind`, `locations`, `content`) is optional, but where an
+     * adapter reports it, it must be ACP's shape — a client reads `diff` content instead of the
+     * input, so a diff with no path or no new text would render as nothing.
+     */
+    it("reports a tool call's typed fields in ACP's shape, and an edit's diff with its path", async () => {
+      const { session, events, dispose } = await start(target);
+      try {
+        await target.runTurn(session, "Reply with exactly: ok");
+        for (const event of events) {
+          if (event.type !== "tool_started" && event.type !== "tool_updated" && event.type !== "tool_ended") continue;
+          if (event.kind !== undefined) assert.ok(TOOL_KINDS.has(event.kind), `unknown kind ${event.kind}`);
+          for (const location of event.locations ?? []) assert.equal(typeof location.path, "string");
+          for (const item of event.content ?? []) {
+            if (item.type !== "diff") continue;
+            assert.ok(item.path, `diff on ${event.callId} has no path`);
+            assert.equal(typeof item.newText, "string");
+            assert.ok(item.oldText === null || typeof item.oldText === "string");
+            if (event.type === "tool_started") assert.equal(event.kind, "edit", `diff on a ${event.kind} call`);
+          }
+        }
       } finally {
         await dispose();
       }

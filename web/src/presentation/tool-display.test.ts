@@ -36,3 +36,57 @@ describe("how a tool call is shown", () => {
     assert.equal(toolOutcome(tool({ name: "Edit", input: { old_string: "a", new_string: "b\nc" } })), "+2 −1");
   });
 });
+
+describe("how a typed tool call is shown", () => {
+  it("lets the ACP kind decide the icon, for a tool whose name says nothing", () => {
+    assert.equal(toolKind("run_it", { callKind: "execute" }), "shell");
+    assert.equal(toolKind("x", { callKind: "read" }), "read");
+    assert.equal(toolKind("x", { callKind: "search" }), "search");
+    assert.equal(toolKind("x", { callKind: "fetch" }), "web");
+    assert.equal(toolKind("x", { callKind: "delete" }), "delete");
+    assert.equal(toolKind("x", { callKind: "move" }), "move");
+    assert.equal(toolKind("x", { callKind: "think" }), "think");
+    assert.equal(toolKind("x", { callKind: "switch_mode" }), "other");
+    assert.equal(toolKind("x", { callKind: "edit" }), "edit");
+    // A kind that contradicts the name wins.
+    assert.equal(toolKind("Read", { callKind: "execute" }), "shell");
+  });
+
+  it("calls an edit that only creates files a write", () => {
+    const created = { type: "diff" as const, path: "n.ts", oldText: null, newText: "x" };
+    const changed = { type: "diff" as const, path: "a.ts", oldText: "a", newText: "b" };
+    assert.equal(toolKind("edit_file", { callKind: "edit", content: [created] }), "write");
+    assert.equal(toolKind("edit_file", { callKind: "edit", content: [created, changed] }), "edit");
+  });
+
+  it("keeps the icons Claude and pi rows had, kind or not", () => {
+    assert.equal(toolKind("Glob", { callKind: "search" }), "list");
+    assert.equal(toolKind("ls", { callKind: "search" }), "list");
+    assert.equal(toolKind("Grep", { callKind: "search" }), "search");
+    assert.equal(toolKind("NotebookEdit", { callKind: "edit" }), "write");
+    assert.equal(toolKind("Write", { callKind: "edit", content: [{ type: "diff", path: "a", oldText: null, newText: "x" }] }), "write");
+    assert.equal(toolKind("Bash", { callKind: "execute" }), "shell");
+    assert.equal(toolKind("WebSearch", { callKind: "fetch" }), "web");
+  });
+
+  it("names MCP tools, Subagents and the Todo List by name, which ACP has no kind for", () => {
+    assert.equal(toolKind("mcp__github__get_me", { callKind: "other" }), "mcp");
+    assert.equal(toolKind("mcp__fs__read", { callKind: "read" }), "mcp");
+    assert.equal(toolKind("Agent", { callKind: "other" }), "agent");
+    assert.equal(toolKind("Task", { callKind: "other" }), "agent");
+    assert.equal(toolKind("TodoWrite", { callKind: "other" }), "todo");
+  });
+
+  it("sums the outcome over every typed diff, and words it by the ACP kind", () => {
+    assert.equal(toolOutcome(tool({
+      name: "MultiEdit",
+      input: { old_string: "ignored", new_string: "ignored" },
+      content: [
+        { type: "diff", path: "a", oldText: "a\nb", newText: "c" },
+        { type: "diff", path: "a", oldText: null, newText: "d\ne\nf" },
+      ],
+    })), "+4 −2");
+    assert.equal(toolOutcome(tool({ name: "cat_it", callKind: "read", result: "one\ntwo" })), "2 lines");
+    assert.equal(toolOutcome(tool({ name: "Glob", callKind: "search", result: "a.ts" })), "1 file");
+  });
+});

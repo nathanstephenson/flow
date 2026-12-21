@@ -6,6 +6,7 @@
  */
 
 import type { DiffHunk, DiffLine } from "../protocol/git.ts";
+import type { ToolCallContent } from "../protocol/events.ts";
 
 export type EditDiff = {
   path?: string;
@@ -36,6 +37,21 @@ export function editDiff(input: unknown): EditDiff | undefined {
     removed: lines(before),
     added: lines(after),
   };
+}
+
+/**
+ * Every file change a tool call made, for display. The call's own `diff` content where the backend
+ * reported it — one per edit, so a MultiEdit is several — and otherwise the legacy reading of its
+ * input, which is all a transcript written before typed tool calls has. `oldText: null` is a new
+ * file, so nothing is removed.
+ */
+export function toolDiffs(call: { input: unknown; content?: readonly ToolCallContent[] }): EditDiff[] {
+  const typed = (call.content ?? []).flatMap((item): EditDiff[] =>
+    item.type === "diff" ? [{ path: item.path, removed: lines(item.oldText ?? undefined), added: lines(item.newText) }] : [],
+  );
+  if (typed.length > 0) return typed;
+  const legacy = editDiff(call.input);
+  return legacy ? [legacy] : [];
 }
 
 export type DiffLineKind = "added" | "removed" | "context";

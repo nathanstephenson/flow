@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { fullToolSummary, toolSummary } from "../src/client/tool-summary.ts";
+import { fullToolSummary, toolPrecis, toolSummary } from "../src/client/tool-summary.ts";
 
 describe("a tool call's argument précis", () => {
   it("names the file an edit or a write touched", () => {
@@ -65,5 +65,25 @@ describe("a tool call's argument précis", () => {
     assert.equal(fullToolSummary({ file_path: path }), path);
     assert.equal(fullToolSummary({ limit: 20 }), undefined);
     assert.equal(fullToolSummary({ description: "Review the diff", prompt: "Read every file" }), "Read every file");
+  });
+});
+
+describe("a tool row's précis", () => {
+  it("prefers the backend's title, then the arguments, then the first location", () => {
+    assert.equal(toolPrecis({ input: { command: "ls" }, title: "List files", locations: [{ path: "a.ts" }] }), "List files");
+    assert.equal(toolPrecis({ input: { command: "ls" }, title: "  ", locations: [{ path: "a.ts" }] }), "ls");
+    assert.equal(toolPrecis({ input: {}, locations: [{ path: "/r/a.ts", line: 3 }, { path: "b.ts" }] }), "/r/a.ts");
+    assert.equal(toolPrecis({ input: {} }), undefined);
+  });
+
+  it("reads as toolSummary for a Claude or pi call, which carries no title", () => {
+    const input = { file_path: "/r/a.ts", old_string: "a", new_string: "b" };
+    assert.equal(toolPrecis({ input, locations: [{ path: "/r/a.ts" }] }), toolSummary(input));
+  });
+
+  it("clips a long title to one line", () => {
+    const precis = toolPrecis({ input: {}, title: "word ".repeat(40) });
+    assert.equal(precis?.length, 60);
+    assert.equal(precis?.endsWith("…"), true);
   });
 });

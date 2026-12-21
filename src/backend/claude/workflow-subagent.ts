@@ -9,6 +9,7 @@ import { PendingPermissions, type Settle } from "./permissions.ts";
 import { describeCompaction, describeSpend } from "./index.ts";
 import { claudeAutoCompactionEnv } from "./auto-compaction.ts";
 import { WorkflowProcesses } from "./workflow-processes.ts";
+import { claudeToolFields } from "../tool-call.ts";
 
 export type WorkflowQueryDependencies = {
   query?: typeof query;
@@ -176,7 +177,7 @@ export class ClaudeWorkflowSubagent implements WorkflowSubagentHandle {
           const text = message.message.content.filter((block) => block.type === "text").map((block) => block.text).join("");
           if (text) this.emit({ type: "message", id: message.uuid, text, final: true });
           for (const block of message.message.content) {
-            if (block.type === "tool_use") this.emit({ type: "tool_started", callId: block.id, name: block.name, input: block.input });
+            if (block.type === "tool_use") this.emit({ type: "tool_started", callId: block.id, name: block.name, input: block.input, ...claudeToolFields(block.name, block.input) });
           }
         }
         if (message.type === "user" && Array.isArray(message.message.content)) {

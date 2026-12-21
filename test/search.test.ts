@@ -172,3 +172,27 @@ describe("searching for a Subagent", () => {
     assert.equal(entryHaystack(entry), "explorer");
   });
 });
+
+describe("searching typed tool calls", () => {
+  it("matches the text of a diff and a title that only the typed fields carry", () => {
+    const call: Entry = {
+      kind: "tool",
+      id: "t2",
+      name: "edit_file",
+      input: {},
+      status: "complete",
+      title: "Rename the widget",
+      locations: [{ path: "/repo/widget.ts" }],
+      content: [
+        { type: "diff", path: "/repo/widget.ts", oldText: "const gadget = 1;", newText: "const sprocket = 1;" },
+        { type: "content", content: { type: "text", text: "renamed cleanly" } },
+      ],
+    };
+    assert.equal(entryMatches(call, "rename the widget"), true);
+    assert.equal(entryMatches(call, "gadget"), true);
+    assert.equal(entryMatches(call, "sprocket"), true);
+    assert.equal(entryMatches(call, "widget.ts"), true);
+    assert.equal(entryMatches(call, "renamed cleanly"), true);
+    assert.equal(entryMatches(call, "nothing here"), false);
+  });
+});

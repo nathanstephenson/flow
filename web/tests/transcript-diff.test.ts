@@ -21,7 +21,7 @@ const bundle = await build({
         return renderToStaticMarkup(<ToolPayloadView entry={{kind: 'tool', result}} query={query} />);
       }
       export function edit() {
-        return renderToStaticMarkup(<EditDiffView input={{old_string: 'old', new_string: 'new'}} query="" />);
+        return renderToStaticMarkup(<EditDiffView entry={{kind: 'tool', id: 'call-1', name: 'Edit', input: {old_string: 'old', new_string: 'new'}, status: 'complete'}} query="" />);
       }
     `,
     resolveDir: root,

@@ -1,3 +1,7 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { BackendEvent } from "../../src/protocol/events.ts";
 import { FakeBackend, type FakeSession } from "../../src/backend/fake/index.ts";
 import { runContract } from "./contract.ts";
 
@@ -40,10 +44,27 @@ runContract({
     detached.launch();
 
     fake.useTool("Read", { path: "a.ts" }, "contents");
+    // An edit, so the typed-fields case sees a real `diff` rather than vacuously passing.
+    fake.useTool("Edit", { file_path: "a.ts", old_string: "a", new_string: "b" }, "ok");
     fake.completeTurn();
 
     // After the turn end, which is the point: its card is still running, and this is what closes it.
     detached.say("b.ts is unchanged", true);
     detached.finish("complete");
   },
+});
+
+describe("fake tool calls", () => {
+  it("give an Edit the kind, location and diff the Claude adapter would", async () => {
+    const events: BackendEvent[] = [];
+    const session = await backend.create({ scope: "/tmp/scope", emit: (event) => events.push(event) }) as FakeSession;
+    await session.prompt("edit");
+    session.useTool("Edit", { file_path: "a.ts", old_string: "a", new_string: "b" }, "ok");
+    const started = events.find((event) => event.type === "tool_started");
+    assert.ok(started?.type === "tool_started");
+    assert.equal(started.kind, "edit");
+    assert.deepEqual(started.locations, [{ path: "a.ts" }]);
+    assert.deepEqual(started.content, [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }]);
+    await session.dispose();
+  });
 });

@@ -1021,3 +1021,39 @@ describe("the Todo List", () => {
     assert.deepEqual(at(base, { type: "rewound", userMessageId: "u2", restore: "files" }).todoList, after);
   });
 });
+
+describe("typed tool calls", () => {
+  const tool = (...events: AgentEvent[]) => {
+    const entry = reduceAll(transcript({ type: "turn_started", turnId: "t1" }, ...events).since(0)).entries.find((item) => item.kind === "tool");
+    assert.ok(entry?.kind === "tool");
+    return entry;
+  };
+  const diff = { type: "diff" as const, path: "a.ts", oldText: "a", newText: "b" };
+
+  it("stores kind, title, locations and content off tool_started", () => {
+    const entry = tool({ type: "tool_started", callId: "c", name: "Edit", input: {}, kind: "edit", title: "Edit a.ts", locations: [{ path: "a.ts" }], content: [diff] });
+    assert.equal(entry.callKind, "edit");
+    assert.equal(entry.title, "Edit a.ts");
+    assert.deepEqual(entry.locations, [{ path: "a.ts" }]);
+    assert.deepEqual(entry.content, [diff]);
+  });
+
+  it("replaces a field an update carries, whole, and leaves the rest alone", () => {
+    const entry = tool(
+      { type: "tool_started", callId: "c", name: "Edit", input: {}, kind: "edit", title: "old", locations: [{ path: "a.ts" }, { path: "b.ts" }], content: [diff, diff] },
+      { type: "tool_updated", callId: "c", update: "progress", title: "new", locations: [{ path: "c.ts" }] },
+      { type: "tool_ended", callId: "c", result: "ok", isError: false, kind: "move", content: [{ type: "content", content: { type: "text", text: "done" } }] },
+    );
+    assert.equal(entry.callKind, "move");
+    assert.equal(entry.title, "new");
+    assert.deepEqual(entry.locations, [{ path: "c.ts" }]);
+    assert.deepEqual(entry.content, [{ type: "content", content: { type: "text", text: "done" } }]);
+    assert.equal(entry.update, "progress");
+    assert.equal(entry.status, "complete");
+  });
+
+  it("adds no typed fields to a call from a transcript that has none", () => {
+    const entry = tool({ type: "tool_started", callId: "c", name: "Edit", input: {} }, { type: "tool_ended", callId: "c", result: "ok", isError: false });
+    for (const key of ["callKind", "title", "locations", "content"]) assert.equal(key in entry, false, key);
+  });
+});

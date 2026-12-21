@@ -22,7 +22,7 @@ const bundle = await build({
         <section id="diff"><Markdown blocks={parseMarkdown('~~~ts\\n' + text + '~~~')} query="old" /></section>
         <section id="labelled"><Markdown blocks={parseMarkdown('~~~python\\n-old\\n+new\\n~~~')} query="old" /></section>
         <pre id="labelled-plain">{'-old\\n+new'}</pre>
-        <section id="edit"><EditDiffView input={{old_string: 'old', new_string: 'new'}} query="old" /></section>
+        <section id="edit"><EditDiffView entry={{kind: 'tool', id: 'call-1', name: 'Edit', input: {old_string: 'old', new_string: 'new'}, status: 'complete'}} query="old" /></section>
         <section id="tool"><ToolPayloadView entry={{kind: 'tool', result: text}} query="" /></section>
         <section id="structured"><ToolPayloadView entry={{kind: 'tool', result: {
           content: [{type: 'text', text}], details: {exitCode: 0},

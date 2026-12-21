@@ -50,6 +50,20 @@ export function toolSummary(input: unknown): string | undefined {
 }
 
 /**
+ * The précis for a tool row: the backend's own `title` where it gave one, else what the arguments
+ * say, else the first file it touched — which is all an ACP agent that leaves out its raw input may
+ * offer. Claude and pi set no title, so their rows read as `toolSummary` always made them.
+ */
+export function toolPrecis(call: { input: unknown; title?: string; locations?: readonly { path: string; line?: number }[] }): string | undefined {
+  const title = call.title?.trim();
+  if (title) return clipText(title, MAX);
+  const summary = toolSummary(call.input);
+  if (summary !== undefined) return summary;
+  const path = call.locations?.[0]?.path.trim();
+  return path ? clipPath(path, MAX) : undefined;
+}
+
+/**
  * The first argument after `description`, unclipped — the command or prompt the description
  * stands for — for a card that has room to wrap it.
  */

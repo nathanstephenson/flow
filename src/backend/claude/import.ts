@@ -8,6 +8,7 @@ import type { AgentEvent } from "../../protocol/events.ts";
 import type { ImportableConversation } from "../../protocol/imports.ts";
 import type { ImportedConversation, StoreImage } from "../types.ts";
 import { TODO_TOOLS, TodoList } from "./todo-list.ts";
+import { claudeToolFields } from "../tool-call.ts";
 
 /**
  * Reading Claude Code's own conversation records, for Import (ADR 0047).
@@ -398,7 +399,7 @@ function translate(records: ClaudeCodeRecord[], fallbackAt: string, storeImage: 
         push({ type: "thinking", id: blockId, text: block.thinking, final: true });
       } else if (block.type === "tool_use" && block.id && block.name) {
         openCalls.add(block.id);
-        push({ type: "tool_started", callId: block.id, name: block.name, input: block.input ?? {} });
+        push({ type: "tool_started", callId: block.id, name: block.name, input: block.input ?? {}, ...claudeToolFields(block.name, block.input ?? {}) });
         // Sidechain records are skipped above, so every call here is the conversation's own model's.
         if (TODO_TOOLS.has(block.name)) todoCalls.set(block.id, { name: block.name, input: block.input ?? {} });
         // The card a live Revive would show for the same call, so an imported Subagent does not

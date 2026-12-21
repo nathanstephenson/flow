@@ -4,7 +4,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from
 import { parseMarkdown } from "@client/markdown.ts";
 import type { Entry } from "@client/reduce.ts";
 import { authorisationLabel } from "@client/permission.ts";
-import { toolSummary } from "@client/tool-summary.ts";
+import { toolPrecis } from "@client/tool-summary.ts";
 import { sessionLabel } from "@client/session-label.ts";
 import { useAgentSessions } from "@/agent-sessions.tsx";
 import { formatRoute } from "@/presentation/route.ts";
@@ -393,7 +393,7 @@ function ToolCallEntryView({
   // *after* it was rendered — which is the usual order of events.
   const open = toggled ?? entry.status === "error";
   // A todo call that produced a Todo List snapshot says what it left rather than its raw input.
-  const precis = entry.todos ? todoPrecis(entry.todos) : toolSummary(entry.input);
+  const precis = entry.todos ? todoPrecis(entry.todos) : toolPrecis(entry);
   // Only where somebody was asked. Absent is the common case — pre-approved, or already carrying a
   // Standing Authorisation — and a badge on every row would imply a judgement nobody made.
   const authorised = authorisationLabel(entry.authorisation);
@@ -413,6 +413,7 @@ function ToolCallEntryView({
       <summary className="flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 select-none hover:bg-muted/50 cursor-tilt relative [--tilt-angle-x:10deg] [--tilt-angle-y:1.5deg] [--tilt-lift:1.005]">
         <ToolIcon
           name={entry.name}
+          call={entry}
           className={entry.status === "error" || background?.status === "error" ? "text-destructive" : "text-muted-foreground"}
         />
         <span className="min-w-0 shrink-0 text-sm text-muted-foreground [overflow-wrap:anywhere]"><ToolName name={entry.name} /></span>
@@ -463,7 +464,7 @@ function ToolCallEntryView({
             : <TodoChecklist items={entry.todos} query={query} />
         ) : (
           <>
-            <EditDiffView input={entry.input} query={query} />
+            <EditDiffView entry={entry} query={query} />
             <ToolPayloadView entry={entry} query={query} />
           </>
         )}

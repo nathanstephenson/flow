@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { editDiff, excerptHunks, hunksUnchanged, numberedDiff, textDiff } from "../src/client/diff.ts";
+import { editDiff, excerptHunks, hunksUnchanged, numberedDiff, textDiff, toolDiffs } from "../src/client/diff.ts";
 
 describe("text diffs", () => {
   const unified = "diff --git a/a.txt b/a.txt\nindex 123..456 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n context\n-old\n+new\n\\ No newline at end of file\n";
@@ -153,5 +153,28 @@ describe("numbered diffs", () => {
     assert.equal(hunksUnchanged([hunks[0]!], hunks), true);
     assert.equal(hunksUnchanged([hunks[0]!], numberedDiff(modified.replace("+TWO", "+Two")).hunks), false);
     assert.equal(hunksUnchanged([hunks[0]!], []), false);
+  });
+});
+
+describe("a tool call's diffs", () => {
+  it("reads the typed diff content, one per edit, with a new file removing nothing", () => {
+    assert.deepEqual(toolDiffs({
+      input: { file_path: "ignored.ts", old_string: "x", new_string: "y" },
+      content: [
+        { type: "diff", path: "a.ts", oldText: "a\nb\n", newText: "c" },
+        { type: "content", content: { type: "text", text: "not a diff" } },
+        { type: "diff", path: "n.ts", oldText: null, newText: "new\n" },
+      ],
+    }), [
+      { path: "a.ts", removed: ["a", "b"], added: ["c"] },
+      { path: "n.ts", removed: [], added: ["new"] },
+    ]);
+  });
+
+  it("falls back to the input where there is no typed diff, as in an old transcript", () => {
+    const input = { file_path: "a.ts", old_string: "a", new_string: "b" };
+    assert.deepEqual(toolDiffs({ input }), [editDiff(input)]);
+    assert.deepEqual(toolDiffs({ input, content: [{ type: "content", content: { type: "text", text: "x" } }] }), [editDiff(input)]);
+    assert.deepEqual(toolDiffs({ input: { command: "ls" } }), []);
   });
 });

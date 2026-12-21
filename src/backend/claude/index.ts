@@ -46,6 +46,7 @@ import { StreamedMessages } from "./streamed-message.ts";
 import { Subagents, type SubagentBrief } from "./subagents.ts";
 import { BackgroundCalls } from "./background-calls.ts";
 import { TODO_TOOLS, TodoList } from "./todo-list.ts";
+import { claudeToolFields } from "../tool-call.ts";
 import { prepareClaudeState, projectKey } from "../worker/claude-state.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -995,6 +996,7 @@ class ClaudeSession implements BackendSession {
             callId: block.id,
             name: block.name,
             input: block.input,
+            ...claudeToolFields(block.name, block.input),
             ...attribution(producer),
           });
           // Every call, not the ones we recognise: this block is the only place a name is knowable,

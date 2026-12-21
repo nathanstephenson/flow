@@ -7,6 +7,7 @@ import { writePiSession } from "./state.ts";
 import type { AgentEvent, TurnEndReason } from "../../protocol/events.ts";
 import type { ImportableConversation } from "../../protocol/imports.ts";
 import type { ImportedConversation, StoreImage } from "../types.ts";
+import { piToolFields } from "../tool-call.ts";
 
 /**
  * Reading standalone pi sessions, for Import (ADR 0047).
@@ -268,7 +269,7 @@ function translate(entries: PiEntry[], fallbackAt: string, storeImage: StoreImag
           push({ type: "thinking", id: blockId, text: block.thinking, final: true });
         } else if (block.type === "toolCall" && block.id && block.name) {
           openCalls.add(block.id);
-          push({ type: "tool_started", callId: block.id, name: block.name, input: block.arguments ?? {} });
+          push({ type: "tool_started", callId: block.id, name: block.name, input: block.arguments ?? {}, ...piToolFields(block.name, block.arguments ?? {}) });
         }
       }
       if (message.stopReason === "error" && message.errorMessage) push({ type: "notice", level: "error", text: message.errorMessage });

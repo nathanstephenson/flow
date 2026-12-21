@@ -15,8 +15,10 @@ import type {
   SubagentState,
   SubagentWait,
   TodoItem,
+  ToolCallFields,
 } from "../../protocol/events.ts";
 import { clampEffort } from "../effort.ts";
+import { claudeToolFields } from "../tool-call.ts";
 
 // Two models on purpose: one with an effort control and one without, which is the split every
 // real backend has (Claude's haiku offers no effort) and the one clients must cope with. The same
@@ -294,10 +296,13 @@ export class FakeSession implements BackendSession {
     this.emit({ type: "context_usage", used: 10, window: 100, spend });
   }
 
-  /** Test affordance: emit a complete tool call. */
-  useTool(name: string, input: unknown, result: unknown, isError = false): string {
+  /**
+   * Test affordance: emit a complete tool call. The Fake speaks Claude's tool names, so its typed
+   * fields are derived the way the Claude adapter derives them unless a test passes its own.
+   */
+  useTool(name: string, input: unknown, result: unknown, isError = false, fields: ToolCallFields = claudeToolFields(name, input)): string {
     const callId = randomUUID();
-    this.emit({ type: "tool_started", callId, name, input });
+    this.emit({ type: "tool_started", callId, name, input, ...fields });
     this.emit({ type: "tool_ended", callId, result, isError });
     return callId;
   }
@@ -505,10 +510,10 @@ export class FakeSubagent {
   }
 
   /** An attributed tool call — the subagent's Read, not the parent's. */
-  useTool(name: string, input: unknown, result: unknown, isError = false): string {
+  useTool(name: string, input: unknown, result: unknown, isError = false, fields: ToolCallFields = claudeToolFields(name, input)): string {
     const callId = randomUUID();
     const producer = { subagentId: this.subagentId };
-    this.emit({ type: "tool_started", callId, name, input, producer });
+    this.emit({ type: "tool_started", callId, name, input, ...fields, producer });
     this.emit({ type: "tool_ended", callId, result, isError, producer });
     return callId;
   }

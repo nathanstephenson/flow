@@ -92,6 +92,23 @@ describe("pi session import", () => {
     assert.equal(events().at(-1)?.type, "turn_ended");
   });
 
+  it("gives imported read, edit, write and bash calls the typed fields a live call has", () => {
+    write(SESSION, [
+      user("u1", null, "Change it"),
+      assistant("a1", "u1", [
+        { type: "toolCall", id: "r", name: "read", arguments: { path: "a.ts" } },
+        { type: "toolCall", id: "e", name: "edit", arguments: { path: "a.ts", edits: [{ oldText: "a", newText: "b" }] } },
+        { type: "toolCall", id: "w", name: "write", arguments: { path: "n.ts", content: "x" } },
+        { type: "toolCall", id: "b", name: "bash", arguments: { command: "ls" } },
+      ], "toolUse"),
+    ]);
+    const started = new Map(events().flatMap((event) => event.type === "tool_started" ? [[event.callId, event] as const] : []));
+    assert.deepEqual(["r", "e", "w", "b"].map((id) => started.get(id)?.kind), ["read", "edit", "edit", "execute"]);
+    assert.deepEqual(started.get("r")?.locations, [{ path: "a.ts" }]);
+    assert.deepEqual(started.get("e")?.content, [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }]);
+    assert.deepEqual(started.get("w")?.content, [{ type: "diff", path: "n.ts", oldText: null, newText: "x" }]);
+  });
+
   it("stores a prompt's images through the callback", () => {
     write(SESSION, [user("u1", null, [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }, { type: "text", text: "What is this?" }])]);
     const conversation = readPiConversation(env, scope, SESSION, () => "image-1.png");
