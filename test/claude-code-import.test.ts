@@ -49,6 +49,24 @@ describe("Claude Code import translation", () => {
     );
   });
 
+  it("gives imported Edit, MultiEdit and Write calls the typed fields a live call has", () => {
+    writeConversation(config, scope, CONVERSATION, [
+      prompt("u1", "Change it"),
+      reply("a1", [
+        { type: "tool_use", id: "e", name: "Edit", input: { file_path: "/r/a.ts", old_string: "a", new_string: "b" } },
+        { type: "tool_use", id: "m", name: "MultiEdit", input: { file_path: "/r/a.ts", edits: [{ old_string: "a", new_string: "b" }, { old_string: "c", new_string: "d" }] } },
+        { type: "tool_use", id: "w", name: "Write", input: { file_path: "/r/n.ts", content: "x" } },
+        { type: "tool_use", id: "g", name: "Grep", input: { pattern: "x" } },
+      ]),
+    ]);
+    const started = new Map(events().flatMap((event) => event.type === "tool_started" ? [[event.callId, event] as const] : []));
+    assert.deepEqual(["e", "m", "w", "g"].map((id) => started.get(id)?.kind), ["edit", "edit", "edit", "search"]);
+    assert.deepEqual(started.get("e")?.locations, [{ path: "/r/a.ts" }]);
+    assert.deepEqual(started.get("e")?.content, [{ type: "diff", path: "/r/a.ts", oldText: "a", newText: "b" }]);
+    assert.equal(started.get("m")?.content?.length, 2);
+    assert.deepEqual(started.get("w")?.content, [{ type: "diff", path: "/r/n.ts", oldText: null, newText: "x" }]);
+  });
+
   it("recovers what the human typed from the CLI's wrapping", () => {
     writeConversation(config, scope, CONVERSATION, ordinaryConversation());
     const said = events().flatMap((event) => event.type === "user_message" ? [event.text] : []);

@@ -567,3 +567,42 @@ describe("instructions a Subagent receives", () => {
     assert.deepEqual(f.instructions(), []);
   });
 });
+
+/** A live Claude call carries ACP's typed fields beside its raw input (NAT-110). */
+describe("a Claude tool call's typed fields", () => {
+  it("gives Edit, MultiEdit and Write a kind, location and diff, and the others their ACP kind", async (t) => {
+    const messages = new AsyncQueue<SDKMessage>();
+    const events: BackendEvent[] = [];
+    const backend = new ClaudeBackend({ allowedTools: [], query: (() => ({
+      [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+      supportedModels: async () => [{ value: "sonnet", supportedEffortLevels: ["high"] }],
+      getContextUsage: async () => ({ totalTokens: 0, maxTokens: 100 }),
+      close: () => messages.close(),
+    }) as unknown as Query) as typeof query });
+    const session = await backend.create({ scope: "/tmp", emit: (event) => events.push(event) });
+    t.after(() => session.dispose());
+    const calls: [string, string, unknown][] = [
+      ["e", "Edit", { file_path: "/r/a.ts", old_string: "a", new_string: "b" }],
+      ["m", "MultiEdit", { file_path: "/r/a.ts", edits: [{ old_string: "a", new_string: "b" }, { old_string: "c", new_string: "d" }] }],
+      ["w", "Write", { file_path: "/r/n.ts", content: "x" }],
+      ["r", "Read", { file_path: "/r/a.ts" }],
+      ["b", "Bash", { command: "ls" }],
+      ["g", "Grep", { pattern: "x" }],
+      ["gl", "Glob", { pattern: "*.ts" }],
+      ["f", "WebFetch", { url: "https://example.com" }],
+    ];
+    messages.push({ type: "assistant", parent_tool_use_id: null, message: { id: "message-1", content:
+      calls.map(([id, name, input]) => ({ type: "tool_use", id, name, input })) } } as unknown as SDKMessage);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    const started = new Map(events.flatMap((event) => event.type === "tool_started" ? [[event.callId, event] as const] : []));
+    assert.deepEqual(calls.map(([id]) => started.get(id)?.kind), ["edit", "edit", "edit", "read", "execute", "search", "search", "fetch"]);
+    assert.deepEqual(started.get("e")?.locations, [{ path: "/r/a.ts" }]);
+    assert.deepEqual(started.get("e")?.content, [{ type: "diff", path: "/r/a.ts", oldText: "a", newText: "b" }]);
+    assert.equal(started.get("m")?.content?.length, 2);
+    assert.deepEqual(started.get("w")?.content, [{ type: "diff", path: "/r/n.ts", oldText: null, newText: "x" }]);
+    assert.deepEqual(started.get("r")?.locations, [{ path: "/r/a.ts" }]);
+    assert.equal(started.get("b")?.content, undefined);
+    assert.deepEqual(started.get("e")?.input, calls[0]![2], "the raw input is still carried");
+  });
+});

@@ -269,9 +269,28 @@ describe("pi adapter mapping", () => {
     } as unknown as AgentSessionEvent);
 
     assert.deepEqual(events, [
-      { type: "tool_started", callId: "call-1", name: "read", input: { path: "a.ts" } },
+      { type: "tool_started", callId: "call-1", name: "read", input: { path: "a.ts" }, kind: "read", locations: [{ path: "a.ts" }] },
       { type: "tool_ended", callId: "call-1", result: "contents", isError: false },
     ]);
+  });
+
+  it("gives pi's edit, write and bash calls their typed fields", async () => {
+    const start = (toolCallId: string, toolName: string, args: unknown) =>
+      stub.fire({ type: "tool_execution_start", toolCallId, toolName, args } as unknown as AgentSessionEvent);
+    start("e", "edit", { path: "a.ts", edits: [{ oldText: "a", newText: "b" }, { oldText: "c", newText: "d" }] });
+    start("w", "write", { path: "n.ts", content: "x" });
+    start("b", "bash", { command: "ls" });
+
+    const started = new Map(events.flatMap((event) => event.type === "tool_started" ? [[event.callId, event] as const] : []));
+    assert.equal(started.get("e")?.kind, "edit");
+    assert.deepEqual(started.get("e")?.locations, [{ path: "a.ts" }]);
+    assert.deepEqual(started.get("e")?.content, [
+      { type: "diff", path: "a.ts", oldText: "a", newText: "b" },
+      { type: "diff", path: "a.ts", oldText: "c", newText: "d" },
+    ]);
+    assert.deepEqual(started.get("w")?.content, [{ type: "diff", path: "n.ts", oldText: null, newText: "x" }]);
+    assert.equal(started.get("b")?.kind, "execute");
+    assert.equal(started.get("b")?.locations, undefined);
   });
 
   it("surfaces auto-retry as a notice", async () => {

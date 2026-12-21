@@ -46,6 +46,7 @@ import type { PlanLimitWindows } from "../../protocol/plan-limits.ts";
 import { fetchAnthropicPlanLimits, fetchCodexPlanLimits } from "./plan-limits.ts";
 import { PiWork, callIdFor, resultText, textResult, type Completion, type ToolResult } from "./work.ts";
 import { DIFF_EXCERPT_INSTRUCTIONS } from "../diff-excerpt-instructions.ts";
+import { piToolFields } from "../tool-call.ts";
 
 /**
  * Backend Adapter for the pi SDK.
@@ -424,7 +425,7 @@ export class PiSession implements BackendSession {
         return;
 
       case "tool_execution_start":
-        this.emit({ type: "tool_started", callId: event.toolCallId, name: event.toolName, input: event.args });
+        this.emit({ type: "tool_started", callId: event.toolCallId, name: event.toolName, input: event.args, ...piToolFields(event.toolName, event.args) });
         return;
 
       case "tool_execution_update":

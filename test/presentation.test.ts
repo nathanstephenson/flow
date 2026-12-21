@@ -249,6 +249,24 @@ describe("reduced Presentation Transcript", () => {
     assert.equal(log.presentationPage().entries.find(item => item.entry.id === "partial")?.outcomeSeq, undefined);
   });
 
+  it("keeps a tool row's outcome when only its typed content or title changes", () => {
+    const log = new SessionLog("s1");
+    log.append({ type: "turn_started", turnId: "parent" }, AT);
+    log.append({ type: "tool_started", callId: "edit", name: "Edit", input: {}, kind: "edit" }, AT);
+    log.append({ type: "tool_ended", callId: "edit", result: "ok", isError: false }, AT);
+    const end = log.append({ type: "turn_ended", turnId: "parent", reason: "complete" }, AT);
+    const outcome = () => log.presentationPage().entries.find(item => item.entry.id === "edit")?.outcomeSeq;
+    assert.equal(outcome(), end.seq);
+    log.append({ type: "tool_updated", callId: "edit", update: undefined, title: "Edit a.ts", content: [{ type: "diff", path: "a.ts", oldText: "a", newText: "b" }] }, AT);
+    log.append({ type: "tool_ended", callId: "edit", result: "ok", isError: false, locations: [{ path: "a.ts" }] }, AT);
+    assert.equal(outcome(), end.seq);
+    const entry = log.presentationPage().entries.find(item => item.entry.id === "edit")?.entry;
+    assert.ok(entry?.kind === "tool");
+    assert.equal(entry.title, "Edit a.ts");
+    assert.deepEqual(entry.locations, [{ path: "a.ts" }]);
+    assert.equal(entry.content?.length, 1);
+  });
+
   it("does not stamp a running tool or asked Enquiry as a completed result", () => {
     for (const kind of ["tool", "enquiry"] as const) {
       const log = new SessionLog("s1");

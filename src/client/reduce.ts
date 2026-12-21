@@ -10,6 +10,10 @@ import type {
   Spend,
   SubagentWait,
   TodoItem,
+  ToolCallContent,
+  ToolCallFields,
+  ToolCallKind,
+  ToolCallLocation,
 } from "../protocol/events.ts";
 import type { SessionLifecycle, SessionStatus } from "../protocol/commands.ts";
 import type { Branch, TourExcerpt } from "../protocol/git.ts";
@@ -82,6 +86,16 @@ export type Entry = ({ rewound?: true }) & (
       update?: unknown;
       result?: unknown;
       status: ToolStatus;
+      /**
+       * The typed half of the call, where the backend reported it (`ToolCallFields`). Absent on
+       * every row from a transcript written before these existed, so a front-end falls back to the
+       * name and `input`. Each is replaced whole by a later event that carries it. `callKind` is the
+       * event's `kind`, renamed because `kind` is what tells Entries apart.
+       */
+      callKind?: ToolCallKind;
+      title?: string;
+      locations?: ToolCallLocation[];
+      content?: ToolCallContent[];
       /**
        * What a human decided about this call, where they were asked at all (ADR 0018).
        *
@@ -510,6 +524,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
           name: event.name,
           input: event.input,
           status: "running",
+          ...toolFieldsOf(event),
           ...producerOf(event),
           ...(shown?.kind === "tool" && shown.shown ? { shown: shown.shown } : {}),
           ...(shown?.kind === "tool" && shown.artifact ? { artifact: shown.artifact } : {}),
@@ -540,7 +555,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
     }
 
     case "tool_updated":
-      return { ...state, entries: patchTool(state.entries, event.callId, (tool) => ({ ...tool, update: event.update })) };
+      return { ...state, entries: patchTool(state.entries, event.callId, (tool) => ({ ...tool, update: event.update, ...toolFieldsOf(event) })) };
 
     case "tool_ended":
       return {
@@ -549,6 +564,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
           ...tool,
           result: event.result,
           status: event.isError ? "error" : "complete",
+          ...toolFieldsOf(event),
         })),
       };
 
@@ -979,4 +995,17 @@ function patchTool(
   const copy = [...entries];
   copy[index] = patch(existing);
   return copy;
+}
+
+/**
+ * The typed tool fields an event carries, and only those: an absent field leaves the Entry's earlier
+ * value in place, and a present one replaces it whole — ACP's update rule.
+ */
+function toolFieldsOf(event: ToolCallFields): Omit<ToolCallFields, "kind"> & { callKind?: ToolCallKind } {
+  return {
+    ...(event.kind === undefined ? {} : { callKind: event.kind }),
+    ...(event.title === undefined ? {} : { title: event.title }),
+    ...(event.locations === undefined ? {} : { locations: event.locations }),
+    ...(event.content === undefined ? {} : { content: event.content }),
+  };
 }

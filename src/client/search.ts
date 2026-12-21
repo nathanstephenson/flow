@@ -1,4 +1,4 @@
-import { editDiff } from "./diff.ts";
+import { toolDiffs } from "./diff.ts";
 import type { Entry } from "./reduce.ts";
 
 /**
@@ -51,10 +51,22 @@ export function entryHaystack(entry: Entry): string {
    */
   if (entry.kind === "background_call") return entry.tool;
   if (entry.kind !== "tool") return entry.text;
-  const diff = editDiff(entry.input);
-  // The diff's path is already inside the stringified input; it is repeated here so that a query
-  // still matches when editDiff has recognised a path this haystack's JSON has escaped.
-  return [entry.name, stringify(entry.input), stringify(entry.result), diff?.path, entry.shown?.caption, entry.artifact?.title]
+  // A diff's path and text are usually inside the stringified input already; they are repeated here
+  // so that a query still matches when that JSON has escaped them, and when the diff came only as
+  // typed `content` from an agent that sent no raw input. The same goes for `title` and `locations`.
+  const diffs = toolDiffs(entry).flatMap((diff) => [diff.path, ...diff.removed, ...diff.added]);
+  const texts = (entry.content ?? []).flatMap((item) => item.type === "content" && item.content.type === "text" ? [item.content.text] : []);
+  return [
+    entry.name,
+    entry.title,
+    stringify(entry.input),
+    stringify(entry.result),
+    ...diffs,
+    ...texts,
+    ...(entry.locations ?? []).map((location) => location.path),
+    entry.shown?.caption,
+    entry.artifact?.title,
+  ]
     .filter((part): part is string => part !== undefined && part !== "")
     .join("\n");
 }

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { projectName } from "@client/project-name.ts";
 import { sessionLabel } from "@client/session-label.ts";
-import { toolSummary } from "@client/tool-summary.ts";
+import { toolPrecis } from "@client/tool-summary.ts";
 import { useAgentSession, useChrome, useTranscriptKeys } from "@/agent-session-view.tsx";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useSessionActions } from "@/composer-actions.ts";
@@ -119,7 +119,7 @@ export function AgentSessionPane({
 /**
  * The précis of the call awaiting authorisation, or undefined when nothing is.
  *
- * `toolSummary` is the same function both front-ends print a tool row with, so what a human is asked
+ * `toolPrecis` is the same function both front-ends print a tool row with, so what a human is asked
  * to allow reads the same as the row above it — which is the point of not inventing a second
  * description. Undefined where there was nothing worth saying, so the panel shows the name alone
  * rather than a padded blank.
@@ -128,7 +128,7 @@ function authorisingSummary(view: AgentSessionView, chrome: Chrome): string | un
   const callId = chrome.authorising?.callId;
   if (callId === undefined) return undefined;
   const call = view.getEntry(`tool:${callId}`);
-  return call?.kind === "tool" ? toolSummary(call.input) : undefined;
+  return call?.kind === "tool" ? toolPrecis(call) : undefined;
 }
 
 function AttachedPane({

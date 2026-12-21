@@ -2,7 +2,7 @@ import { Layers, LoaderCircle } from "lucide-react";
 import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
 import { isToolKey } from "@client/tool-chains.ts";
-import { toolSummary } from "@client/tool-summary.ts";
+import { toolPrecis } from "@client/tool-summary.ts";
 import { useEntry } from "@/agent-session-view.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import type { AgentSessionView } from "@/store/contract.ts";
@@ -45,7 +45,7 @@ export function ToolChain({
   const latest = useEntry(view, toolKeys[toolKeys.length - 1] ?? "");
   const failed = useChainFailures(view, keys);
   const inBackground = useChainBackgroundRunning(view, toolKeys);
-  const precis = latest?.kind !== "tool" ? undefined : latest.todos ? todoPrecis(latest.todos) : toolSummary(latest.input);
+  const precis = latest?.kind !== "tool" ? undefined : latest.todos ? todoPrecis(latest.todos) : toolPrecis(latest);
 
   return (
     <details className="text-foreground">
@@ -57,7 +57,7 @@ export function ToolChain({
             <span className="shrink-0 text-muted-foreground/60" aria-hidden>
               ·
             </span>
-            <ToolIcon name={latest.name} className="text-muted-foreground" />
+            <ToolIcon name={latest.name} call={latest} className="text-muted-foreground" />
             <span className="shrink-0 text-sm text-muted-foreground">{latest.name}</span>
             {precis === undefined ? null : (
               <span className="min-w-0 truncate font-mono text-xs text-muted-foreground/80">{precis}</span>

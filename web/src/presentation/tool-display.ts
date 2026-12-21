@@ -1,7 +1,22 @@
 import type { Entry } from "../../../src/client/reduce.ts";
-import { editDiff } from "../../../src/client/diff.ts";
+import type { ToolCallContent, ToolCallKind } from "../../../src/protocol/events.ts";
+import { toolDiffs } from "../../../src/client/diff.ts";
 
-export type ToolKind = "shell" | "read" | "write" | "edit" | "search" | "list" | "web" | "agent" | "todo" | "mcp" | "other";
+export type ToolKind =
+  | "shell"
+  | "read"
+  | "write"
+  | "edit"
+  | "delete"
+  | "move"
+  | "search"
+  | "list"
+  | "web"
+  | "think"
+  | "agent"
+  | "todo"
+  | "mcp"
+  | "other";
 
 const KINDS: [RegExp, ToolKind][] = [
   [/^mcp__/, "mcp"],
@@ -16,9 +31,44 @@ const KINDS: [RegExp, ToolKind][] = [
   [/^(todo_?write|task_?(create|update|list))$/, "todo"],
 ];
 
-export function toolKind(name: string): ToolKind {
+/** What ACP has no kind for, so the name is all there is to go on even when a `kind` is present. */
+const NAMED_ONLY = new Set<ToolKind>(["mcp", "agent", "todo"]);
+
+/**
+ * Each ACP kind, and the finer kinds of ours it covers. The first is what the ACP kind alone means;
+ * the name may pick a finer one from the rest — a Glob is ACP `search` but lists files, a Write is
+ * ACP `edit` but creates one — so a Claude or pi row keeps the icon it had before kinds existed.
+ */
+const FROM_ACP: Record<ToolCallKind, readonly ToolKind[]> = {
+  read: ["read"],
+  edit: ["edit", "write"],
+  delete: ["delete"],
+  move: ["move"],
+  search: ["search", "list"],
+  execute: ["shell"],
+  think: ["think"],
+  fetch: ["web"],
+  switch_mode: ["other"],
+  other: ["other"],
+};
+
+/**
+ * The kind of tool, for its icon and outcome wording. The backend's ACP `kind` decides where it gave
+ * one; the name decides where it did not — every row of a transcript written before kinds existed —
+ * and for what ACP has no word for (MCP tools, Subagents, the Todo List). ACP `other` says nothing,
+ * so it falls back to the name as well.
+ */
+export function toolKind(name: string, call?: { callKind?: ToolCallKind; content?: readonly ToolCallContent[] }): ToolKind {
   const lower = name.toLowerCase();
-  return KINDS.find(([pattern]) => pattern.test(lower))?.[1] ?? "other";
+  const named = KINDS.find(([pattern]) => pattern.test(lower))?.[1] ?? "other";
+  const kind = call?.callKind;
+  if (kind === undefined || kind === "other" || NAMED_ONLY.has(named)) return named;
+  if (kind === "edit") {
+    const diffs = (call?.content ?? []).filter((item) => item.type === "diff");
+    if (diffs.length > 0) return diffs.every((diff) => diff.oldText === null) ? "write" : "edit";
+  }
+  const covered = FROM_ACP[kind] ?? ["other"];
+  return covered.includes(named) ? named : covered[0]!;
 }
 
 /** The text of a result: a plain string, or the text blocks of a content array. */
@@ -51,11 +101,15 @@ function plural(n: number, word: string): string {
 export function toolOutcome(entry: Extract<Entry, { kind: "tool" }>): string | undefined {
   if (entry.status === "error") return "failed";
   if (entry.status !== "complete") return undefined;
-  const diff = editDiff(entry.input);
-  if (diff) return `+${diff.added.length} −${diff.removed.length}`;
+  const diffs = toolDiffs(entry);
+  if (diffs.length > 0) {
+    const added = diffs.reduce((sum, diff) => sum + diff.added.length, 0);
+    const removed = diffs.reduce((sum, diff) => sum + diff.removed.length, 0);
+    return `+${added} −${removed}`;
+  }
   const lines = count(resultText(entry.result));
   if (lines === undefined) return undefined;
-  switch (toolKind(entry.name)) {
+  switch (toolKind(entry.name, entry)) {
     case "read": return plural(lines, "line");
     case "list": return plural(lines, "file");
     case "search": return plural(lines, "result");

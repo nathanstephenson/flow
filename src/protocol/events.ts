@@ -286,6 +286,55 @@ export type PermissionState =
 export type NoticeLevel = "info" | "warn" | "error";
 
 /**
+ * What sort of thing a tool call does — ACP v1's `ToolKind`, exactly as ACP defines it. A client
+ * picks an icon and outcome wording from it; anything ACP has no word for (MCP tools, Subagents, the
+ * Todo List) is `other`, and a client still recognises those by tool name.
+ */
+export type ToolCallKind =
+  | "read"
+  | "edit"
+  | "delete"
+  | "move"
+  | "search"
+  | "execute"
+  | "think"
+  | "fetch"
+  | "switch_mode"
+  | "other";
+
+/** A file a tool call touches — ACP's `ToolCallLocation`. `line` is 1-based when known. */
+export type ToolCallLocation = { path: string; line?: number };
+
+/**
+ * What a tool call produced, in ACP's shape. Only ACP's `content` and `diff` variants: `terminal`
+ * waits for embedded terminals (NAT-108) and `session` for ACP agents (NAT-118), so neither is typed
+ * here until something emits it. A `diff` with `oldText: null` is a new file.
+ */
+export type ToolCallContent =
+  | {
+      type: "content";
+      content: { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+    }
+  | { type: "diff"; path: string; oldText: string | null; newText: string };
+
+/**
+ * The typed half of an ACP `ToolCall`, carried on Flow's `tool_*` events beside the untyped
+ * `input`/`update`/`result` — which are ACP's `rawInput`/`rawOutput`. Every field is optional:
+ * transcripts are append-only and those written before these fields existed never carry them, so a
+ * client must fall back to reading the name and input.
+ *
+ * On `tool_updated` and `tool_ended` a field that is present **replaces** the earlier value, as in
+ * ACP — a `content` or `locations` array replaces the whole collection; an absent field leaves the
+ * earlier value alone.
+ */
+export type ToolCallFields = {
+  kind?: ToolCallKind;
+  title?: string;
+  locations?: ToolCallLocation[];
+  content?: ToolCallContent[];
+};
+
+/**
  * One item of a Todo List: the agent's own words for a step of its work, and how far it has got.
  *
  * `priority` is ACP's field and Claude's tools have no such thing, so it is optional rather than
@@ -345,9 +394,14 @@ export type AgentEvent =
    * Artifact (ADR 0051). Never part of the Conversation Context.
    */
   | { type: "shown_artifact"; callId: string; artifactId: string; revision: number; title: string; files: { html: string; assets: string[] } }
-  | { type: "tool_started"; callId: string; name: string; input: unknown; producer?: Producer }
-  | { type: "tool_updated"; callId: string; update: unknown; producer?: Producer }
-  | { type: "tool_ended"; callId: string; result: unknown; isError: boolean; producer?: Producer }
+  /**
+   * `input` is ACP's `rawInput` and `result` its `rawOutput`; the optional `ToolCallFields` are the
+   * typed rest of an ACP `ToolCall` (see `ToolCallFields` for replace-on-update and the fallback
+   * old transcripts need).
+   */
+  | ({ type: "tool_started"; callId: string; name: string; input: unknown; producer?: Producer } & ToolCallFields)
+  | ({ type: "tool_updated"; callId: string; update: unknown; producer?: Producer } & ToolCallFields)
+  | ({ type: "tool_ended"; callId: string; result: unknown; isError: boolean; producer?: Producer } & ToolCallFields)
   /**
    * One Subagent, wholly (ADR 0015). `subagentId` is the callId of the spawning tool call, so
    * this and the `tool_started` beside it address the same thing.
