@@ -224,6 +224,7 @@ export async function prepareFilesystemIsolation(options: FilesystemIsolationOpt
     const { inherited, home, credentialHome, piDir, claudeDir, claudeAuthDir, flowRoots, protectedPaths, scope } = scopeContext(options);
     const env = scrubEnvironment(inherited);
     if (options.credentials === "claude" && inherited.FLOW_CLAUDE_PATH) env.FLOW_CLAUDE_PATH = inherited.FLOW_CLAUDE_PATH;
+    if (options.credentials === "pi" && inherited.FLOW_PI_PACKAGE) env.FLOW_PI_PACKAGE = inherited.FLOW_PI_PACKAGE;
     // npm extends PATH with project-controlled .bin directories. They must never select our
     // enforcement program; an explicit operator override must also be outside writable Scope.
     const launcher = inherited.FLOW_BWRAP_PATH ?? "/usr/bin/bwrap";

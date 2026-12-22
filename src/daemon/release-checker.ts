@@ -64,6 +64,7 @@ type ReleaseCheckerOptions = {
   timeoutMs?: number;
   cacheMs?: number;
   registryUrl?: string;
+  packageName?: string;
 };
 
 export class ReleaseChecker {
@@ -108,7 +109,7 @@ export class ReleaseChecker {
 
   private async fetchTag(tag: 'latest' | 'beta'): Promise<string | undefined> {
     const response = await (this.options.fetch ?? fetch)(
-      `${this.options.registryUrl ?? `https://registry.npmjs.org/${packageName.replace('/', '%2F')}`}/${tag}`,
+      `${this.options.registryUrl ?? `https://registry.npmjs.org/${(this.options.packageName ?? packageName).replace('/', '%2F')}`}/${tag}`,
       {
         headers: { accept: 'application/json' },
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 5000),

@@ -182,13 +182,13 @@ test("a Claude sandbox session refuses an incompatible host Claude before it cre
   assert.equal(existsSync(join(f.stateRoot, "..", "log", "calls")), false);
 });
 
-test("a Claude sandbox session with a guest Claude passes the guest path unchanged", async (t) => {
+test("a Claude sandbox session with a guest Claude passes the guest path unchanged and turns off the autoupdater", async (t) => {
   const f = fakeProvider(t);
   const backend = new WorkerBackend({ backend: "claude", backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const, sandbox: () => f.support });
   const session = await backend.create({ scope: f.scope, stateDir: f.state, emit: () => {} });
   await session.dispose();
   assert.ok(f.argv().includes("FLOW_CLAUDE_PATH=/bin/false"));
-  assert.ok(!f.argv().includes("DISABLE_AUTOUPDATER=1"));
+  assert.ok(f.argv().includes("DISABLE_AUTOUPDATER=1"));
 });
 
 test("a Claude sandbox session without a Claude path leaves the SDK's own Claude in place", async (t) => {
@@ -219,4 +219,56 @@ test("a Summary Model naming session starts in an own sandbox", async (t) => {
   await summariseToName({ backend, modelId: "fixture-model", text: "hello", timeoutMs: 10_000 });
   assert.deepEqual(errors.map(String), []);
   assert.equal(f.calls()[0], "create");
+});
+
+function withoutClaudePath(support: SandboxSupport): SandboxSupport {
+  if (!support.supported) return support;
+  const { claudePath: _, ...provider } = support.provider;
+  return { ...support, provider };
+}
+
+test("a Claude sandbox session without a provider path runs the resolved host Claude", async (t) => {
+  const f = fakeProvider(t);
+  const install = fakeHostClaude(join(f.stateRoot, "..", "host-claude"), "2.1.0");
+  const backend = new WorkerBackend({ backend: "claude", backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const,
+    sandbox: () => withoutClaudePath(f.support), backendRuntime: () => ({ claudePath: install.link }) });
+  const session = await backend.create({ scope: f.scope, stateDir: f.state, emit: () => {} });
+  await session.dispose();
+  assert.ok(f.spec().additionalWorkspaces.some((mount) => mount.path === install.versions && mount.readOnly));
+  assert.ok(f.argv().includes(`FLOW_CLAUDE_PATH=${install.executable}`));
+  assert.ok(f.argv().includes("DISABLE_AUTOUPDATER=1"));
+});
+
+test("a Claude sandbox session falls back to the SDK's Claude with a notice when the resolved host Claude cannot run", async (t) => {
+  const f = fakeProvider(t);
+  const install = fakeHostClaude(join(f.stateRoot, "..", "host-claude"), "2.1.0", 3);
+  const events: BackendEvent[] = [];
+  const backend = new WorkerBackend({ backend: "claude", backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const,
+    sandbox: () => withoutClaudePath(f.support), backendRuntime: () => ({ claudePath: install.link }) });
+  const session = await backend.create({ scope: f.scope, stateDir: f.state, emit: (event) => events.push(event) });
+  await session.dispose();
+  assert.ok(!f.argv().some((part) => part.startsWith("FLOW_CLAUDE_PATH=")));
+  assert.ok(events.some((event) => event.type === "notice" && event.level === "warn" && /not a 64-bit/.test(event.text)));
+});
+
+test("a Claude sandbox session keeps the provider's guest Claude over the resolved host Claude", async (t) => {
+  const f = fakeProvider(t);
+  const install = fakeHostClaude(join(f.stateRoot, "..", "host-claude"), "2.1.0");
+  const backend = new WorkerBackend({ backend: "claude", backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const,
+    sandbox: () => f.support, backendRuntime: () => ({ claudePath: install.link }) });
+  const session = await backend.create({ scope: f.scope, stateDir: f.state, emit: () => {} });
+  await session.dispose();
+  assert.ok(f.argv().includes("FLOW_CLAUDE_PATH=/bin/false"));
+});
+
+test("a Pi sandbox session mounts the external Pi package read-only and names it to the worker", async (t) => {
+  const f = fakeProvider(t);
+  const pi = join(f.stateRoot, "..", "pi-package");
+  mkdirSync(pi);
+  const backend = new WorkerBackend({ backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const,
+    sandbox: () => f.support, backendRuntime: () => ({ piPackage: realpathSync(pi) }) });
+  const session = await backend.create({ scope: f.scope, stateDir: f.state, emit: () => {} });
+  await session.dispose();
+  assert.ok(f.spec().additionalWorkspaces.some((mount) => mount.path === realpathSync(pi) && mount.readOnly));
+  assert.ok(f.argv().includes(`FLOW_PI_PACKAGE=${realpathSync(pi)}`));
 });

@@ -145,3 +145,23 @@ it("builder model probes never prompt and report startup failures without an ord
   assert.deepEqual(listing, { backend: "broken", models: [], problem: "restricted startup failed" });
   assert.equal(attempts, 1);
 });
+
+it("a new Claude binary or version starts a new model probe and drops the warm session", async t => {
+  let key = "/opt/claude@2.1.355";
+  const host = new SessionHost({ backendRuntime: () => ({ source: "path", key }) });
+  t.after(() => host.shutdown());
+  const fake = new FakeBackend();
+  let opened = 0;
+  host.registerBackend({ name: "claude", create: async options => { opened++; return fake.create(options); } });
+  await host.models("/tmp");
+  const warm = fake.latest;
+  await host.models("/tmp");
+  assert.equal(opened, 1);
+  key = "/opt/claude@2.1.400";
+  await host.models("/tmp");
+  assert.equal(opened, 2);
+  assert.equal(warm.disposed, true);
+  host.resetBackend("claude");
+  await host.models("/tmp");
+  assert.equal(opened, 3);
+});

@@ -350,3 +350,25 @@ test("worker exit reports the exit and its stderr, not the SDK shadowing warning
 test("worker exit reports only recent stderr", async (t) => {
   assert.deepEqual(await lostWorker(t, "stale-stderr", { diagnosticsWindowMs: 200 }), ["Backend worker exited (1): recent output"]);
 });
+
+test("an unrestricted worker gets the resolved Claude binary or Pi package at each start, and Claude keeps its autoupdater", async (t) => {
+  const scope = await mkdtemp(join(tmpdir(), "flow-worker-runtime-"));
+  t.after(() => rm(scope, { recursive: true, force: true }));
+  const read = async (backend: WorkerBackend) => {
+    const events: BackendEvent[] = [];
+    const session = await backend.create({ scope, emit: (event) => events.push(event) });
+    await session.prompt("runtime-env");
+    await session.dispose();
+    const event = events.find((event) => event.type === "message" && event.id === "runtime-env");
+    return JSON.parse(event?.type === "message" ? event.text : "{}");
+  };
+  let source: "path" | "bundled" = "path";
+  const claude = new WorkerBackend({ backend: "claude", backendModule, isolationMode: () => "none" as const,
+    backendRuntime: () => source === "path" ? { claudePath: "/opt/claude" } : {} });
+  assert.deepEqual(await read(claude), { claude: "/opt/claude" });
+  source = "bundled";
+  assert.equal((await read(claude)).claude, undefined);
+  const pi = new WorkerBackend({ backendModule, isolationMode: () => "none" as const,
+    backendRuntime: () => ({ piPackage: "/opt/pi-package" }) });
+  assert.equal((await read(pi)).pi, "/opt/pi-package");
+});
