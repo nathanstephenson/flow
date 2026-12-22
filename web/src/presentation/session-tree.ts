@@ -5,7 +5,7 @@ import { RAIL_SECTIONS, railSection, type RailSection } from "./rail-sections.ts
 
 export type RailTreeRow =
   | { session: SessionSummary; depth: number; children: SessionSummary[]; open: boolean }
-  | { settledUnder: string; depth: number; count: number };
+  | { settledUnder: string; depth: number; count: number; open: boolean };
 
 export type RailTree = { section: RailSection; sessions: SessionSummary[]; rows: RailTreeRow[] };
 
@@ -32,11 +32,13 @@ export function railTrees(
     const open = !closed.has(session.id) || membersOf(session).slice(1).some((member) => railGroup(member) === "needs-input");
     const row = { session, depth, children, open };
     if (!open) return [row];
-    const folded = filedAway(session) || unfolded.has(session.id) ? [] : children.filter((child) => membersOf(child).every(filedAway));
+    const settled = filedAway(session) ? [] : children.filter((child) => membersOf(child).every(filedAway));
+    const settledOpen = unfolded.has(session.id);
     return [
       row,
-      ...children.filter((child) => !folded.includes(child)).flatMap((child) => rowsOf(child, depth + 1)),
-      ...(folded.length > 0 ? [{ settledUnder: session.id, depth: depth + 1, count: folded.length }] : []),
+      ...children.filter((child) => !settled.includes(child)).flatMap((child) => rowsOf(child, depth + 1)),
+      ...(settled.length > 0 ? [{ settledUnder: session.id, depth: depth + 1, count: settled.length, open: settledOpen }] : []),
+      ...(settledOpen ? settled.flatMap((child) => rowsOf(child, depth + 1)) : []),
     ];
   };
 

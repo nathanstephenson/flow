@@ -11,7 +11,7 @@ import { useHost } from "@/host.tsx";
 import { useRailWidth } from "@/rail-width.ts";
 import { useRailSections } from "@/rail-sections.ts";
 import { usePinnedSessions } from "@/pinned-sessions.ts";
-import { useClosedParents } from "@/rail-tree-open.ts";
+import { useClosedParents, useOpenSettled } from "@/rail-tree-open.ts";
 import { useMobileViewport } from "@/lib/use-mobile-viewport.ts";
 import { railWidthValue } from "@/presentation/rail-width.ts";
 import { nextHeldAttention, visibleSessions, withHeldAttention, type HeldAttention } from "@/presentation/rail-sections.ts";
@@ -103,15 +103,15 @@ export function AppShell() {
   const railSections = useRailSections();
   const { pinned, setPinned } = usePinnedSessions();
   const closedParents = useClosedParents();
-  const [unfoldedParents, setUnfoldedParents] = useState<ReadonlySet<string>>(new Set());
+  const openSettled = useOpenSettled();
   const [heldAttention, setHeldAttention] = useState<HeldAttention>();
   useEffect(() => {
     setHeldAttention((current) => nextHeldAttention(current, sessions, focusedId));
   }, [sessions, focusedId]);
   const railSessions = useMemo(() => withHeldAttention(sessions, heldAttention), [sessions, heldAttention]);
   const visible = useMemo(
-    () => visibleSessions(railSessions, railSections.open, pinned, closedParents.closed, unfoldedParents),
-    [railSessions, railSections.open, pinned, closedParents.closed, unfoldedParents],
+    () => visibleSessions(railSessions, railSections.open, pinned, closedParents.closed, openSettled.open),
+    [railSessions, railSections.open, pinned, closedParents.closed, openSettled.open],
   );
 
   /*
@@ -376,8 +376,8 @@ export function AppShell() {
             onPinnedChange={setPinned}
             closedParents={closedParents.closed}
             onParentOpenChange={closedParents.setOpen}
-            unfoldedParents={unfoldedParents}
-            onUnfold={(sessionId) => setUnfoldedParents((current) => new Set(current).add(sessionId))}
+            unfoldedParents={openSettled.open}
+            onSettledOpenChange={openSettled.setOpen}
             onMoveUnder={moveUnder}
             onRemoveFromParent={(sessionId) => void run({ type: "set_parent", sessionId, parentId: null })}
             onNewChild={(sessionId) => {

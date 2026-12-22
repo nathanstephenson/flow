@@ -24,7 +24,7 @@ function session(id: string, status: SessionSummary["status"], parentId?: string
 const asking = { group: "needs-input", reason: "Input needed", at: "2026-01-01T00:00:00Z", version: 1, observedSeq: 0 } as const;
 
 function drawn(rows: RailTreeRow[]): string[] {
-  return rows.map((row) => "session" in row ? `${"  ".repeat(row.depth)}${row.session.id}` : `${"  ".repeat(row.depth)}+${row.count} settled under ${row.settledUnder}`);
+  return rows.map((row) => "session" in row ? `${"  ".repeat(row.depth)}${row.session.id}` : `${"  ".repeat(row.depth)}${row.open ? "v" : ">"} ${row.count} settled under ${row.settledUnder}`);
 }
 
 describe("the Agent Session rail trees", () => {
@@ -66,10 +66,10 @@ describe("the Agent Session rail trees", () => {
     assert.deepEqual(drawn(tree!.rows), ["p", "  c", "    g"]);
   });
 
-  it("folds settled Children of a Parent that is not settled into one line until it is unfolded", () => {
+  it("groups settled Children of a Parent that is not settled under one line that opens and closes", () => {
     const sessions = [session("p", "idle"), session("s1", "settled", "p"), session("c", "idle", "p"), session("s2", "settled", "p"), session("sg", "settled", "s2")];
-    assert.deepEqual(drawn(railTrees(sessions)[0]!.rows), ["p", "  c", "  +2 settled under p"]);
-    assert.deepEqual(drawn(railTrees(sessions, new Set(), new Set(), new Set(["p"]))[0]!.rows), ["p", "  s1", "  c", "  s2", "    sg"]);
+    assert.deepEqual(drawn(railTrees(sessions)[0]!.rows), ["p", "  c", "  > 2 settled under p"]);
+    assert.deepEqual(drawn(railTrees(sessions, new Set(), new Set(), new Set(["p"]))[0]!.rows), ["p", "  c", "  v 2 settled under p", "  s1", "  s2", "    sg"]);
   });
 
   it("does not fold the Children of a settled Parent", () => {
