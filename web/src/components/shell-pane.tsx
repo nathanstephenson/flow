@@ -66,7 +66,7 @@ export function ShellPane({ sessionId, shellId, onOpened, onStatus }: ShellPaneP
     const parent = mount.current;
     if (!parent) return;
 
-    // Both the reader and the tabs row are told: the note beside a tab's label is this same status,
+    // Both the reader and the tabs row are told: the dot beside a tab's label shows this same status,
     // and the tabs row is where "exited" belongs now that this body has no header of its own.
     const report = (next: ShellStatus): void => {
       setStatus(next);
