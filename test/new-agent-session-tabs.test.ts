@@ -118,6 +118,7 @@ describe("New Agent Session tabs integration", () => {
       if (name === "@/models.ts") return { useModelCatalogue: () => ({ catalogue: undefined }) };
       if (name === "@/skills.ts") return { useScopeSkills: () => async () => [] };
       if (name === "@/presentation/default-model.ts") return { preselectedModel: () => undefined };
+      if (name === "@client/model-choices.ts") return { backendModelChoices: () => [] };
       if (name === "@/presentation/new-agent-session.ts") {
         return {
           createCommandFor: () => ({ type: "create" }),
