@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, Download, LoaderCircle, RotateCw } from "luc
 import { useUpdates } from "@/updates.tsx";
 import { canStartUpdate, updateDetail, updatePresentation } from "@/presentation/update.ts";
 import type { UpdateChannel } from "../../../src/protocol/update.ts";
-import { SettingsFact, SettingsGroup, useSaveSettings } from "@/components/settings-parts.tsx";
+import { SettingsFact, SettingsGroup, SettingsRow, SettingsRows, useSaveSettings } from "@/components/settings-parts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
@@ -48,23 +48,33 @@ export function UpdateSettings() {
 
   return (
     <>
-      <SettingsGroup
-        title="Flow update"
-        description="Discover and install the latest npm release for the selected channel. Updates are never automatic."
-      >
-        <Select
-          value={status?.channel ?? "stable"}
-          disabled={saving || working || !status}
-          onValueChange={(next) => { if (next === "stable" || next === "beta") void changeChannel(next); }}
-        >
-          <SelectTrigger className="w-full sm:max-w-sm" aria-label="Release channel">
-            <SelectValue>{CHANNELS[status?.channel ?? "stable"]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="stable">{CHANNELS.stable}</SelectItem>
-            <SelectItem value="beta">{CHANNELS.beta}</SelectItem>
-          </SelectContent>
-        </Select>
+      <SettingsGroup title="Flow update" description="Updates are never automatic.">
+        <SettingsRows>
+          <SettingsRow
+            label="Channel"
+            info={
+              <>
+                <p>Stable offers <code className="font-mono">@nathanstephenson/flow@latest</code>.</p>
+                <p>Beta offers the higher of the <code className="font-mono">latest</code> and <code className="font-mono">beta</code> tags.</p>
+                <p>Downgrades, custom paths and forced updates are not offered. After you switch back to Stable, Flow waits for a newer stable release.</p>
+              </>
+            }
+          >
+            <Select
+              value={status?.channel ?? "stable"}
+              disabled={saving || working || !status}
+              onValueChange={(next) => { if (next === "stable" || next === "beta") void changeChannel(next); }}
+            >
+              <SelectTrigger className="w-32" aria-label="Release channel">
+                <SelectValue>{CHANNELS[status?.channel ?? "stable"]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="stable">{CHANNELS.stable}</SelectItem>
+                <SelectItem value="beta">{CHANNELS.beta}</SelectItem>
+              </SelectContent>
+            </Select>
+          </SettingsRow>
+        </SettingsRows>
 
         <div className="flex flex-col">
           <SettingsFact label="Installed">{status?.installedVersion ?? "checking…"}</SettingsFact>
@@ -106,9 +116,6 @@ export function UpdateSettings() {
             <Button size="sm" onClick={() => { setActionError(undefined); void check(false); }}>Reconnect</Button>
           ) : null}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Stable offers <code className="font-mono">@nathanstephenson/flow@latest</code>. Beta offers the higher of the <code className="font-mono">latest</code> and <code className="font-mono">beta</code> tags. Downgrades are not offered, so after you switch back to Stable, Flow waits for a newer stable release. Custom paths and force updates are not offered.
-        </p>
       </SettingsGroup>
 
       <AlertDialog open={confirmingVersion !== undefined} onOpenChange={open => { if (!open) setConfirmingVersion(undefined); }}>

@@ -8,6 +8,7 @@ import { cleanLoopSettings } from "../presentation/workflow-loops.ts";
 import { workflowIssue, nextStepName } from "../presentation/workflows.ts";
 import { editorWorkflowLabel, editorWorkflows } from "../presentation/workflow-builders.ts";
 import type { LiveWorkflowBuilder } from "../../../src/protocol/workflow-builder.ts";
+import type { WorkflowRuntimeStatus } from "../../../src/protocol/workflow-executions.ts";
 import type {
   WorkflowDefinition,
   WorkflowStep,
@@ -28,7 +29,7 @@ import { McpStepEditor } from "./workflow-mcp.tsx";
 import { WorkflowCallEditor } from "./workflow-call.tsx";
 import { WorkflowInstructions } from "./workflow-instructions.tsx";
 import { StepTest } from "./workflow-test.tsx";
-import { SettingsGroup } from "./settings-parts.tsx";
+import { CommitInput, SettingsRow, SettingsRows, useSaveSettings } from "./settings-parts.tsx";
 import { ModelPicker } from "./model-picker.tsx";
 import { ConfiguredEffortSelect } from "./effort-select.tsx";
 import { Button } from "./ui/button.tsx";
@@ -54,6 +55,8 @@ export default function WorkflowsSettings() {
   const [closedBuilders, setClosedBuilders] = useState<string[]>([]);
   const workflows = editorWorkflows(list.data?.workflows ?? [], (builders.data?.builders ?? []).filter((builder) => !closedBuilders.includes(builder.id)));
   const secrets = useWorkflowResource<{ names: string[] }>("/api/secrets");
+  const runtime = useWorkflowResource<WorkflowRuntimeStatus>("/api/workflow-runtime");
+  const { save } = useSaveSettings();
   const { catalogue, loading: catalogueLoading, problem: catalogueProblem, refresh: refreshCatalogue } = useModelCatalogue();
   const { config } = useHost();
   const mutation = useRef(false);
@@ -181,8 +184,36 @@ export default function WorkflowsSettings() {
     selectStep(id);
   };
   return (
-    <SettingsGroup title="Workflows">
-      <p className="mb-3 text-sm"><a className="underline" href="#/schedules">Manage scheduled and repeating workflows</a></p>
+    <section className="flex flex-col gap-3">
+      <p className="text-sm"><a className="underline" href="#/schedules">Manage scheduled and repeating workflows</a></p>
+      <SettingsRows>
+        <SettingsRow
+          label="Node path"
+          hint={
+            runtime.error ||
+            (runtime.data
+              ? runtime.data.available
+                ? "Code runtime available"
+                : (runtime.data.error ?? "Code runtime unavailable")
+              : "Checking runtime")
+          }
+          info={
+            <>
+              <p>Shell and TypeScript steps run on this machine. They use the filesystem isolation set in Permissions.</p>
+              <p>With isolation off, code can change files outside the Scope and read host credentials.</p>
+              <p>New Workflow Executions use the current setting. Running work keeps its starting mode.</p>
+            </>
+          }
+        >
+          <CommitInput
+            aria-label="Node path"
+            placeholder="Auto (PATH)"
+            className="w-64 font-mono text-xs"
+            value={runtime.data?.nodePath ?? ""}
+            onCommit={(nodePath) => void save({ workflowRuntime: { nodePath } }, "Node path saved")}
+          />
+        </SettingsRow>
+      </SettingsRows>
       <div className="workflow-editor text-sm">
         <div className="workflow-header">
           <Select
@@ -855,6 +886,6 @@ export default function WorkflowsSettings() {
           </>
         )}
       </div>
-    </SettingsGroup>
+    </section>
   );
 }

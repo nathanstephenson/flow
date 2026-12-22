@@ -7,7 +7,8 @@ import { build } from "esbuild";
 import type { FilesystemIsolationMode, FilesystemIsolationStatus } from "../../src/protocol/settings.ts";
 
 // Render the real Settings furniture and Base UI controls without a browser. The Select popup is a
-// portal that SSR omits, so its items are read from SelectContent's children. The host is a fixture;
+// portal that SSR omits, so its items are read from SelectContent's children. The ⓘ Popover is a
+// portal too, so its content is rendered inline. The host is a fixture;
 // instrumentation captures control callbacks without replacing their rendering or styling.
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const bundle = await build({
@@ -53,6 +54,15 @@ const bundle = await build({
             "  return (\n    <SelectPrimitive.Portal>",
             "  React.Children.forEach(children, (item) => { if (item) fixture.items[item.props.value] = item.props; });\n  return (\n    <SelectPrimitive.Portal>",
           ),
+        loader: "tsx",
+      }));
+      builder.onLoad({ filter: /\/ui\/popover\.tsx$/ }, () => ({
+        contents: `
+          import React from 'react';
+          export const Popover = ({ children }) => <>{children}</>;
+          export const PopoverTrigger = ({ render, children }) => React.cloneElement(render, {}, children);
+          export const PopoverContent = ({ children }) => <div data-popover="">{children}</div>;
+        `,
         loader: "tsx",
       }));
       builder.onLoad({ filter: /\/ui\/toaster\.tsx$/ }, () => ({
@@ -106,7 +116,7 @@ const flushed = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test("automatic supported mode resolves to Bubblewrap without saving on render", () => {
   const html = show({});
-  assert.match(html, /Machine-wide/);
+  assert.match(html, /aria-label="About Mode"/);
   assert.match(html, /Automatic uses Bubblewrap when supported/);
   assert.equal(fixture.items.bubblewrap?.tip, "Supported: Linux, bwrap and namespaces passed the startup check. Checked at Session Host start.");
   assert.match(html, /Automatic — Bubblewrap/);
@@ -128,10 +138,10 @@ for (const reason of ["Linux is required", "bwrap was not found", "User namespac
     assert.match(html, /Automatic — Unrestricted/);
     assert.match(html, /role="alert"/);
     assert.match(html, /Unrestricted filesystem access/);
-    assert.match(html, /agent tools, Workflow Shell steps, and local stdio MCP/);
+    assert.match(html, /Agent tools, Workflow Shell steps, and local stdio MCP clients/);
     assert.match(html, /TypeScript&#x27;s scoped API/);
     assert.match(html, /supervisor is not OS-confined/);
-    assert.match(html, /write or delete files outside the Scope and access host credentials/);
+    assert.match(html, /write or delete files outside\s+the Scope and access host credentials/);
     assert.match(html, /Scope is only a working directory, not a security boundary/);
     assert.doesNotMatch(html, /Isolation cannot be enforced/);
     assert.equal(fixture.select.value, "automatic");
@@ -215,8 +225,8 @@ test("a refused save reports the host error without a success message or optimis
 
 test("lifetime copy states that existing work retains its starting mode", () => {
   const html = show({});
-  assert.match(html, /new Backend Sessions \(including Revive\), new Workflow Executions, and new local/);
-  assert.match(html, /MCP clients. Existing work keeps the mode it started with, including Workflow recovery/);
+  assert.match(html, /new Backend Sessions \(including Revive\), new Workflow Executions, and new local\s+MCP clients/);
+  assert.match(html, /Existing work keeps the mode it started with, including Workflow recovery/);
   assert.match(html, /aria-label="Filesystem isolation mode"/);
   assert.doesNotMatch(html, /aria-describedby|filesystem-isolation-support/);
 });

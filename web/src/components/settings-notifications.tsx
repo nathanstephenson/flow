@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { SettingsGroup } from "@/components/settings-parts.tsx";
+import { SettingsGroup, SettingsRow, SettingsRows } from "@/components/settings-parts.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { notificationsSupported, setNotificationsEnabled, useNotificationsEnabled } from "@/notifications.ts";
 
@@ -18,24 +18,26 @@ export function NotificationSettings() {
   };
 
   return (
-    <SettingsGroup id="notifications" title="Notifications" description="This browser only.">
-      <label className="flex items-center justify-between gap-4">
-        <span className="flex flex-col gap-1">
-          <span className="text-sm">Notify when an Agent Session needs attention</span>
-          <span className="text-xs text-muted-foreground">
-            {!notificationsSupported
-              ? "This browser does not allow notifications on this address. Use localhost or HTTPS."
+    <SettingsGroup id="notifications" title="Notifications">
+      <SettingsRows>
+        <SettingsRow
+          label="Notify when an Agent Session needs attention"
+          hint={
+            !notificationsSupported
+              ? "Not allowed on this address. Use localhost or HTTPS."
               : blocked
                 ? "Blocked in browser settings."
-                : "Only while the Flow tab is hidden."}
-          </span>
-        </span>
-        <Switch
-          checked={enabled && !blocked}
-          disabled={!notificationsSupported}
-          onCheckedChange={(on) => void toggle(on)}
-        />
-      </label>
+                : "This browser only, while the Flow tab is hidden."
+          }
+        >
+          <Switch
+            aria-label="Notify when an Agent Session needs attention"
+            checked={enabled && !blocked}
+            disabled={!notificationsSupported}
+            onCheckedChange={(on) => void toggle(on)}
+          />
+        </SettingsRow>
+      </SettingsRows>
     </SettingsGroup>
   );
 }

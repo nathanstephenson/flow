@@ -1,7 +1,7 @@
 import { useEffect, type ComponentProps } from "react";
 import type { FilesystemIsolationMode, SandboxSharing } from "../../../src/protocol/settings.ts";
 import { useHost } from "@/host.tsx";
-import { SettingsGroup, useSaveSettings } from "@/components/settings-parts.tsx";
+import { SettingsGroup, SettingsRow, SettingsRows, useSaveSettings } from "@/components/settings-parts.tsx";
 import {
   Select,
   SelectContent,
@@ -66,89 +66,92 @@ export function IsolationSettings() {
   }, [status?.checking, refresh]);
 
   return (
-    <SettingsGroup
-      id="isolation"
-      title="Filesystem isolation"
-      description="Machine-wide. Unrestricted gives no isolation. Bubblewrap and Sandbox let only the Scope and private execution state be written. Automatic uses Bubblewrap when supported; otherwise new work is unrestricted."
-    >
-      <Select
-        value={automatic ? AUTOMATIC : mode}
-        disabled={saving}
-        onValueChange={(next) => {
-          if (next === AUTOMATIC) {
-            void save({ filesystemIsolation: null }, "Automatic filesystem isolation restored — applies to new work.");
-          } else if (next === "none" || next === "bubblewrap" || next === "sandbox") {
-            void save({ filesystemIsolation: next }, "Filesystem isolation setting saved — applies to new work.");
+    <SettingsGroup id="isolation" title="Filesystem isolation" description="What an agent can write on this machine.">
+      <SettingsRows>
+        <SettingsRow
+          label="Mode"
+          info={
+            <>
+              <p>Unrestricted gives no isolation.</p>
+              <p>Bubblewrap and Sandbox let only the Scope and private execution state be written.</p>
+              <p>Automatic uses Bubblewrap when supported. Otherwise new work is unrestricted.</p>
+              <p>
+                Applies to new Backend Sessions (including Revive), new Workflow Executions, and new local
+                MCP clients. Existing work keeps the mode it started with, including Workflow recovery.
+                Revive starts a new Backend Session. No Settings tool is offered to the model.
+              </p>
+            </>
           }
-        }}
-      >
-        <SelectTrigger
-          className="w-full sm:max-w-sm"
-          aria-label="Filesystem isolation mode"
         >
-          <SelectValue>{automatic ? automaticLabel : LABELS[mode]}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={AUTOMATIC}>{automaticLabel}</SelectItem>
-          <SelectItem value="none">{LABELS.none}</SelectItem>
-          <TipItem value="bubblewrap" tip={bubblewrapTip} disabled={(checking || !supported) && choice !== "bubblewrap"}>
-            {LABELS.bubblewrap}
-          </TipItem>
-          <TipItem value="sandbox" tip={sandboxTip} disabled={!sandboxSupported && choice !== "sandbox"}>
-            {LABELS.sandbox}
-          </TipItem>
-        </SelectContent>
-      </Select>
-      {mode === "sandbox" ? (
-        <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Sandbox sharing</span>
           <Select
-            value={sharing}
+            value={automatic ? AUTOMATIC : mode}
             disabled={saving}
             onValueChange={(next) => {
-              if (next === "session" || next === "shared") void save({ sandboxSharing: next }, "Sandbox sharing saved — applies to new work.");
+              if (next === AUTOMATIC) {
+                void save({ filesystemIsolation: null }, "Automatic filesystem isolation restored — applies to new work.");
+              } else if (next === "none" || next === "bubblewrap" || next === "sandbox") {
+                void save({ filesystemIsolation: next }, "Filesystem isolation setting saved — applies to new work.");
+              }
             }}
           >
-            <SelectTrigger className="w-full sm:max-w-sm" aria-label="Sandbox sharing">
-              <SelectValue>{SHARING[sharing]}</SelectValue>
+            <SelectTrigger className="w-full sm:w-64" aria-label="Filesystem isolation mode">
+              <SelectValue>{automatic ? automaticLabel : LABELS[mode]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="session">{SHARING.session}</SelectItem>
-              <TipItem
-                value="shared"
-                tip={`Scopes must be under the Project Root${projectRoot ? ` ${projectRoot}` : ""} or the Worktrees folder. Every session in the VM can read and write the others' files.`}
-              >
-                {SHARING.shared}
+              <SelectItem value={AUTOMATIC}>{automaticLabel}</SelectItem>
+              <SelectItem value="none">{LABELS.none}</SelectItem>
+              <TipItem value="bubblewrap" tip={bubblewrapTip} disabled={(checking || !supported) && choice !== "bubblewrap"}>
+                {LABELS.bubblewrap}
+              </TipItem>
+              <TipItem value="sandbox" tip={sandboxTip} disabled={!sandboxSupported && choice !== "sandbox"}>
+                {LABELS.sandbox}
               </TipItem>
             </SelectContent>
           </Select>
-          {sharing === "shared" && !projectRoot ? (
-            <p className="text-sm text-destructive" role="alert">Set a Project Root first. Until then, sandbox sessions cannot start.</p>
-          ) : null}
-        </div>
+        </SettingsRow>
+        {mode === "sandbox" ? (
+          <SettingsRow label="Sandbox sharing">
+            <Select
+              value={sharing}
+              disabled={saving}
+              onValueChange={(next) => {
+                if (next === "session" || next === "shared") void save({ sandboxSharing: next }, "Sandbox sharing saved — applies to new work.");
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-64" aria-label="Sandbox sharing">
+                <SelectValue>{SHARING[sharing]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="session">{SHARING.session}</SelectItem>
+                <TipItem
+                  value="shared"
+                  tip={`Scopes must be under the Project Root${projectRoot ? ` ${projectRoot}` : ""} or the Worktrees folder. Every session in the VM can read and write the others' files.`}
+                >
+                  {SHARING.shared}
+                </TipItem>
+              </SelectContent>
+            </Select>
+          </SettingsRow>
+        ) : null}
+      </SettingsRows>
+      {mode === "sandbox" && sharing === "shared" && !projectRoot ? (
+        <p className="text-sm text-destructive" role="alert">Set a Project Root first. Until then, sandbox sessions cannot start.</p>
       ) : null}
       {!checking && !enforceable ? (
         <p className="text-sm text-destructive" role="alert">
           Isolation cannot be enforced on this machine. New work requiring it cannot run.
-          Choose another mode or Automatic to allow unrestricted work.
         </p>
       ) : null}
       {mode === "none" ? (
         <div className="flex flex-col gap-1 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert">
           <p className="font-semibold">Unrestricted filesystem access{checking ? " may be in effect" : " for new work"}</p>
           <p>
-            Without isolation, agent tools, Workflow Shell steps, and local stdio MCP
-            clients can write or delete files outside the Scope and access host credentials.
-            Scope is only a working directory, not a security boundary. TypeScript's scoped API
-            remains restricted, but its supervisor is not OS-confined.
+            Agent tools, Workflow Shell steps, and local stdio MCP clients can write or delete files outside
+            the Scope and access host credentials. Scope is only a working directory, not a security boundary.
           </p>
+          <p className="text-xs">TypeScript's scoped API remains restricted, but its supervisor is not OS-confined.</p>
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        Applies to new Backend Sessions (including Revive), new Workflow Executions, and new local
-        MCP clients. Existing work keeps the mode it started with, including Workflow recovery.
-        Revive starts a new Backend Session. No Settings tool is offered to the model.
-      </p>
     </SettingsGroup>
   );
 }
