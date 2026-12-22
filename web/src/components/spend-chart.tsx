@@ -1,16 +1,14 @@
 import { compactTokens, money } from "@client/context-usage.ts";
 import type { SpendWindow } from "../../../src/protocol/spend.ts";
 import { bucketLabel, spendChart, type SpendMeasure } from "../presentation/spend-chart.ts";
-import { Tabs, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
 const Y_LABEL = "w-12";
 
-export function SpendChart({ window, order, measure, onMeasure }: {
+export function SpendChart({ window, order, measure }: {
   window: SpendWindow;
   order: string[];
   measure: SpendMeasure;
-  onMeasure: (measure: SpendMeasure) => void;
 }) {
   const { series, points, max } = spendChart(window, order, measure);
   const format = (value: number) => measure === "costUSD" ? money(value) : compactTokens(value);
@@ -22,22 +20,14 @@ export function SpendChart({ window, order, measure, onMeasure }: {
   const valueOf = (point: (typeof points)[number], id: string) => point.segments.find((segment) => segment.id === id)?.value ?? 0;
   return (
     <section aria-label="Spend over time" className="grid gap-3">
-      <div className="flex items-start justify-between gap-3">
-        <ul aria-label="Models" className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {series.map((item) => (
-            <li key={item.id} className="flex items-center gap-1.5">
-              <span aria-hidden className="size-2.5 rounded-sm" style={{ background: item.color }} />
-              <span className="font-mono">{item.id}</span>
-            </li>
-          ))}
-        </ul>
-        <Tabs value={measure} onValueChange={(value) => onMeasure(value as SpendMeasure)} className="shrink-0">
-          <TabsList aria-label="Measure">
-            <TabsTrigger value="costUSD" className="h-6 px-2 text-xs">Cost</TabsTrigger>
-            <TabsTrigger value="tokens" className="h-6 px-2 text-xs">Tokens</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
+      <ul aria-label="Models" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {series.map((item) => (
+          <li key={item.id} className="flex items-center gap-1.5">
+            <span aria-hidden className="size-2.5 rounded-sm" style={{ background: item.color }} />
+            <span className="font-mono">{item.id}</span>
+          </li>
+        ))}
+      </ul>
       <div className="flex">
         <div aria-hidden className={`${Y_LABEL} relative shrink-0 text-xs text-muted-foreground`}>
           {[1, 0.5, 0].map((share) => (
