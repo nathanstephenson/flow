@@ -6,7 +6,7 @@ import type { ChangesView, GitDiff, TourExcerpt } from "../protocol/git.ts";
 
 export type ExcerptRead = (path: string, view: ChangesView | undefined, branch?: string) => Promise<{ view: ChangesView; diff: GitDiff; head?: string; branch?: string }>;
 
-export const hasDiffReference = (markdown: string): boolean => /^```flow-diff\s/m.test(markdown);
+export const hasDiffReference = (markdown: string): boolean => /^[ \t]*```flow-diff\s/m.test(markdown);
 
 export async function diffExcerpts(markdown: string, head: string, read: ExcerptRead): Promise<Record<string, TourExcerpt>> {
   const diffs = new Map<string, ReturnType<ExcerptRead>>();
@@ -16,7 +16,7 @@ export async function diffExcerpts(markdown: string, head: string, read: Excerpt
     return diffs.get(key)!;
   };
   const excerpts: Record<string, TourExcerpt> = {};
-  for (const match of markdown.matchAll(/^```(flow-diff\s.*)$/gm)) {
+  for (const match of markdown.matchAll(/^[ \t]*```(flow-diff\s.*)$/gm)) {
     const info = match[1]!.trim();
     excerpts[info] ??= await excerpt(info, head, cached);
   }
