@@ -27,7 +27,7 @@ import type { DraftStash } from "@/drafts.ts";
 import type { AgentSessionView, Chrome } from "@/store/contract.ts";
 import { AgentSessionPaneHeader } from "@/components/agent-session-pane-header.tsx";
 import { appendToComposer, Composer, type ComposerHandle } from "@/components/composer.tsx";
-import { Dock } from "@/components/dock.tsx";
+import { Dock, DOCK_KIND_ICON } from "@/components/dock.tsx";
 import { TranscriptSearchField } from "@/components/transcript-search-field.tsx";
 import { SubagentOpenProvider } from "@/components/subagent-open.tsx";
 import { ArtifactOpenProvider, type OpenArtifact } from "@/components/artifact-open.tsx";
@@ -589,6 +589,7 @@ function MobileViewSelector({
           layout[side].tabs.map((tab) => {
             const active = selected.kind === "dock" && selected.side === side && selected.tabId === tab.id;
             const label = tabLabel(layout[side], tab.id);
+            const Icon = tab.content ? DOCK_KIND_ICON[tab.content.kind] : undefined;
             return (
               <div
                 key={`${side}:${tab.id}`}
@@ -601,11 +602,12 @@ function MobileViewSelector({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  className="min-w-0 flex-1 truncate py-2 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 py-2 text-left font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   onClick={() => onSelect(side, tab.id)}
                   title={`${label} · ${side} Dock`}
                 >
-                  {label}
+                  {Icon ? <Icon className="size-4 shrink-0" aria-hidden /> : null}
+                  <span className="truncate">{label}</span>
                 </button>
                 <Button
                   variant="ghost"

@@ -1,7 +1,16 @@
 import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Bot, FileText, GitBranch, Plus, SquareTerminal, Workflow, X } from "lucide-react";
+import { Bot, FileText, GitBranch, Plus, SquareTerminal, Workflow, X, type LucideIcon } from "lucide-react";
 
-import { dockSizeStep, tabLabel, type Dock as DockState, type DockSide, type DockTab } from "@/presentation/docks.ts";
+import {
+  dockSizeStep,
+  tabLabel,
+  type Dock as DockState,
+  type DockSide,
+  type DockTab,
+  type DockTabContent,
+} from "@/presentation/docks.ts";
+import type { DockBadge } from "@/presentation/dock-badges.ts";
+import { useDockBadges } from "@/dock-badges.ts";
 import type { MobileDetail } from "@/presentation/mobile-navigation.ts";
 import type { DockAction } from "@/docks.ts";
 import type { DiffExcerpt } from "../../../src/protocol/git.ts";
@@ -12,11 +21,22 @@ import { SubagentsPane } from "@/components/subagents-pane.tsx";
 import { ArtifactsPane } from "@/components/artifacts-pane.tsx";
 import { useOpenArtifact } from "@/components/artifact-open.tsx";
 import { ShellPane, type ShellStatus } from "@/components/shell-pane.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
 const WorkflowsPane = lazy(() => import("./workflows-pane.tsx"));
+
+export const DOCK_KIND_ICON: Record<DockTabContent["kind"], LucideIcon> = {
+  shell: SquareTerminal,
+  git: GitBranch,
+  workflows: Workflow,
+  subagents: Bot,
+  artifacts: FileText,
+};
+
+const LABELLED_TAB_PX = 104;
 
 export type MobileDockNavigation = {
   tabId: string;
@@ -75,6 +95,8 @@ export function Dock({
   const activeId = mobileNavigation?.tabId ?? dock.activeId;
   const active = dock.tabs.find((tab) => tab.id === activeId);
   const label = side === "bottom" ? "bottom Dock" : "right Dock";
+  const badgeFor = useDockBadges(sessionId, dock);
+  const narrow = side === "right" && dock.size < dock.tabs.length * LABELLED_TAB_PX + 40;
   const resize = (px: number, available?: number): void =>
     dispatch({ type: "resize", side, px, ...(available === undefined ? {} : { available }) });
 
@@ -120,39 +142,52 @@ export function Dock({
             >
               {dock.tabs.map((tab) => {
                 const status = statuses[tab.id];
+                const badge = badgeFor(tab.content);
+                const label = tabLabel(dock, tab.id);
+                const Icon = tab.content ? DOCK_KIND_ICON[tab.content.kind] : undefined;
+                const note = status?.state === "gone" ? status.why : badge?.label;
+                const selected = tab.id === dock.activeId;
                 return (
                   <div
                     key={tab.id}
                     className={cn(
-                      "relative flex h-8 max-w-56 shrink-0 items-center gap-0.5 rounded-lg pr-1 pl-3 text-sm",
-                      tab.id === dock.activeId ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50",
+                      "group relative flex h-8 max-w-56 shrink-0 items-center gap-0.5 rounded-lg pr-1 text-sm",
+                      narrow ? "pl-1.5" : "pl-3",
+                      selected ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50",
                     )}
                   >
-                    <Tooltip disabled={status?.state !== "gone"}>
+                    <Tooltip disabled={!narrow && note === undefined}>
                       <TooltipTrigger
                         render={
                           <button
                             type="button"
                             role="tab"
-                            aria-selected={tab.id === dock.activeId}
-                            aria-label={status?.state === "gone" ? `${tabLabel(dock, tab.id)} (${status.why})` : undefined}
+                            aria-selected={selected}
+                            aria-label={note === undefined ? label : `${label}, ${note}`}
                             onClick={() => dispatch({ type: "activate", side, tabId: tab.id })}
                             className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-lg py-1 text-left outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:ring-inset"
                           />
                         }
                       >
-                        <span className="truncate">{tabLabel(dock, tab.id)}</span>
+                        {Icon ? <Icon aria-hidden className="size-4 shrink-0" /> : null}
+                        {narrow && Icon ? null : <span className="truncate">{label}</span>}
                         {status === undefined || status.state === "connecting" ? null : <ShellDot status={status} />}
+                        {badge ? <TabBadge badge={badge} /> : null}
                       </TooltipTrigger>
-                      <TooltipContent>{status?.state === "gone" ? status.why : null}</TooltipContent>
+                      <TooltipContent>{narrow ? (note === undefined ? label : `${label} · ${note}`) : note}</TooltipContent>
                     </Tooltip>
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      className="rounded-md"
+                      className={cn(
+                        "rounded-md",
+                        !selected && (narrow
+                          ? "hidden group-focus-within:inline-flex group-hover:inline-flex"
+                          : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"),
+                      )}
                       onClick={() => dispatch({ type: "close-tab", side, tabId: tab.id })}
                       title={tab.content?.kind === "shell" ? "Close this tab — ends its Shell" : "Close this tab"}
-                      aria-label={`Close ${tabLabel(dock, tab.id)}${tab.content?.kind === "shell" ? " — ends its Shell" : ""}`}
+                      aria-label={`Close ${label}${tab.content?.kind === "shell" ? " — ends its Shell" : ""}`}
                     >
                       <X aria-hidden />
                     </Button>
@@ -349,26 +384,26 @@ function ContentPicker({
     >
       {onChooseShell === undefined ? null : (
         <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseShell}>
-          <SquareTerminal aria-hidden data-icon="inline-start" />
+          <PickerIcon kind="shell" />
           Shell
         </Button>
       )}
       {onChooseGit === undefined ? null : (
         <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseGit}>
-          <GitBranch aria-hidden data-icon="inline-start" />
+          <PickerIcon kind="git" />
           Git
         </Button>
       )}
       <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseWorkflows}>
-        <Workflow aria-hidden data-icon="inline-start" />
+        <PickerIcon kind="workflows" />
         Workflows
       </Button>
       <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseSubagents}>
-        <Bot aria-hidden data-icon="inline-start" />
+        <PickerIcon kind="subagents" />
         Agents
       </Button>
       <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseArtifacts}>
-        <FileText aria-hidden data-icon="inline-start" />
+        <PickerIcon kind="artifacts" />
         Artifacts
       </Button>
     </div>
@@ -387,6 +422,22 @@ function ShellDot({ status }: { status: Exclude<ShellStatus, { state: "connectin
             ? "ring-1 ring-muted-foreground/50"
             : "bg-destructive",
       )}
+    />
+  );
+}
+
+function PickerIcon({ kind }: { kind: DockTabContent["kind"] }) {
+  const Icon = DOCK_KIND_ICON[kind];
+  return <Icon aria-hidden data-icon="inline-start" />;
+}
+
+function TabBadge({ badge }: { badge: DockBadge }) {
+  return "count" in badge ? (
+    <Badge aria-hidden variant="secondary" className="h-4 px-1.5 tabular-nums">{badge.count}</Badge>
+  ) : (
+    <span
+      aria-hidden
+      className={cn("size-1.5 shrink-0 rounded-full", badge.tone === "active" ? "animate-pulse bg-status-active" : "bg-destructive")}
     />
   );
 }
