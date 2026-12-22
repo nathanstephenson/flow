@@ -16,6 +16,7 @@ import {
   pruneLayouts,
   reconcileLayout,
   rememberShell,
+  selectExecution,
   selectSubagent,
   setActive,
   setSize,
@@ -554,6 +555,28 @@ describe("one Git and one Workflows tab", () => {
     const layout = openSingle(defaultLayout(), { kind: "workflows" }, "fresh");
     assert.deepEqual(layout.right.tabs, [{ id: "fresh", content: { kind: "workflows" } }]);
     assert.equal(layout.right.minimised, false);
+  });
+
+  it("keeps the Workflow Execution being read when Workflows is opened again", () => {
+    const right = selectExecution(fillWithGit(emptyDock("right"), "w"), "w", "e1");
+    assert.deepEqual(right.tabs[0]?.content, { kind: "git" }, "only a workflows tab takes a selection");
+    const layout = { ...defaultLayout(), right: openSingle(defaultLayout(), { kind: "workflows" }, "w").right };
+    const selected = { ...layout, right: selectExecution(layout.right, "w", "e1") };
+    assert.deepEqual(openSingle(selected, { kind: "workflows" }, "fresh").right.tabs, [{ id: "w", content: { kind: "workflows", executionId: "e1" } }]);
+    assert.deepEqual(selectExecution(selected.right, "w").tabs[0]?.content, { kind: "workflows" });
+  });
+
+  it("survives a reload with its Workflow Execution, and drops a malformed one", () => {
+    const parsed = parseLayouts(JSON.stringify({
+      s1: { right: { tabs: [
+        { id: "t1", content: { kind: "workflows", executionId: "e1" } },
+        { id: "t2", content: { kind: "workflows", executionId: 7 } },
+      ] } },
+    }));
+    assert.deepEqual(parsed.s1?.right.tabs.map((tab) => tab.content), [
+      { kind: "workflows", executionId: "e1" },
+      { kind: "workflows" },
+    ]);
   });
 
   it("activates the existing tab in the same Dock", () => {

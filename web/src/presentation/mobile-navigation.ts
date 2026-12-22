@@ -3,6 +3,7 @@ import type { DockLayout, DockSide } from "./docks.ts";
 /** A nested, full-area destination inside one mobile Dock tab. */
 export type MobileDetail =
   | { kind: "subagent"; id: string }
+  | { kind: "workflow-execution"; id: string }
   | { kind: "workflow-step"; id: string };
 
 /** The one Agent Session surface occupying the mobile content area. */
@@ -72,7 +73,7 @@ function parseMobileView(value: unknown): MobileView | undefined {
 
 function parseDetail(value: unknown): MobileDetail | undefined {
   if (!record(value) || typeof value.id !== "string" || value.id === "") return undefined;
-  return value.kind === "subagent" || value.kind === "workflow-step"
+  return value.kind === "subagent" || value.kind === "workflow-execution" || value.kind === "workflow-step"
     ? { kind: value.kind, id: value.id }
     : undefined;
 }

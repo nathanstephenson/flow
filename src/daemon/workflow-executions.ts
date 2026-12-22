@@ -238,7 +238,12 @@ export class WorkflowExecutionService {
 
   list(sessionId: string) {
     this.host.logFor(sessionId);
-    return { occupied: this.scheduler.occupied(sessionId), executions: this.store.listExecutions(sessionId).map(record => ({ id: record.id, workflowId: record.definition.id, name: record.definition.name, status: record.status, startedAt: record.startedAt, ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }), ...(record.testStepId ? { testStepId: record.testStepId } : {}) })) };
+    return { occupied: this.scheduler.occupied(sessionId), executions: this.store.listExecutions(sessionId).map(record => ({ id: record.id, workflowId: record.definition.id, name: record.definition.name, status: record.status, startedAt: record.startedAt, ...(record.finishedAt === undefined ? {} : { finishedAt: record.finishedAt }), ...(record.testStepId ? { testStepId: record.testStepId } : {}), ...(this.awaitingInput(record.id) ? { awaitingInput: true } : {}) })) };
+  }
+
+  private awaitingInput(executionId: string): boolean {
+    const view = this.views.get(executionId);
+    return !!view && (view.enquiries.length > 0 || view.permissions.length > 0);
   }
 
   view(sessionId: string, executionId: string, invocationId?: string): WorkflowExecutionView {

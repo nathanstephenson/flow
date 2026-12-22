@@ -1,12 +1,14 @@
 import type { ExecutionStatus } from "../../../src/protocol/workflows.ts";
 import type { DockTabContent } from "./docks.ts";
 
-export type DockBadge = { label: string } & ({ count: number } | { tone: "active" | "error" });
+export type DockTone = "active" | "awaiting" | "error";
+
+export type DockBadge = { label: string } & ({ count: number } | { tone: DockTone });
 
 export type DockBadgeState = {
   changedFiles?: number | undefined;
   activeSubagents?: number | undefined;
-  executions?: readonly { status: ExecutionStatus }[] | undefined;
+  executions?: readonly { status: ExecutionStatus; awaitingInput?: boolean }[] | undefined;
 };
 
 export function dockBadge(kind: DockTabContent["kind"] | undefined, state: DockBadgeState): DockBadge | undefined {
@@ -15,13 +17,14 @@ export function dockBadge(kind: DockTabContent["kind"] | undefined, state: DockB
   }
   if (kind === "subagents" && state.activeSubagents) return { tone: "active", label: `${state.activeSubagents} running` };
   if (kind === "workflows") {
+    if (state.executions?.some(({ awaitingInput }) => awaitingInput)) return { tone: "awaiting", label: "input needed" };
     if (state.executions?.some(({ status }) => status === "recovery-required")) return { tone: "error", label: "recovery required" };
     if (state.executions?.some(({ status }) => status === "running")) return { tone: "active", label: "running" };
   }
   return undefined;
 }
 
-export type PickerSummary = { text: string; tone?: "active" | "error" };
+export type PickerSummary = { text: string; tone?: DockTone };
 
 /** The one word beside each kind in the content picker. `open` is a Git or Workflows tab already in a Dock. */
 export function pickerSummary(
