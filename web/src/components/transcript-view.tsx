@@ -2,12 +2,14 @@ import { ArrowDown, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { createHaystackCache } from "@client/search.ts";
-import { toolChains } from "@client/tool-chains.ts";
+import { toolChains, type Segment } from "@client/tool-chains.ts";
+import { turnFolds } from "@client/turn-folds.ts";
 import { isPinned } from "@/presentation/stick-to-bottom.ts";
 import type { AgentSessionView } from "@/store/contract.ts";
 import { useChrome, useEntry, useTranscriptHistory, useTranscriptKeys } from "@/agent-session-view.tsx";
 import { TranscriptEntry } from "@/components/transcript-entry.tsx";
 import { ToolChain } from "@/components/tool-chain.tsx";
+import { TurnSummary } from "@/components/turn-summary.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ownKeys } from "@/presentation/subagent-rows.ts";
 import { backgroundKeyOf, foldBackgroundCalls } from "@/presentation/background-rows.ts";
@@ -72,6 +74,18 @@ export function TranscriptView({
   const segments = useMemo(
     () => toolChains(rows, 2, (key) => key.startsWith("background_call:") && !running.has(key), (key) => pictured.has(key)),
     [rows, running, pictured],
+  );
+  // A finished turn's work folds into one row once the next turn starts; its final message stays out.
+  const finals = useFinalMessages(view, rows);
+  const parts = useMemo(
+    () =>
+      turnFolds(
+        segments,
+        (segment) => (segment.kind === "entry" ? segment.key : segment.keys[0]!),
+        (key) => finals.has(key),
+        (key) => pictured.has(key) || running.has(key) || key.startsWith("enquiry:"),
+      ),
+    [segments, finals, pictured, running],
   );
 
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -286,15 +300,20 @@ export function TranscriptView({
           ) : null}
           {history.error ? <p role="alert" className="px-1 py-2 text-xs text-destructive">Could not load transcript entries: {history.error}</p> : null}
           {query && history.earlier > 0 ? <p role="status" className="px-1 py-2 text-xs text-muted-foreground">{history.error ? "Search covers loaded entries only; earlier entries could not be loaded." : "Searching earlier transcript entries…"}</p> : null}
-          {segments.map((segment) =>
-            segment.kind === "entry" ? (
-              <TranscriptRow key={segment.key} view={view} entryKey={segment.key} query={query} />
+          {parts.map((part) =>
+            part.kind === "item" ? (
+              <SegmentRows key={segmentKey(part.item)} view={view} segment={part.item} query={query} />
             ) : (
-              <ToolChain key={segment.keys[0]} view={view} keys={segment.keys}>
-                {segment.keys.map((key) => (
-                  <TranscriptRow key={key} view={view} entryKey={key} query={query} />
+              <TurnSummary
+                key={`turn:${segmentKey(part.items[0]!)}`}
+                view={view}
+                keys={part.items.flatMap((segment) => (segment.kind === "entry" ? [segment.key] : segment.keys))}
+                turn={part.turn && { user: segmentKey(part.turn.user), final: segmentKey(part.turn.final) }}
+              >
+                {part.items.map((segment) => (
+                  <SegmentRows key={segmentKey(segment)} view={view} segment={segment} query={query} />
                 ))}
-              </ToolChain>
+              </TurnSummary>
             ),
           )}
 
@@ -310,6 +329,19 @@ export function TranscriptView({
 
       {atBottom ? null : <NewEntriesPill onClick={toBottom} />}
     </div>
+  );
+}
+
+const segmentKey = (segment: Segment): string => (segment.kind === "entry" ? segment.key : segment.keys[0]!);
+
+function SegmentRows({ view, segment, query }: { view: AgentSessionView; segment: Segment; query: string }) {
+  if (segment.kind === "entry") return <TranscriptRow view={view} entryKey={segment.key} query={query} />;
+  return (
+    <ToolChain view={view} keys={segment.keys}>
+      {segment.keys.map((key) => (
+        <TranscriptRow key={key} view={view} entryKey={key} query={query} />
+      ))}
+    </ToolChain>
   );
 }
 
@@ -477,6 +509,24 @@ function useRunningBackgroundCalls(view: AgentSessionView, keys: readonly string
           if (!key.startsWith("background_call:")) return false;
           const entry = view.getEntry(key);
           return entry?.kind === "background_call" && entry.status === "running";
+        })
+        .join("\n"),
+    [view, keys],
+  );
+  const joined = useSyncExternalStore(subscribe, snapshot);
+  return useMemo(() => new Set(joined === "" ? [] : joined.split("\n")), [joined]);
+}
+
+/** The final messages among `keys`: a parent message stamped with the end of its turn. */
+function useFinalMessages(view: AgentSessionView, keys: readonly string[]): ReadonlySet<string> {
+  const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
+  const snapshot = useCallback(
+    () =>
+      keys
+        .filter((key) => {
+          if (!key.startsWith("assistant:")) return false;
+          const entry = view.getEntry(key);
+          return entry?.kind === "assistant" && entry.endedAt !== undefined;
         })
         .join("\n"),
     [view, keys],
