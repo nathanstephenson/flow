@@ -19,14 +19,14 @@
 /** The sections of the Settings, in the order the rail lists them. */
 export const SETTINGS_SECTIONS = [
   "general",
-  "projects",
-  "permissions",
-  "providers",
   "appearance",
   "keyboard",
-  "workflows",
-  "secrets",
+  "providers",
+  "projects",
   "mcp",
+  "workflows",
+  "permissions",
+  "secrets",
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];

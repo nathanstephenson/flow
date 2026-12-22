@@ -3,11 +3,13 @@ import { X } from "lucide-react";
 
 import { useHost } from "@/host.tsx";
 import { SettingsGroup, useSaveSettings } from "@/components/settings-parts.tsx";
+import { IsolationSettings } from "@/components/settings-isolation.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ToolName } from "@/components/tool-name.tsx";
 
 /**
  * The Standing Authorisations: tools this machine runs without asking, and how to take one back.
+ * Filesystem isolation follows, as the other half of what an agent may do here.
  *
  * **The list exists because the grant is coarse.** `permissions.allow` holds tool *names*, not
  * rules — it cannot say `Bash(git:*)` or "this MCP server, read tools only" — so one Allow on
@@ -43,31 +45,40 @@ export function PermissionsSettings() {
     [allow, save],
   );
 
+  const about = (
+    <>
+      <p>
+        To add a tool, answer a Permission Prompt with “Always allow on this machine”. Flow then does not
+        ask about it again until you revoke it.
+      </p>
+      <p>Tools here run in every Agent Session without asking.</p>
+      <p>Revoking a tool makes Flow ask about its next call. It does not undo work that is done.</p>
+    </>
+  );
+
   return (
-    <SettingsGroup
-      title={`Always allowed · ${allow.length}`}
-      description={
-        allow.length === 0
-          ? "Nothing yet. Answering a Permission Prompt with “Always allow on this machine” adds a tool here, and it is never asked about again until you take it back."
-          : "These run in every Agent Session without asking. Revoking one means the next call is asked about again — it does not undo anything already done."
-      }
-    >
-      {allow.length === 0 ? null : (
-        <div className="flex flex-col">
-          {allow.map((name) => (
-            <div
-              key={name}
-              className="flex items-baseline justify-between gap-3 border-b py-1.5 last:border-b-0"
-            >
-              {/* Monospace: a tool name is an identifier the backend chose, not prose. */}
-              <span className="min-w-0 truncate font-mono text-xs"><ToolName name={name} /></span>
-              <Button variant="ghost" size="icon-sm" aria-label={`Revoke ${name}`} onClick={() => revoke(name)}>
-                <X aria-hidden />
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-    </SettingsGroup>
+    <>
+      <SettingsGroup title={`Always allowed · ${allow.length}`} info={about}>
+        {allow.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No tools are always allowed.</p>
+        ) : (
+          <div className="flex flex-col">
+            {allow.map((name) => (
+              <div
+                key={name}
+                className="flex items-baseline justify-between gap-3 border-b py-1.5 last:border-b-0"
+              >
+                {/* Monospace: a tool name is an identifier the backend chose, not prose. */}
+                <span className="min-w-0 truncate font-mono text-xs"><ToolName name={name} /></span>
+                <Button variant="ghost" size="icon-sm" aria-label={`Revoke ${name}`} onClick={() => revoke(name)}>
+                  <X aria-hidden />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </SettingsGroup>
+      <IsolationSettings />
+    </>
   );
 }

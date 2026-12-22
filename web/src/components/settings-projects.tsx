@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 
 import type { DirectoryMatches, Project } from "../../../src/protocol/projects.ts";
 import { useHost } from "@/host.tsx";
 import { folderFound, searchKind, worthSearching } from "@/presentation/directory-search.ts";
 import { groupProjects, includeEntryFor } from "@/presentation/projects.ts";
-import { SaveRow, SettingsGroup, useSaveSettings } from "@/components/settings-parts.tsx";
+import { SettingsGroup, SettingsRow, SettingsRows, useSaveSettings } from "@/components/settings-parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox.tsx";
@@ -69,33 +69,33 @@ export function ProjectsSettings() {
       />
       <Candidates candidates={candidates} hasRoot={config.projects?.root !== undefined} onAdd={add} />
       <DirectorySearch onAdd={add} />
-      <ProjectRootField current={configuredRoot} saving={saving} onSave={save} onSaved={refresh} />
-      <SettingsGroup title="Worktrees" description="Machine-wide.">
-        <label className="flex items-center justify-between gap-4">
-          <span className="text-sm">Always start new Agent Sessions in a Worktree</span>
-          <Switch
-            checked={config.worktrees?.always === true}
-            disabled={saving}
-            onCheckedChange={(always) =>
-              void save({ worktrees: { always } }, always ? "New Agent Sessions start in a Worktree." : "New Agent Sessions start in the Project.")
-            }
-          />
-        </label>
-        <label className="flex items-center justify-between gap-4">
-          <span className="flex flex-col gap-1">
-            <span className="text-sm">Update the Source Branch before cutting a Worktree</span>
-            <span className="text-xs text-muted-foreground">
-              Fast-forwards the branch from its upstream in the Project. If this fails, the Worktree is cut from the local branch and a warning is shown.
-            </span>
-          </span>
-          <Switch
-            checked={config.worktrees?.updateSource === true}
-            disabled={saving}
-            onCheckedChange={(updateSource) =>
-              void save({ worktrees: { updateSource } }, updateSource ? "Source Branches are updated before a Worktree is cut." : "Worktrees are cut from the local branch.")
-            }
-          />
-        </label>
+      <ProjectRootField current={configuredRoot} onSave={save} onSaved={refresh} />
+      <SettingsGroup title="Worktrees">
+        <SettingsRows>
+          <SettingsRow label="Always start new Agent Sessions in a Worktree">
+            <Switch
+              aria-label="Always start new Agent Sessions in a Worktree"
+              checked={config.worktrees?.always === true}
+              disabled={saving}
+              onCheckedChange={(always) =>
+                void save({ worktrees: { always } }, always ? "New Agent Sessions start in a Worktree." : "New Agent Sessions start in the Project.")
+              }
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="Update the Source Branch first"
+            info="Before Flow cuts a Worktree, it fast-forwards the Source Branch from its upstream. If this fails, Flow cuts the Worktree from the local branch and shows a warning."
+          >
+            <Switch
+              aria-label="Update the Source Branch first"
+              checked={config.worktrees?.updateSource === true}
+              disabled={saving}
+              onCheckedChange={(updateSource) =>
+                void save({ worktrees: { updateSource } }, updateSource ? "Source Branches are updated before a Worktree is cut." : "Worktrees are cut from the local branch.")
+              }
+            />
+          </SettingsRow>
+        </SettingsRows>
       </SettingsGroup>
     </>
   );
@@ -118,8 +118,8 @@ function IncludedProjects({
       title={`Projects · ${included.length}`}
       description={
         included.length === 0
-          ? "Nothing yet. A Project is one you have opted into — add one below, and it becomes an option in the New Agent Session view."
-          : "What the New Agent Session view offers, in this order."
+          ? "None yet. Add one below."
+          : "Shown in the New Agent Session view, in this order."
       }
     >
       {gitMissing ? (
@@ -180,12 +180,11 @@ function Candidates({
   return (
     <SettingsGroup
       title={`Found beneath the Project Root · ${candidates.length}`}
-      description="Repositories Flow can see but is not offering. Add the ones you work in."
+      description="Add the repositories you work in."
     >
       {candidates.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing left to add. Either everything found is already a Project, or the Project Root
-          holds no git repositories within three levels.
+          Nothing to add. Flow looks 3 levels deep.
         </p>
       ) : (
         <div className="flex flex-col gap-2">
@@ -276,23 +275,13 @@ function DirectorySearch({ onAdd }: { onAdd: (path: string) => void }) {
   const kind = searchKind(query);
 
   return (
-    <SettingsGroup
-      title="Add any directory"
-      description={
-        <>
-          Type a name to search beneath the Project Root — repositories included, so{" "}
-          <code className="font-mono text-xs">packages/api</code> inside a monorepo is reachable.
-          Start with <code className="font-mono text-xs">/</code> or{" "}
-          <code className="font-mono text-xs">~</code> to complete a path anywhere on this machine
-          instead.
-        </>
-      }
-    >
+    <SettingsGroup title="Add any directory">
       <Input
         className="font-mono"
+        aria-label="Add any directory"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="api, or /home/you/elsewhere"
+        placeholder="Search or type a path"
         spellCheck={false}
       />
 
@@ -341,17 +330,15 @@ function DirectorySearch({ onAdd }: { onAdd: (path: string) => void }) {
  */
 function ProjectRootField({
   current,
-  saving,
   onSave,
   onSaved,
 }: {
   current: string;
-  saving: boolean;
   onSave: ReturnType<typeof useSaveSettings>["save"];
   onSaved: () => Promise<void>;
 }) {
   const [root, setRoot] = useState(current);
-  const inputId = useId();
+  const highlighted = useRef<string | undefined>(undefined);
   const query = root.trim();
   const isPath = searchKind(query) === "completion";
   const matches = useDirectoryMatches(isPath ? query : "");
@@ -363,38 +350,52 @@ function ProjectRootField({
   // A save elsewhere, or a reload, is the source of truth — not what is half-typed here.
   useEffect(() => setRoot(current), [current]);
 
-  const commit = (): void => {
+  const commit = (value: string): void => {
+    const next = value.trim();
+    if (next === current) return;
     void (async () => {
-      const announced = root.trim() === "" ? "Project Root cleared." : "Project Root saved.";
-      if (!(await onSave({ projects: { root: root.trim() } }, announced))) return;
+      const announced = next === "" ? "Project Root cleared." : "Project Root saved.";
+      if (!(await onSave({ projects: { root: next } }, announced))) return;
       await onSaved();
     })();
   };
 
   return (
-    <SettingsGroup
-      id="project-root"
-      title="Project Root"
-      description={
-        <>
-          The directory Flow looks beneath for candidates, and the one it reports as its
-          default Scope. Type the start of a path, then pick a folder from the list. A Project
-          outside it can still be added by path.
-        </>
-      }
-    >
-      <div className="flex flex-col gap-1">
-        <label htmlFor={inputId} className="text-sm font-medium">Where your repositories live</label>
+    <SettingsRows>
+      <SettingsRow
+        id="project-root"
+        label="Project Root"
+        hint={notFound ? "Folder not found. Pick one, or press Enter to save it as typed." : undefined}
+        info={
+          <>
+            <span>Flow looks for Projects in this directory. It is also the default Scope.</span>
+            <span>Type the start of a path, then pick a folder. You can add a Project outside it by path.</span>
+          </>
+        }
+      >
         <Combobox
           items={folders}
           filter={null}
           inputValue={root}
           onInputValueChange={setRoot}
+          onItemHighlighted={(path) => {
+            highlighted.current = typeof path === "string" ? path : undefined;
+          }}
           onValueChange={(path) => {
-            if (typeof path === "string") setRoot(path);
+            if (typeof path !== "string") return;
+            setRoot(path);
+            commit(path);
           }}
         >
-          <ComboboxInput id={inputId} className="w-full font-mono" placeholder="~/workspace" spellCheck={false} />
+          <ComboboxInput
+            aria-label="Project Root"
+            className="w-64 font-mono"
+            placeholder="~/workspace"
+            spellCheck={false}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && highlighted.current === undefined) commit(root);
+            }}
+          />
           {folders.length === 0 ? null : (
             <ComboboxContent>
               <ComboboxList>
@@ -407,19 +408,7 @@ function ProjectRootField({
             </ComboboxContent>
           )}
         </Combobox>
-      </div>
-      {notFound ? (
-        <p className="text-xs text-muted-foreground">
-          Folder not found. Pick one from the list, or save the path as you typed it.
-        </p>
-      ) : null}
-
-      <SaveRow
-        dirty={root.trim() !== current}
-        saving={saving}
-        onSave={commit}
-        onReset={() => setRoot(current)}
-      />
-    </SettingsGroup>
+      </SettingsRow>
+    </SettingsRows>
   );
 }

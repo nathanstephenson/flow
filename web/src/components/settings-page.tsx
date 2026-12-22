@@ -5,6 +5,9 @@ const SecretsSettings = lazy(() => import('./settings-secrets.tsx'));
 import type { SettingsSection } from "@/presentation/route.ts";
 import { useSetup } from "@/components/setup.tsx";
 import { cn } from "@/lib/utils.ts";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { InfoButton } from "@/components/settings-parts.tsx";
 import { GeneralSettings } from "@/components/settings-general.tsx";
 import { ProjectsSettings } from "@/components/settings-projects.tsx";
 import { PermissionsSettings } from "@/components/settings-permissions.tsx";
@@ -22,19 +25,23 @@ import { KeyboardSettings } from "@/components/settings-keyboard.tsx";
  * Which section is on screen comes from the route, not from state here — reloading stays where you
  * were and a section can be linked to (web/src/presentation/route.ts).
  */
-export function SettingsPage({ section }: { section: SettingsSection }) {
-  const { step } = useSetup();
+export function SettingsPage({ section, title }: { section: SettingsSection; title: string }) {
+  const { step, go: goToSetup } = useSetup();
   return (
     <div className="transcript-scroller min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className={cn("mx-auto flex flex-col gap-6 px-4 py-8 sm:px-6", section === "workflows" ? "w-full" : "max-w-2xl", step !== undefined && "pb-44")}>
-        {/*
-         * Said once, at the top, rather than on each field. Settings live in the Session Host's
-         * state root, so one value governs every Agent Session on the machine — which is exactly
-         * what a reader would guess wrong in a window that is otherwise showing a single Scope.
-         */}
-        <p className="text-xs text-muted-foreground">
-          These apply to every Agent Session on this machine, not to one Scope.
-        </p>
+        <header className="flex items-center gap-2">
+          <h1 className="text-lg font-semibold">{title}</h1>
+          <Badge variant="secondary">Machine-wide</Badge>
+          <InfoButton label="Machine-wide">
+            These apply to every Agent Session on this machine, not to one Scope.
+          </InfoButton>
+          {section === "general" ? (
+            <Button className="ml-auto" size="sm" variant="outline" onClick={() => goToSetup(0)}>
+              Run setup again
+            </Button>
+          ) : null}
+        </header>
 
         <Suspense fallback={<p>Loading settings…</p>}>
           {section === 'workflows' && <WorkflowsSettings />}
