@@ -16,7 +16,7 @@ import {
 } from "./workflows.ts";
 import {
   defaultLayout,
-  fillWithWorkflows,
+  openSingle,
   parseLayouts,
   tabLabel,
   reconcileLayout,
@@ -114,8 +114,7 @@ test("visual conditions reject incompatible input types", () => {
   assert.equal(startIssue(branch, "pi", false), undefined);
 });
 test("workflow docks retain kind and survive Shell reconciliation", () => {
-  const layout = defaultLayout();
-  layout.right = fillWithWorkflows(layout.right, "workflow-tab");
+  const layout = openSingle(defaultLayout(), { kind: "workflows" }, "workflow-tab");
   const restored = parseLayouts(JSON.stringify({ session: layout })).session!;
   assert.equal(tabLabel(restored.right, "workflow-tab"), "Workflows");
   assert.equal(

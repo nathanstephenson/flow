@@ -9,6 +9,7 @@ import {
   fillWithShell,
   fillWithSubagents,
   fillWithGit,
+  openSingle,
   showedPullRequest,
   emptyDock,
   parseLayouts,
@@ -518,5 +519,47 @@ describe("an Artifacts tab", () => {
     const { fillWithArtifacts } = await import("./docks.ts");
     const layout = { ...defaultLayout(), right: fillWithArtifacts(emptyDock("right"), "t1", "a1") };
     assert.deepEqual(reconcileLayout(layout, []).right.tabs.map((tab) => tab.content?.kind), ["artifacts"]);
+  });
+});
+
+describe("one Git and one Workflows tab", () => {
+  const withGitOnRight = () => ({
+    bottom: { ...addTab(withShells(1), "blank"), minimised: false },
+    right: { ...fillWithGit(emptyDock("right"), "git"), minimised: true },
+  });
+
+  it("jumps from the picker to the Git tab in the other Dock, and drops the unchosen tab", () => {
+    const layout = openSingle(withGitOnRight(), { kind: "git" }, "fresh", "bottom", "blank");
+    assert.deepEqual(layout.bottom.tabs.map((tab) => tab.id), ["t1"]);
+    assert.equal(layout.bottom.activeId, "t1");
+    assert.deepEqual(layout.right.tabs, [{ id: "git", content: { kind: "git" } }]);
+    assert.equal(layout.right.activeId, "git");
+    assert.equal(layout.right.minimised, false);
+  });
+
+  it("wins over the side asked for even without a picker tab", () => {
+    const layout = openSingle(withGitOnRight(), { kind: "git", pullRequest: true }, "fresh", "bottom");
+    assert.deepEqual(layout.bottom.tabs.map((tab) => tab.id), ["t1", "blank"]);
+    assert.deepEqual(layout.right.tabs, [{ id: "git", content: { kind: "git", pullRequest: true } }]);
+  });
+
+  it("fills the picker tab when there is no tab of that kind yet", () => {
+    const layout = openSingle(withGitOnRight(), { kind: "workflows" }, "fresh", "bottom", "blank");
+    assert.deepEqual(layout.bottom.tabs[1], { id: "blank", content: { kind: "workflows" } });
+    assert.equal(layout.bottom.activeId, "blank");
+    assert.equal(layout.right.minimised, true);
+  });
+
+  it("adds a tab on the right when nothing names a side", () => {
+    const layout = openSingle(defaultLayout(), { kind: "workflows" }, "fresh");
+    assert.deepEqual(layout.right.tabs, [{ id: "fresh", content: { kind: "workflows" } }]);
+    assert.equal(layout.right.minimised, false);
+  });
+
+  it("activates the existing tab in the same Dock", () => {
+    const dock = addTab(setActive(fillWithGit(withShells(1), "git"), "t1"), "blank");
+    const layout = openSingle({ ...defaultLayout(), bottom: dock }, { kind: "git" }, "fresh", "bottom", "blank");
+    assert.deepEqual(layout.bottom.tabs.map((tab) => tab.id), ["t1", "git"]);
+    assert.equal(layout.bottom.activeId, "git");
   });
 });

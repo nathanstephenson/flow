@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { dockBadge } from "./dock-badges.ts";
+import { dockBadge, pickerSummary } from "./dock-badges.ts";
 
 describe("Dock tab badges", () => {
   it("counts changed files on a Git tab, and shows nothing when there are none", () => {
@@ -31,5 +31,25 @@ describe("Dock tab badges", () => {
     assert.equal(dockBadge("shell", state), undefined);
     assert.equal(dockBadge("artifacts", state), undefined);
     assert.equal(dockBadge(undefined, state), undefined);
+  });
+});
+
+describe("content picker summaries", () => {
+  it("gives one word per kind", () => {
+    const state = { changedFiles: 3, activeSubagents: 2, executions: [{ status: "running" as const }], artifacts: 4 };
+    assert.deepEqual(pickerSummary("git", state), { text: "3 changed" });
+    assert.deepEqual(pickerSummary("subagents", state), { text: "2 running", tone: "active" });
+    assert.deepEqual(pickerSummary("workflows", state), { text: "running", tone: "active" });
+    assert.deepEqual(pickerSummary("workflows", { executions: [{ status: "recovery-required" }] }), { text: "recovery", tone: "error" });
+    assert.deepEqual(pickerSummary("artifacts", state), { text: "4" });
+    assert.deepEqual(pickerSummary("shell", {}), { text: "New" });
+  });
+
+  it("says Open for a quiet Git or Workflows tab that already exists, and nothing for quiet kinds", () => {
+    assert.deepEqual(pickerSummary("git", {}, true), { text: "Open" });
+    assert.deepEqual(pickerSummary("workflows", { executions: [] }, true), { text: "Open" });
+    assert.equal(pickerSummary("git", { changedFiles: 0 }), undefined);
+    assert.equal(pickerSummary("subagents", {}), undefined);
+    assert.equal(pickerSummary("artifacts", { artifacts: 0 }), undefined);
   });
 });

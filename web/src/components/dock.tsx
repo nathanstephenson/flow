@@ -1,16 +1,18 @@
-import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Activity, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Bot, FileText, GitBranch, Plus, SquareTerminal, Workflow, X, type LucideIcon } from "lucide-react";
 
 import {
   dockSizeStep,
+  sideWith,
   tabLabel,
-  type Dock as DockState,
+  type DockLayout,
   type DockSide,
   type DockTab,
   type DockTabContent,
 } from "@/presentation/docks.ts";
-import type { DockBadge } from "@/presentation/dock-badges.ts";
-import { useDockBadges } from "@/dock-badges.ts";
+import { pickerSummary, type DockBadge } from "@/presentation/dock-badges.ts";
+import { useDockBadges, useDockBadgeState } from "@/dock-badges.ts";
+import { useArtifactList } from "@/artifacts.ts";
 import type { MobileDetail } from "@/presentation/mobile-navigation.ts";
 import type { DockAction } from "@/docks.ts";
 import type { DiffExcerpt } from "../../../src/protocol/git.ts";
@@ -23,6 +25,7 @@ import { useOpenArtifact } from "@/components/artifact-open.tsx";
 import { ShellPane, type ShellStatus } from "@/components/shell-pane.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
@@ -35,6 +38,16 @@ export const DOCK_KIND_ICON: Record<DockTabContent["kind"], LucideIcon> = {
   subagents: Bot,
   artifacts: FileText,
 };
+
+const KIND_LABEL: Record<DockTabContent["kind"], string> = {
+  shell: "Shell",
+  git: "Git",
+  workflows: "Workflows",
+  subagents: "Agents",
+  artifacts: "Artifacts",
+};
+
+type Kind = DockTabContent["kind"];
 
 const LABELLED_TAB_PX = 104;
 
@@ -55,7 +68,7 @@ export type MobileDockNavigation = {
  */
 export function Dock({
   side,
-  dock,
+  layout,
   sessionId,
   shells,
   git = true,
@@ -68,7 +81,7 @@ export function Dock({
   onDiffShown,
 }: {
   side: DockSide;
-  dock: DockState;
+  layout: DockLayout;
   sessionId: string;
   shells: boolean;
   git?: boolean;
@@ -80,6 +93,7 @@ export function Dock({
   diffTarget?: DiffExcerpt | undefined;
   onDiffShown?: (() => void) | undefined;
 }) {
+  const dock = layout[side];
   const root = useRef<HTMLElement>(null);
   const tablist = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -97,6 +111,14 @@ export function Dock({
   const label = side === "bottom" ? "bottom Dock" : "right Dock";
   const badgeFor = useDockBadges(sessionId, dock);
   const narrow = side === "right" && dock.size < dock.tabs.length * LABELLED_TAB_PX + 40;
+  const kinds: Kind[] = [
+    ...(shells ? ["shell" as const] : []),
+    ...(git ? ["git" as const] : []),
+    "workflows",
+    "subagents",
+    "artifacts",
+  ];
+  const choose = (kind: Kind, tabId: string = crypto.randomUUID()): void => dispatch({ type: OPEN_ACTION[kind], side, tabId });
   const resize = (px: number, available?: number): void =>
     dispatch({ type: "resize", side, px, ...(available === undefined ? {} : { available }) });
 
@@ -196,30 +218,31 @@ export function Dock({
               })}
             </div>
 
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="size-8 shrink-0 rounded-lg"
-              onClick={() => dispatch({ type: "add-tab", side })}
-              title="New tab"
-              aria-label={`New tab in the ${label}`}
-            >
-              <Plus aria-hidden />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="size-8 shrink-0 rounded-lg"
+                    title="New tab"
+                    aria-label={`New tab in the ${label}`}
+                  />
+                }
+              >
+                <Plus aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <ContentList sessionId={sessionId} layout={layout} kinds={kinds} onChoose={(kind) => choose(kind)} menu />
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </>
       )}
 
       <div className="relative min-h-0 min-w-0 overflow-hidden">
         {dock.tabs.length === 0 ? (
-          <ContentPicker
-            side={side}
-            onChooseWorkflows={() => dispatch({ type: "open-workflows", side })}
-            {...(git ? { onChooseGit: () => dispatch({ type: "open-git", side }) } : {})}
-            onChooseSubagents={() => dispatch({ type: "open-subagents", side })}
-            onChooseArtifacts={() => dispatch({ type: "open-artifacts", side })}
-            {...(shells ? { onChooseShell: () => dispatch({ type: "open-shell", side }) } : {})}
-          />
+          visible ? <ContentList sessionId={sessionId} layout={layout} kinds={kinds} onChoose={(kind) => choose(kind)} /> : null
         ) : (
           dock.tabs.map((tab) => (
             <DockTabPanel
@@ -229,8 +252,7 @@ export function Dock({
               active={tab.id === active?.id}
               visible={visible && tab.id === active?.id}
               sessionId={sessionId}
-              shells={shells}
-              git={git}
+              picker={<ContentList sessionId={sessionId} layout={layout} kinds={kinds} onChoose={(kind) => choose(kind, tab.id)} />}
               dispatch={dispatch}
               onStatus={(status) => noteStatus(tab.id, status)}
               mobileNavigation={mobileNavigation?.tabId === tab.id ? mobileNavigation : undefined}
@@ -251,8 +273,7 @@ function DockTabPanel({
   active,
   visible,
   sessionId,
-  shells,
-  git,
+  picker,
   dispatch,
   onStatus,
   mobileNavigation,
@@ -265,8 +286,7 @@ function DockTabPanel({
   active: boolean;
   visible: boolean;
   sessionId: string;
-  shells: boolean;
-  git: boolean;
+  picker: ReactNode;
   dispatch: (action: DockAction) => void;
   onStatus: (status: ShellStatus) => void;
   mobileNavigation?: MobileDockNavigation;
@@ -345,67 +365,61 @@ function DockTabPanel({
             onStatus={onStatus}
           />
         ) : null
-      ) : (
-        <ContentPicker
-          side={side}
-          onChooseWorkflows={() => dispatch({ type: "open-workflows", side, tabId: tab.id })}
-          {...(git ? { onChooseGit: () => dispatch({ type: "open-git", side, tabId: tab.id }) } : {})}
-          onChooseSubagents={() => dispatch({ type: "open-subagents", side, tabId: tab.id })}
-          onChooseArtifacts={() => dispatch({ type: "open-artifacts", side, tabId: tab.id })}
-          {...(shells ? { onChooseShell: () => dispatch({ type: "open-shell", side, tabId: tab.id }) } : {})}
-        />
-      )}
+      ) : visible ? picker : null}
       </div>
     </Activity>
   );
 }
 
-function ContentPicker({
-  side,
-  onChooseWorkflows,
-  onChooseShell,
-  onChooseSubagents,
-  onChooseArtifacts,
-  onChooseGit,
+const OPEN_ACTION = {
+  shell: "open-shell",
+  git: "open-git",
+  workflows: "open-workflows",
+  subagents: "open-subagents",
+  artifacts: "open-artifacts",
+} as const satisfies Record<Kind, DockAction["type"]>;
+
+function ContentList({
+  sessionId,
+  layout,
+  kinds,
+  onChoose,
+  menu = false,
 }: {
-  side: DockSide;
-  onChooseArtifacts: () => void;
-  onChooseWorkflows: () => void;
-  onChooseGit?: () => void;
-  onChooseShell?: () => void;
-  onChooseSubagents: () => void;
+  sessionId: string;
+  layout: DockLayout;
+  kinds: Kind[];
+  onChoose: (kind: Kind) => void;
+  menu?: boolean;
 }) {
-  return (
-    <div
-      className={cn(
-        "flex h-full min-h-0 items-center justify-center gap-2 overflow-auto p-4",
-        side === "right" ? "flex-col *:w-full *:max-w-40" : "flex-wrap",
-      )}
-    >
-      {onChooseShell === undefined ? null : (
-        <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseShell}>
-          <PickerIcon kind="shell" />
-          Shell
-        </Button>
-      )}
-      {onChooseGit === undefined ? null : (
-        <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseGit}>
-          <PickerIcon kind="git" />
-          Git
-        </Button>
-      )}
-      <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseWorkflows}>
-        <PickerIcon kind="workflows" />
-        Workflows
+  const state = useDockBadgeState(sessionId, true);
+  const artifacts = useArtifactList(sessionId).artifacts?.length;
+  const rows = kinds.map((kind) => {
+    const Icon = DOCK_KIND_ICON[kind];
+    const summary = pickerSummary(kind, { ...state, artifacts }, sideWith(layout, kind) !== undefined && (kind === "git" || kind === "workflows"));
+    const body = (
+      <>
+        <Icon aria-hidden />
+        <span className="truncate">{KIND_LABEL[kind]}</span>
+        {summary ? (
+          <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+            {summary.tone ? <ToneDot tone={summary.tone} /> : null}
+            {summary.text}
+          </span>
+        ) : null}
+      </>
+    );
+    return menu ? (
+      <DropdownMenuItem key={kind} onClick={() => onChoose(kind)}>{body}</DropdownMenuItem>
+    ) : (
+      <Button key={kind} variant="ghost" className="w-full justify-start rounded-lg font-normal max-lg:min-h-10" onClick={() => onChoose(kind)}>
+        {body}
       </Button>
-      <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseSubagents}>
-        <PickerIcon kind="subagents" />
-        Agents
-      </Button>
-      <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={onChooseArtifacts}>
-        <PickerIcon kind="artifacts" />
-        Artifacts
-      </Button>
+    );
+  });
+  return menu ? rows : (
+    <div className="grid h-full min-h-0 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] content-start gap-0.5 overflow-auto p-2">
+      {rows}
     </div>
   );
 }
@@ -426,18 +440,19 @@ function ShellDot({ status }: { status: Exclude<ShellStatus, { state: "connectin
   );
 }
 
-function PickerIcon({ kind }: { kind: DockTabContent["kind"] }) {
-  const Icon = DOCK_KIND_ICON[kind];
-  return <Icon aria-hidden data-icon="inline-start" />;
-}
-
 function TabBadge({ badge }: { badge: DockBadge }) {
   return "count" in badge ? (
     <Badge aria-hidden variant="secondary" className="h-4 px-1.5 tabular-nums">{badge.count}</Badge>
   ) : (
+    <ToneDot tone={badge.tone} />
+  );
+}
+
+function ToneDot({ tone }: { tone: "active" | "error" }) {
+  return (
     <span
       aria-hidden
-      className={cn("size-1.5 shrink-0 rounded-full", badge.tone === "active" ? "animate-pulse bg-status-active" : "bg-destructive")}
+      className={cn("size-1.5 shrink-0 rounded-full", tone === "active" ? "animate-pulse bg-status-active" : "bg-destructive")}
     />
   );
 }

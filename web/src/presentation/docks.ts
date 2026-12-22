@@ -124,10 +124,6 @@ export function fillWithSubagents(dock: Dock, tabId: string, subagentId?: string
  * rather than getting a second copy on the right. The right Dock is checked first only to settle
  * the case where both have one — a reader with two is served by either, and a rule beats a coin.
  */
-export function fillWithWorkflows(dock: Dock, tabId: string): Dock {
-  return fill(dock, tabId, { kind: "workflows" });
-}
-
 export function subagentsSide(layout: DockLayout): DockSide | undefined {
   const sides: DockSide[] = ["right", "bottom"];
   return sides.find((side) => layout[side].tabs.some((tab) => tab.content?.kind === "subagents"));
@@ -180,6 +176,37 @@ function fill(dock: Dock, tabId: string, content: DockTabContent): Dock {
       : [...dock.tabs, { id: tabId, content }],
     activeId: tabId,
   };
+}
+
+/** Which Dock has a tab of this kind, asking `first` before the other. */
+export function sideWith(layout: DockLayout, kind: DockTabContent["kind"], first: DockSide = "right"): DockSide | undefined {
+  const sides: DockSide[] = first === "right" ? ["right", "bottom"] : ["bottom", "right"];
+  return sides.find((side) => layout[side].tabs.some((tab) => tab.content?.kind === kind));
+}
+
+/**
+ * Show Git or the Workflows: one tab of each per Agent Session, in either Dock.
+ *
+ * An existing tab wins over the Dock that asked. The unchosen tab the picker was shown in, if any, is
+ * dropped, so choosing Git there jumps to the Git tab rather than leaving a blank tab behind.
+ */
+export function openSingle(
+  layout: DockLayout,
+  content: Extract<DockTabContent, { kind: "git" | "workflows" }>,
+  newTabId: string,
+  side?: DockSide,
+  tabId?: string,
+): DockLayout {
+  const home = sideWith(layout, content.kind, side);
+  if (home === undefined) {
+    const target = side ?? "right";
+    return { ...layout, [target]: { ...fill(layout[target], tabId ?? newTabId, content), minimised: false } };
+  }
+  const existing = layout[home].tabs.find((tab) => tab.content?.kind === content.kind)!;
+  const unchosen = side !== undefined && tabId !== undefined
+    && layout[side].tabs.some((tab) => tab.id === tabId && tab.content === undefined);
+  const dropped = unchosen ? { ...layout, [side]: closeTab(layout[side], tabId).dock } : layout;
+  return { ...dropped, [home]: { ...fill(dropped[home], existing.id, content), minimised: false } };
 }
 
 export function fillWithGit(dock: Dock, tabId: string, pullRequest = false): Dock {
