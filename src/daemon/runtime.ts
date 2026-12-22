@@ -16,6 +16,8 @@ import { McpAuth } from './mcp-auth.ts';
 import { serve, type RunningServer } from './server.ts';
 import { ShellRegistry } from './shell.ts';
 import { WhisperService } from './whisper.ts';
+import { BackendRuntimeService } from './backend-runtimes.ts';
+import { usePiPackage } from '../backend/pi/package.ts';
 import { TranscriptStore } from './store.ts';
 import { acquireHost, readHost, oidcFingerprint, type HostIdentity } from './ownership.ts';
 import type { AssetManifest } from '../web/assets.ts';
@@ -54,13 +56,18 @@ export async function startRuntime(options: {
     } else if (isolation.mode === "bubblewrap" ? !isolation.supported : !isolation.sandbox.supported) {
       console.error(`  WARNING: Filesystem isolation (${isolation.mode}) is selected but unavailable; restricted execution will be refused. ${(isolation.mode === "bubblewrap" ? isolation.reason : isolation.sandbox.reason) ?? ''}`);
     }
+    const runtimes = new BackendRuntimeService({ settings: config.backendRuntimes,
+      save: (settings) => config.update({ backendRuntimes: settings }), changed: (name) => host.resetBackend(name) });
+    const pi = runtimes.resolve('pi');
+    if (pi.piPackage) usePiPackage(pi.piPackage);
+    if (pi.warning) console.error(`  WARNING: ${pi.warning}`);
     const mcpAuth = new McpAuth(root);
     const store = new TranscriptStore(root);
     const secrets = new SecretStore(root);
     const host = new SessionHost({
       store, resolveSecret: name => secrets.resolve(name), retention: config.retention,
       mcpConnections: config.mcpConnections, mcpAuth,
-      filesystemIsolationMode: config.filesystemIsolationMode, sandboxSupport: config.sandboxSupport,
+      filesystemIsolationMode: config.filesystemIsolationMode, sandboxSupport: config.sandboxSupport, backendRuntime: name => runtimes.resolve(name),
       sandboxSharing: config.sandboxSharing, updateSourceBranch: config.updateSourceBranch, projectRoot: config.projectRoot,
       projectPaths: () => includedProjects(config.rawProjectRoot(), config.projectInclude()).map(project => project.path),
       standingAuthorisations: config.standingAuthorisations, allowTool: config.allowTool,
@@ -164,7 +171,7 @@ export async function startRuntime(options: {
     running = await serve({
       control: { identity, stop, hasActiveWork },
       updates,
-      host, token, shells, config, dictation, mcpAuth, store, workflows, secrets, workflowExecutions, workflowBuilders, workflowMcpAuthoring,
+      host, token, shells, config, dictation, backendRuntimes: runtimes, mcpAuth, store, workflows, secrets, workflowExecutions, workflowBuilders, workflowMcpAuthoring,
       ...(workflowSchedules === undefined ? {} : { workflowSchedules }),
       assets: options.assets(), scope: process.cwd(),
       ...(oidc === undefined ? {} : { oidc }),

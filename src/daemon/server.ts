@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 
 import { mediaTypeOf } from "../protocol/attachments.ts";
 import type { AttentionRaised, Command } from "../protocol/commands.ts";
-import type { SettingsPatch } from "../protocol/settings.ts";
+import type { BackendRuntimeName, SettingsPatch } from "../protocol/settings.ts";
 import { ConfigError } from "./config.ts";
 import { gh } from "./github.ts";
 import { githubImage } from "./github-image.ts";
@@ -36,6 +36,7 @@ import { CommandRefused, type SessionHost } from "./host.ts";
 import type { ShellRegistry } from "./shell.ts";
 import type { TranscriptStore } from "./store.ts";
 import { UpdateRefusal, type UpdateController } from './update-api.ts';
+import { BackendRuntimeRefusal, backendRuntimeNames, type BackendRuntimeService } from './backend-runtimes.ts';
 
 const PUBLIC_ICON_PATHS = new Set([
   "/favicon.svg",
@@ -93,6 +94,8 @@ export type ServeOptions = {
   config?: ConfigStore;
   /** Omitted means this deployment has no whisper engine, and /api/dictation answers 409. */
   dictation?: WhisperService;
+  /** Omitted means /api/backend-runtimes answers 404 and /api/config reports no backendRuntimeStatus. */
+  backendRuntimes?: BackendRuntimeService;
   mcpAuth?: import("./mcp-auth.ts").McpAuth;
   /**
    * Optional external browser gate. The daemon bearer token remains valid for explicit CLI
@@ -497,12 +500,13 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
       ...(options.config?.view() ?? {}),
       ...(options.config ? { filesystemIsolationStatus: options.config.filesystemIsolationStatus() } : {}),
       ...(options.dictation ? { dictationStatus: options.dictation.status() } : {}),
+      ...backendRuntimeStatus(options.backendRuntimes),
     });
     return;
   }
 
   if (request.method === "PUT" && url.pathname === "/api/config") {
-    await handleSettingsUpdate(request, response, options.config, options.dictation);
+    await handleSettingsUpdate(request, response, options.config, options.dictation, options.backendRuntimes);
     options.workflowExecutions?.refresh();
     return;
   }
@@ -705,6 +709,22 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     return;
   }
 
+  const runtimeAction = /^\/api\/backend-runtimes\/([^/]+)\/(install|update)$/.exec(url.pathname);
+  if (request.method === "POST" && runtimeAction) {
+    const name = runtimeAction[1] as BackendRuntimeName;
+    if (!options.backendRuntimes || !backendRuntimeNames.includes(name)) {
+      send(response, 404, { error: "Unknown backend runtime" });
+      return;
+    }
+    try {
+      send(response, 202, runtimeAction[2] === "install" ? options.backendRuntimes.install(name) : options.backendRuntimes.update(name));
+    } catch (error) {
+      if (!(error instanceof BackendRuntimeRefusal)) throw error;
+      send(response, 409, { error: error.message });
+    }
+    return;
+  }
+
   if (request.method === "POST" && url.pathname === "/api/dictation") {
     let audio: Buffer;
     try { audio = await readBytes(request, MAX_DICTATION_BYTES); }
@@ -821,6 +841,7 @@ async function handleSettingsUpdate(
   response: ServerResponse,
   config: ConfigStore | undefined,
   dictation: WhisperService | undefined,
+  runtimes: BackendRuntimeService | undefined,
 ): Promise<void> {
   if (!config) {
     send(response, 404, { error: "This Session Host serves no Settings" });
@@ -838,10 +859,12 @@ async function handleSettingsUpdate(
   try {
     const settings = config.update(patch);
     if (dictation && patch.dictation !== undefined) void dictation.restart(config.dictation());
+    for (const name of Object.keys(patch.backendRuntimes ?? {}) as BackendRuntimeName[]) runtimes?.reset(name);
     send(response, 200, {
       ...settings,
       filesystemIsolationStatus: config.filesystemIsolationStatus(),
       ...(dictation ? { dictationStatus: dictation.status() } : {}),
+      ...backendRuntimeStatus(runtimes),
     });
   } catch (error) {
     // A rejected value is the client's fault and its message names the field, so it is safe and
@@ -849,6 +872,10 @@ async function handleSettingsUpdate(
     if (!(error instanceof ConfigError)) throw error;
     send(response, 400, { error: error.message });
   }
+}
+
+function backendRuntimeStatus(runtimes: BackendRuntimeService | undefined) {
+  return runtimes ? { backendRuntimeStatus: Object.fromEntries(backendRuntimeNames.map((name) => [name, runtimes.status(name)])) } : {};
 }
 
 /**
