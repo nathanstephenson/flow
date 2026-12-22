@@ -26,6 +26,7 @@ Settings are machine-wide. They apply to every Agent Session on the machine, not
 | --- | --- | --- |
 | `filesystemIsolation` | `"bubblewrap"`, `"sandbox"` or `"none"`. See [isolation.md](isolation.md). | automatic |
 | `sandboxSharing` | `"session"` or `"shared"`. See [isolation.md](isolation.md#sharing). | `"session"` |
+| `backendRuntimes.claude.path`, `backendRuntimes.pi.path` | Optional absolute path of the `claude` or `pi` binary that Flow uses. An empty string clears it. See [Claude Code and Pi](../README.md#backends-and-credentials). | `claude` or `pi` from `PATH`, else the bundled copy |
 | `workflowRuntime.nodePath` | Optional absolute path of Node for local Workflow code steps. | host Node |
 | `retention.settled` | How long a Settled Agent Session stays before Flow deletes it. A duration (`90m`, `36h`, `1d`) or `never`. | `1d` |
 | `fonts.chrome` | The interface typeface: labels, transcript prose, buttons. | `'Inter Variable', sans-serif` |
@@ -182,7 +183,7 @@ them for the first frame. `test/fonts.test.ts` keeps the two the same.
 | `FLOW_STATE_DIR` | State root. Default `~/.flow`. Each state root permits one Session Host. |
 | `FLOW_OIDC_ISSUER`, `FLOW_OIDC_CLIENT_ID`, `FLOW_OIDC_CLIENT_SECRET`, `FLOW_OIDC_PUBLIC_APP_URL` | OIDC gate. Set all four or none. See [remote-access.md](remote-access.md). |
 | `FLOW_SANDBOX_PROVIDER` | Path of the sandbox provider file. See [isolation.md](isolation.md#provider-file). |
-| `FLOW_CLAUDE_PATH` | Path of `claude`, for the single executable. Default: `claude` from `PATH`. |
+| `FLOW_CLAUDE_PATH` | Path of `claude`. It overrides `backendRuntimes.claude.path`, and Flow does not check its version. |
 | `PI_CODING_AGENT_DIR` | pi state directory. Default `~/.pi/agent`. |
 | `FLOW_URL` | Session Host URL for `npm run dev`. See [development.md](development.md#web-client-development). |
 | `FLOW_ASSETS`, `FLOW_E2E`, `FLOW_E2E_PI` | Optional test suites. See [development.md](development.md#tests). |

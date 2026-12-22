@@ -132,10 +132,12 @@ injects.
   npm i -g @anthropic-ai/claude-code
   ```
 
-  The binary finds `claude` on `PATH`, or at `FLOW_CLAUDE_PATH`. Source runs do not need this: the
-  SDK finds its own copy.
+  The binary finds `claude` as a source run does: at `FLOW_CLAUDE_PATH`, at
+  `backendRuntimes.claude.path`, or on `PATH`. Source runs do not need this: without an installed
+  Claude Code, the SDK uses its own copy.
 - **pi is not in the binary.** The binary is Claude-only unless pi is installed next to it. If you
-  ask for a pi session without pi, you get a clear error.
+  ask for a pi session without pi, you get a clear error. The binary does not use a `pi` on `PATH`
+  or at `backendRuntimes.pi.path`.
 - **Shells need `node-pty` on disk.** See [operating-the-host.md](operating-the-host.md#shells).
 - **macOS needs the Xcode command line tools.** Injection makes the `node` code signature
   invalid. So the build removes the signature, injects into a `NODE_SEA` Mach-O segment, then signs

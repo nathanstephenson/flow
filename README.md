@@ -66,13 +66,24 @@ To reach Flow from another machine, read [docs/remote-access.md](docs/remote-acc
 Configure credentials for the Backend Adapter that you use.
 
 - **Claude** — Flow uses your Claude subscription credentials. It does not need
-  `ANTHROPIC_API_KEY`. From source, the Agent SDK finds its own copy of Claude Code. The single
-  executable needs a separate Claude Code install
-  (see [docs/development.md](docs/development.md#single-executable)).
+  `ANTHROPIC_API_KEY`.
 - **pi** — pi keeps its own credential store. Run `pi`, then `/login`, before you start a pi
   session. Flow reads pi state from `PI_CODING_AGENT_DIR` (default `~/.pi/agent`).
 
-Flow uses its own Pi SDK. Update Flow, not only standalone pi, to get a newer model catalogue.
+Flow uses your installed Claude Code and Pi, so new models do not need a Flow update. For Claude,
+Flow uses the first of `FLOW_CLAUDE_PATH`, the `backendRuntimes.claude.path` setting and `claude`
+on `PATH`. For Pi, Flow uses the first of `backendRuntimes.pi.path` and `pi` on `PATH`. If it finds none,
+Flow uses the copy in its own `node_modules`. An installed Claude Code must not be older than the
+version that Flow's Agent SDK needs. An installed Pi must have the same major version as Flow's Pi,
+and must not be older. If a check fails, Flow uses its own copy and shows a warning.
+`FLOW_CLAUDE_PATH` is not checked.
+
+Settings > Providers shows the version, path and source of each. It can install Claude Code or Pi
+with `npm install --global`, and update them with `claude update` or `pi update`. New Backend
+Sessions use an update at once. The Session Host's own Pi code changes only after a restart. The
+single executable has no bundled Claude Code
+(see [docs/development.md](docs/development.md#single-executable)).
+
 Pi 1.6 calls the Azure Provider `azure`. Flow accepts saved `azure-openai-responses/<model>`
 references, but legacy Provider keys in Pi's `auth.json` and `models.json` must change to `azure`.
 The API name `azure-openai-responses` does not change. Unavailable models require an explicit new

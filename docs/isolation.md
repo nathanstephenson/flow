@@ -58,6 +58,10 @@ The boundary also covers:
 One boundary covers the local supervisor, the QuickJS worker and all Shell descendants. Its
 inherited PID namespace enforces cleanup, also for detached processes.
 
+Flow mounts the installed Pi package read-only, when it uses one. Claude Code cannot update itself
+in the boundary, so Flow sets `DISABLE_AUTOUPDATER=1` for it in Bubblewrap and sandbox modes. Update
+it from Settings > Providers. In unrestricted mode, Claude Code updates itself.
+
 Local code steps need host Node 22 or later. The `workflowRuntime` Settings contain only an
 optional absolute `nodePath` override.
 
@@ -121,10 +125,15 @@ Sandbox mode needs a sandbox provider file. The Session Host reads it once, at s
 | `remove` | Argv template with `{name}`. |
 | `shell` | Optional argv template with `{name}` and `{cwd}`. Opens a Shell in the session's VM. |
 
-- Set `claudePath` or `hostClaudePath`, not both. With neither, the Claude SDK runs the Claude in
-  Flow's own `node_modules`, which Flow mounts read-only. That Claude matches the SDK version, and
-  changes only when you update Flow. It runs only if Flow was installed on Linux with the guest's
-  CPU and libc. For example, a macOS host needs `claudePath` or `hostClaudePath`.
+- Set `claudePath` or `hostClaudePath`, not both. With neither, Flow uses the Claude Code that it
+  uses on the host (see [Backends and credentials](../README.md#backends-and-credentials)), with
+  the checks of [Host-installed Claude](#host-installed-claude). If a check fails, or Flow found no
+  installed Claude Code, the Claude SDK runs the Claude in Flow's own `node_modules`, which Flow
+  mounts read-only. A failed check also shows a warning in the transcript. The `node_modules` Claude
+  runs only if Flow was installed on Linux with the guest's CPU and libc. For example, a macOS host
+  needs `claudePath` or `hostClaudePath`.
+- Flow mounts the installed Pi package read-only at the same path. An npm update can write a new
+  package directory, and a Shared Sandbox can then keep the old one until Flow replaces the VM.
 - Without `tscPath`, Workflow TypeScript steps use the host's compiler. That works only on a Linux
   host with the guest's CPU, where the VM mounts the compiler directory. A macOS host needs `tscPath`.
 - Flow adds `/bin/bash -l` to the `shell` template.
@@ -151,7 +160,9 @@ Example, with a base environment from `harness plan --out <dir>`:
 ### Host-installed Claude
 
 Set `hostClaudePath` to use the host's Claude, for example `/home/<you>/.local/bin/claude`. Then the
-sandbox template does not need to install Claude.
+sandbox template does not need to install Claude. Without `claudePath` and `hostClaudePath`, Flow
+does the same steps for the Claude Code that it found on the host, but uses its own copy if a step
+fails.
 
 When a sandbox Backend Session starts, Flow:
 
@@ -162,7 +173,7 @@ When a sandbox Backend Session starts, Flow:
 4. mounts that directory read-only at the same path in the VM, and runs the resolved file. The
    symlink itself is not mounted.
 
-Flow sets `DISABLE_AUTOUPDATER=1` for this Claude. The host updates Claude, not the VM.
+Flow sets `DISABLE_AUTOUPDATER=1` for Claude in the VM. The host updates Claude, not the VM.
 
 - A native install on a Linux host with a glibc guest is supported. macOS binaries and npm
   (JavaScript) installs are refused. Flow does not change to unrestricted execution.
