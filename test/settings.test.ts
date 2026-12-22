@@ -994,6 +994,33 @@ describe("dictation settings", () => {
   });
 });
 
+describe("backend runtime settings", () => {
+  let root: string;
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flow-backend-runtime-settings-")); });
+  afterEach(() => { rmSync(root, { recursive: true, force: true }); });
+
+  it("is omitted by default, merges per backend, and clears a path with an empty string", () => {
+    const store = new ConfigStore(root);
+    assert.equal(store.view().backendRuntimes, undefined);
+    assert.deepEqual(store.backendRuntimes(), {});
+    store.update({ backendRuntimes: { claude: { path: "/opt/claude" } } });
+    store.update({ backendRuntimes: { pi: { path: "/opt/pi" } } });
+    assert.deepEqual(new ConfigStore(root).view().backendRuntimes, { claude: { path: "/opt/claude" }, pi: { path: "/opt/pi" } });
+    store.update({ backendRuntimes: { claude: { path: "" } } });
+    assert.deepEqual(new ConfigStore(root).backendRuntimes(), { claude: {}, pi: { path: "/opt/pi" } });
+  });
+
+  it("warns and ignores an invalid disk value, and refuses an invalid patch", () => {
+    writeFileSync(join(root, "config.json"), JSON.stringify({ backendRuntimes: { claude: { path: "claude" } } }));
+    const store = new ConfigStore(root);
+    assert.match(store.warning ?? "", /backendRuntimes\.claude\.path/);
+    assert.equal(store.view().backendRuntimes, undefined);
+    assert.throws(() => store.update({ backendRuntimes: { pi: { path: "pi" } } }), /backendRuntimes\.pi\.path/);
+    assert.throws(() => store.update({ backendRuntimes: { codex: {} } } as never), /backendRuntimes: unknown field codex/);
+    assert.throws(() => store.update({ backendRuntimes: { claude: { version: "1" } } } as never), /backendRuntimes\.claude: unknown field version/);
+  });
+});
+
 describe("update channel", () => {
   let root: string;
   beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flow-update-channel-")); });
