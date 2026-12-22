@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import type { Connection } from "@client/connection.ts";
 import type { Project } from "../../src/protocol/projects.ts";
-import type { DictationStatus, FilesystemIsolationStatus, Settings, SettingsPatch } from "../../src/protocol/settings.ts";
+import type { BackendRuntimeName, BackendRuntimeStatus, DictationStatus, FilesystemIsolationStatus, Settings, SettingsPatch } from "../../src/protocol/settings.ts";
 import { applyFonts, type Fonts } from "@/fonts.ts";
 import { host } from "@/store/host.ts";
 import { authenticatedFetch } from "@/authentication.ts";
@@ -30,6 +30,8 @@ export type HostConfig = {
   dictation?: Settings["dictation"];
   /** Absent where this Session Host has no whisper engine. */
   dictationStatus?: DictationStatus;
+  backendRuntimes?: Settings["backendRuntimes"];
+  backendRuntimeStatus?: Record<BackendRuntimeName, BackendRuntimeStatus>;
   /** Browser gate in use. Provider details and tokens are intentionally never exposed. */
   authentication?: "token" | "oidc";
   scope: string;
@@ -166,6 +168,7 @@ export function HostProvider({ children }: { children: ReactNode }) {
     const body = (await response.json()) as Settings & {
       filesystemIsolationStatus?: FilesystemIsolationStatus;
       dictationStatus?: DictationStatus;
+      backendRuntimeStatus?: Record<BackendRuntimeName, BackendRuntimeStatus>;
       error?: string;
     };
     // The daemon refuses a bad value rather than warning and keeping the old one, and its message
@@ -193,6 +196,8 @@ export function HostProvider({ children }: { children: ReactNode }) {
               worktrees: body.worktrees,
               dictation: body.dictation,
               dictationStatus: body.dictationStatus,
+              backendRuntimes: body.backendRuntimes,
+              backendRuntimeStatus: body.backendRuntimeStatus,
               // Spread-with-undefined would leave a stale value behind once a section is cleared.
               // Both optional sections need it, and for `permissions` it is not tidiness: a stale
               // list would leave a revoked row on screen, and revoking a second grant would send the

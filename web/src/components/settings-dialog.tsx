@@ -10,6 +10,7 @@ import { SetupCard } from "@/components/setup.tsx";
 import { cn } from "@/lib/utils.ts";
 import { useHost } from "@/host.tsx";
 import { useUpdates } from "@/updates.tsx";
+import { runtimeBadge } from "@/presentation/backend-runtime.ts";
 
 /**
  * The Settings, as a Dialog over the Agent Session view, so the rail and the pane stay live behind it.
@@ -40,6 +41,7 @@ export function SettingsDialog({
 }) {
   const { config } = useHost();
   const { status: updateStatus } = useUpdates();
+  const providersBadge = runtimeBadge(config.backendRuntimeStatus);
   const [shown, setShown] = useState(section);
   if (section !== undefined && section !== shown) setShown(section);
   return (
@@ -74,6 +76,9 @@ export function SettingsDialog({
                 </span>
                 {name === "general" && updateStatus?.updateAvailable ? (
                   <Badge variant="secondary" className="px-1.5">Update</Badge>
+                ) : null}
+                {name === "providers" && providersBadge ? (
+                  <Badge variant="secondary" className="px-1.5">{providersBadge}</Badge>
                 ) : null}
               </Button>
             );
