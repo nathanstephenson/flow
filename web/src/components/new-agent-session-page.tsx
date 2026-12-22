@@ -1,3 +1,4 @@
+import { Info } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, useLayoutEffect } from "react";
 
 import type { IncomingAttachment } from "../../../src/protocol/attachments.ts";
@@ -37,6 +38,7 @@ import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/
 import { Badge } from "@/components/ui/badge.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import {
   Combobox,
   ComboboxCollection,
@@ -151,6 +153,10 @@ export function NewAgentSessionPage({
       : `Saved Default Effort “${savedDefaultEffort}” is invalid because ${model?.label ?? model?.id} has no Effort control. Clear it in Provider Settings.`
     : undefined;
   const capabilityProblem = discoveryProblem ?? defaultEffortProblem;
+  const problem = backend === ""
+    ? { label: "No backend", detail: "This Session Host advertises no backend." }
+    : capabilityProblem === undefined ? undefined
+      : { label: modelsLoading ? "Checking models…" : discoveryProblem ? "Models unavailable" : "Saved Effort unsupported", detail: capabilityProblem };
   const command = createCommandFor({
     scope: scope ?? "",
     backend,
@@ -431,9 +437,15 @@ export function NewAgentSessionPage({
                   Isolation cannot enforce read-only here. Flow removes write tools, but this is not a boundary.
                 </p>
               ) : null}
-              {capabilityProblem ? (
-                <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-                  <span>{capabilityProblem}</span>
+              {problem ? (
+                <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground" role="status">
+                  <Tooltip>
+                    <TooltipTrigger className="flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:text-foreground">
+                      <Info aria-hidden className="size-3.5" />
+                      {problem.label}
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-sm [overflow-wrap:anywhere]">{problem.detail}</TooltipContent>
+                  </Tooltip>
                   {!modelsLoading && discoveryProblem ? (
                     <Button size="sm" variant="ghost" onClick={() => void refreshModels()}>Check again</Button>
                   ) : null}
@@ -446,8 +458,8 @@ export function NewAgentSessionPage({
                     chrome={chrome}
                     actions={actions}
                     floating={false}
-                    unavailable={backend === "" ? "This Session Host advertises no backend" : capabilityProblem}
-                    placeholder="What should it work on? Enter starts the Agent Session."
+                    unavailable={problem?.label ?? (scope === undefined ? "Choose a Project to start" : undefined)}
+                    placeholder="Describe a task"
                     drafts={drafts}
                     authorisingSummary={undefined}
                   />
