@@ -19,8 +19,7 @@ function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'flow-pi-model-catalog-'));
   const authPath = join(root, 'canonical.json');
   const modelsPath = join(root, 'models.json');
-  const credential = { type: 'oauth', access, refresh, expires: Date.now() + 3600000,
-    gatewayConfig: { baseUrl: 'https://synthetic.invalid/v1', models: [cachedModel] } };
+  const credential = { type: 'oauth', access, refresh, expires: Date.now() + 3600000 };
   writeFileSync(authPath, JSON.stringify({ radius: credential }));
   writeFileSync(modelsPath, JSON.stringify({ providers: { radius: {
     modelOverrides: { [cachedModel.id]: { name: 'Worker override', maxTokens: 4096 } },
@@ -54,72 +53,6 @@ function fixture(t: TestContext) {
   return { root, authPath, modelsPath, credential, requests, host, auth, resolutions, snapshots: () => snapshots };
 }
 
-test('Pi projects only non-secret legacy Radius catalog metadata', { timeout: 10000 }, async t => {
-  const f = fixture(t);
-  writeFileSync(f.authPath, JSON.stringify({ radius: { ...f.credential, gatewayConfig: {
-    baseUrl: 'https://synthetic.invalid/v1', access, refresh, headers: { Authorization: access }, models: [
-      { ...cachedModel, headers: { Authorization: access }, access, refresh, extra: { token: refresh },
-        thinkingLevelMap: { ...cachedModel.thinkingLevelMap, refresh },
-        promptCache: { ...cachedModel.promptCache, refresh },
-        inputLimits: { ...cachedModel.inputLimits, refresh, images: { ...cachedModel.inputLimits.images, refresh,
-          resize: { ...cachedModel.inputLimits.images.resize, refresh } } },
-        cost: { ...cachedModel.cost, access, tiers: [{ ...cachedModel.cost, inputTokensAbove: 1000, refresh }] } },
-      { ...cachedModel, id: 'invalid-cost', cost: {} },
-      { ...cachedModel, id: 'invalid-input', input: ['secret'] },
-      { ...cachedModel, id: 'invalid-number', contextWindow: '32000' },
-    ],
-  } } }));
-  const snapshot = await f.host.snapshot();
-  assert.deepEqual(snapshot, [{ providerId: 'radius', check: { type: 'oauth', source: 'OAuth' }, cachedModels: [{
-    ...cachedModel, api: 'pi-messages', provider: 'radius', baseUrl: 'https://synthetic.invalid/v1',
-    cost: { ...cachedModel.cost, tiers: [{ ...cachedModel.cost, inputTokensAbove: 1000 }] },
-  }] }]);
-  assert.doesNotMatch(JSON.stringify(snapshot), /synthetic-radius-access|synthetic-radius-refresh|headers|extra/);
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(f.resolutions, []);
-});
-
-test('Pi Radius metadata omits credentials embedded in catalog URLs', { timeout: 10000 }, async t => {
-  const f = fixture(t);
-  for (const baseUrl of ['https://user:secret@synthetic.invalid/v1', 'https://synthetic.invalid/v1?token=secret',
-    'https://synthetic.invalid/v1#secret', 'file:///secret', 'not a URL']) {
-    writeFileSync(f.authPath, JSON.stringify({ radius: { ...f.credential, gatewayConfig: { baseUrl, models: [cachedModel] } } }));
-    assert.deepEqual(await f.host.snapshot(), [{ providerId: 'radius', check: { type: 'oauth', source: 'OAuth' } }]);
-  }
-  assert.deepEqual(f.requests, []);
-});
-
-test('Pi restores legacy Radius models without auth resolution and keeps worker overrides through refresh', { timeout: 10000 }, async t => {
-  const f = fixture(t);
-  const runtime = await createWorkerPiModelRuntime(f.auth, f.modelsPath);
-  const model = runtime.getModel('radius', cachedModel.id);
-  assert.ok(model);
-  assert.equal(model.name, 'Worker override');
-  assert.equal(model.maxTokens, 4096);
-  assert.equal(model.baseUrl, 'https://synthetic.invalid/v1');
-  assert.deepEqual(runtime.getModels('radius').map(entry => entry.id), [cachedModel.id]);
-  assert.ok(runtime.getAllModels('radius').some(entry => entry.id === cachedModel.id));
-  assert.ok(runtime.getAvailableSnapshot().some(entry => entry.id === cachedModel.id));
-  assert.equal(runtime.isUsingOAuth('radius'), true);
-  assert.deepEqual(await runtime.listCredentials(), []);
-  assert.equal(f.snapshots(), 1);
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(f.resolutions, []);
-  const result = await runtime.refresh({ allowNetwork: false });
-  assert.equal(result.errors.size, 0);
-  assert.equal(runtime.getModel('radius', cachedModel.id)?.name, 'Worker override');
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(f.resolutions, []);
-  assert.equal(f.snapshots(), 2);
-  writeFileSync(f.modelsPath, JSON.stringify({ providers: { radius: {
-    modelOverrides: { [cachedModel.id]: { name: 'Updated worker override' } },
-  } } }));
-  await runtime.refresh({ allowNetwork: false });
-  assert.equal(runtime.getModel('radius', cachedModel.id)?.name, 'Updated worker override');
-  assert.equal(runtime.getModel('radius', cachedModel.id)?.maxTokens, cachedModel.maxTokens);
-  assert.deepEqual(f.requests, []);
-});
-
 test('Pi Radius catalog refresh uses broker request auth and persists only in worker model state', { timeout: 10000 }, async t => {
   const f = fixture(t);
   const before = readFileSync(f.authPath, 'utf8');
@@ -142,59 +75,6 @@ test('Pi Radius catalog refresh uses broker request auth and persists only in wo
   assert.equal(f.requests.length, 1);
   assert.deepEqual(f.resolutions, ['radius']);
   assert.equal(f.snapshots(), 4);
-});
-
-for (const configured of [true, false]) test(`Pi Radius stored catalogs survive legacy metadata changes and logout, configured: ${configured}`, { timeout: 10000 }, async t => {
-  const f = fixture(t);
-  const runtime = await createWorkerPiModelRuntime(f.auth, configured ? f.modelsPath : null);
-  writeFileSync(f.authPath, JSON.stringify({ radius: { ...f.credential, gatewayConfig: {
-    baseUrl: 'https://changed.invalid/v1', models: [{ ...cachedModel, id: 'synthetic-radius-replaced' }],
-  } } }));
-  await runtime.refresh({ allowNetwork: false });
-  assert.equal(runtime.getModel('radius', cachedModel.id)?.baseUrl, 'https://synthetic.invalid/v1');
-  assert.equal(runtime.getModel('radius', 'synthetic-radius-replaced'), undefined);
-  writeFileSync(f.authPath, '{}');
-  await runtime.refresh({ allowNetwork: false });
-  assert.ok(runtime.getModel('radius', cachedModel.id));
-  assert.equal(runtime.getModel('radius', 'synthetic-radius-replaced'), undefined);
-  assert.equal(runtime.isUsingOAuth('radius'), false);
-  assert.deepEqual(await runtime.getAvailable('radius'), []);
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(f.resolutions, []);
-  assert.equal(f.snapshots(), 3);
-});
-
-test('Pi imports an empty legacy Radius account catalog without restoring the baseline', async t => {
-  const f = fixture(t);
-  writeFileSync(f.authPath, JSON.stringify({ radius: { ...f.credential,
-    gatewayConfig: { baseUrl: 'https://synthetic.invalid/v1', models: [] },
-  } }));
-  const before = readFileSync(f.authPath, 'utf8');
-  const runtime = await createWorkerPiModelRuntime(f.auth, f.modelsPath);
-  assert.deepEqual(runtime.getModels('radius'), []);
-  assert.deepEqual(runtime.getAllModels('radius'), []);
-  assert.deepEqual(await runtime.getAvailable('radius'), []);
-  assert.deepEqual(JSON.parse(readFileSync(join(f.root, 'models-store.json'), 'utf8')).radius.models, []);
-  assert.equal(runtime.isUsingOAuth('radius'), true);
-  assert.equal(readFileSync(f.authPath, 'utf8'), before);
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(f.resolutions, []);
-});
-
-for (const empty of [false, true]) test(`Pi prefers the stored Radius account catalog over legacy metadata, empty: ${empty}`, async t => {
-  const f = fixture(t);
-  const models = empty ? [] : [{ ...cachedModel, id: 'stored-only', provider: 'radius', api: 'pi-messages', baseUrl: 'https://stored.invalid/v1' }];
-  writeFileSync(join(f.root, 'models-store.json'), JSON.stringify({ radius: { models, checkedAt: Date.now() } }));
-  const before = readFileSync(f.authPath, 'utf8');
-  for (let i = 0; i < 2; i++) {
-    const runtime = await createWorkerPiModelRuntime(f.auth, f.modelsPath);
-    assert.deepEqual(runtime.getModels('radius').map(model => model.id), models.map(model => model.id));
-    assert.deepEqual((await runtime.getAvailable('radius')).map(model => model.id), models.map(model => model.id));
-    assert.equal(runtime.getModel('radius', cachedModel.id), undefined);
-  }
-  assert.equal(readFileSync(f.authPath, 'utf8'), before);
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(f.resolutions, []);
 });
 
 test('Pi leaves custom worker-local Radius gateway definitions intact', { timeout: 10000 }, async t => {

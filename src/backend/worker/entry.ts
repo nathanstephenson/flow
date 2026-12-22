@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import { isSea } from "node:sea";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isFilesystemLauncher, runFilesystemLauncher } from "../../isolation/launcher.ts";
+import { usePiPackage } from "../pi/package.ts";
 
 /** Private executable entry; no host/state initialization takes place in this process. */
 export function runWorker(): void {
@@ -22,6 +23,7 @@ export function runWorker(): void {
     });
     return;
   }
+  if (process.env.FLOW_PI_PACKAGE) usePiPackage(process.env.FLOW_PI_PACKAGE);
   const writeFrame = process.stdout.write.bind(process.stdout);
   process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
   let session: BackendSession | undefined;

@@ -275,6 +275,8 @@ export type SessionHostOptions = {
   /** Operator-owned machine policy, read only when starting a Backend Session or local MCP client. */
   filesystemIsolationMode?: () => import("../protocol/settings.ts").FilesystemIsolationMode;
   sandboxSupport?: () => import("../isolation/sandbox.ts").SandboxSupport | undefined;
+  /** The installed Claude binary or Pi package, read when a Backend Session starts. */
+  backendRuntime?: (name: import("../protocol/settings.ts").BackendRuntimeName) => import("./backend-runtimes.ts").BackendRuntime;
   sandboxSharing?: () => import("../protocol/settings.ts").SandboxSharing;
   /** Fast-forward the Source Branch before cutting a Worktree from it. */
   updateSourceBranch?: () => boolean;
@@ -350,6 +352,8 @@ export class SessionHost {
   private readonly backends = new Map<string, AgentBackend>();
   /** Model probes by backend name, held in flight rather than resolved — see `models`. */
   private readonly modelProbes = new Map<string, Promise<BackendModels>>();
+  /** The binary each model probe ran, so an update made outside Flow starts a new probe. */
+  private readonly probeKeys = new Map<string, string | undefined>();
   private readonly piModelProbeCache = new PiModelProbeCache();
   /** One warm Skills session per Backend Adapter, for the last Scope asked — see `skillsFor` (ADR 0035). */
   private readonly skillSessions = new Map<string, HeldSession>();
@@ -756,6 +760,7 @@ export class SessionHost {
 
   private readonly filesystemIsolation: SessionHostOptions["filesystemIsolationMode"];
   private readonly sandbox: SessionHostOptions["sandboxSupport"];
+  private readonly runtime: SessionHostOptions["backendRuntime"];
   private readonly sandboxSharing: SessionHostOptions["sandboxSharing"];
   private readonly updateSourceBranch: SessionHostOptions["updateSourceBranch"];
   private readonly projectRoot: SessionHostOptions["projectRoot"];
@@ -768,6 +773,7 @@ export class SessionHost {
   constructor(options: SessionHostOptions = {}) {
     this.filesystemIsolation = options.filesystemIsolationMode;
     this.sandbox = options.sandboxSupport;
+    this.runtime = options.backendRuntime;
     this.sandboxSharing = options.sandboxSharing;
     this.updateSourceBranch = options.updateSourceBranch;
     this.projectRoot = options.projectRoot;
@@ -861,6 +867,9 @@ export class SessionHost {
     if (refresh) this.modelProbes.clear();
     const backends = backendName === undefined ? [...this.backends.values()] : [this.backendFor(backendName)];
     const probes = backends.map((backend) => {
+      const key = backend.name === "claude" || backend.name === "pi" ? this.backendRuntime(backend.name)?.key : undefined;
+      if (this.probeKeys.has(backend.name) && this.probeKeys.get(backend.name) !== key) this.resetBackend(backend.name);
+      this.probeKeys.set(backend.name, key);
       const held = this.modelProbes.get(backend.name);
       if (held) return held;
       const probe = this.timed("models", backend, false, (timed) =>
@@ -950,6 +959,14 @@ export class SessionHost {
     }
     return await this.timed("planLimits", backend, false, (timed) =>
       probePlanLimits(timed, scope, (held) => this.holdSkillSession(backend.name, held, false)));
+  }
+
+  /** Forget the model probe and warm session of a Backend Adapter whose binary or package changed. */
+  resetBackend(name: string): void {
+    this.modelProbes.delete(name);
+    const warm = this.skillSessions.get(name);
+    this.skillSessions.delete(name);
+    if (warm) void warm.session.dispose().catch(() => {});
   }
 
   /** `replace` is false for the model probe: it fills an empty or dead slot and never replaces a live one. */
@@ -3188,6 +3205,7 @@ export class SessionHost {
   /** A host without configured Settings keeps the safe, restricted library default. */
   filesystemIsolationMode(): import("../protocol/settings.ts").FilesystemIsolationMode { return this.filesystemIsolation?.() ?? "bubblewrap"; }
   sandboxSupport(): import("../isolation/sandbox.ts").SandboxSupport | undefined { return this.sandbox?.(); }
+  backendRuntime(name: import("../protocol/settings.ts").BackendRuntimeName): import("./backend-runtimes.ts").BackendRuntime | undefined { return this.runtime?.(name); }
   /** The Shared Sandbox, when the Settings choose one VM for all sandbox sessions. */
   scheduledSandboxMounts(scope: string): { writable: string[]; readable: string[] } {
     const mounts = [...this.backends.values()].flatMap(backend => backend.scheduledSandboxMounts?.(scope) ?? []);

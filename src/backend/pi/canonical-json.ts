@@ -8,17 +8,10 @@ function object(value: unknown): value is Record<string, unknown> {
 
 export class PiCanonicalJson {
   private readonly path: string;
-  private readonly name: 'auth.json' | 'models-store.json';
-  constructor(path: string, name: 'auth.json' | 'models-store.json') { this.path = path; this.name = name; }
+  constructor(path: string) { this.path = path; }
 
   private check(stat: Stats): void {
-    if (!stat.isFile() || (this.name === 'models-store.json' && stat.nlink !== 1)) {
-      throw new Error(this.name === 'auth.json' ? 'Pi auth.json must be a regular file, not a symbolic link'
-        : 'Pi models-store.json must be a regular file, not a symbolic or hard link');
-    }
-    if (this.name === 'models-store.json' && stat.size > 16 * 1024 * 1024) {
-      throw new Error('Pi models-store.json exceeds the catalog size limit');
-    }
+    if (!stat.isFile()) throw new Error('Pi auth.json must be a regular file, not a symbolic link');
   }
 
   private exists(): boolean {
@@ -46,20 +39,16 @@ export class PiCanonicalJson {
       let raw: unknown;
       try {
         const content = readFileSync(fd, 'utf8').replace(/^\uFEFF/, '');
-        raw = this.name === 'models-store.json' && !content ? {} : JSON.parse(content);
-      } catch { throw new Error(`Invalid Pi ${this.name}: expected valid JSON`); }
-      if (!object(raw)) throw new Error(`Invalid Pi ${this.name}: expected an object`);
+        raw = JSON.parse(content);
+      } catch { throw new Error('Invalid Pi auth.json: expected valid JSON'); }
+      if (!object(raw)) throw new Error('Invalid Pi auth.json: expected an object');
       return raw;
     } finally { closeSync(fd); }
   }
 
   protected writeRaw(raw: Record<string, unknown>): void {
-    const create = this.name === 'models-store.json' && !this.exists();
     const content = JSON.stringify(raw, null, 2);
-    if (this.name === 'models-store.json' && Buffer.byteLength(content) > 16 * 1024 * 1024) {
-      throw new Error('Pi models-store.json exceeds the catalog size limit');
-    }
-    const fd = this.open(constants.O_WRONLY | (create ? constants.O_CREAT | constants.O_EXCL : 0));
+    const fd = this.open(constants.O_WRONLY);
     try {
       ftruncateSync(fd, 0);
       writeFileSync(fd, content, { encoding: 'utf8', mode: 0o600 });
@@ -67,9 +56,9 @@ export class PiCanonicalJson {
   }
 
   protected async locked<T>(fn: (raw: Record<string, unknown>, assertLock: () => void) => Promise<T> | T,
-    signal?: AbortSignal, create = false): Promise<T> {
+    signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
-    if (!this.exists() && !create) return fn({}, () => {});
+    if (!this.exists()) return fn({}, () => {});
     const deadline = Date.now() + 30_000;
     let compromised: Error | undefined;
     let release: (() => Promise<void>) | undefined;

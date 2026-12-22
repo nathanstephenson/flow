@@ -1,5 +1,5 @@
-import type { Api, ApiKeyAuth, ApiKeyCredential, AuthCheck, AuthResult, CredentialStore, Model, Provider } from '@earendil-works/pi-ai';
-import { registerPiNativeProvider, unregisterPiNativeProvider, withPi099RadiusCatalog } from './model-catalog.ts';
+import type { ApiKeyAuth, ApiKeyCredential, AuthCheck, AuthResult, CredentialStore, Provider } from '@earendil-works/pi-ai';
+import { registerPiNativeProvider, unregisterPiNativeProvider } from './model-catalog.ts';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 export { createPiModelAuth } from './host-auth.ts';
 
@@ -7,7 +7,6 @@ export interface PiProviderAuth {
   providerId: string;
   check?: AuthCheck;
   availableModelIds?: readonly string[];
-  cachedModels?: readonly Model<Api>[];
   radiusGateway?: string;
 }
 
@@ -130,7 +129,7 @@ export async function createWorkerPiModelRuntime(auth: PiModelAuth, modelsPath: 
     for (const [id, gateway] of gateways) {
       if (registeredGateways.get(id) === gateway) continue;
       const provider = radiusProvider({ id, ...(gateway ? { gateway } : {}) });
-      registerPiNativeProvider(runtime, brokered(withPi099RadiusCatalog(provider, () => metadata.get(id)?.cachedModels), true));
+      registerPiNativeProvider(runtime, brokered(provider, true));
       registeredGateways.set(id, gateway);
       registered.add(id);
     }

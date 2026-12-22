@@ -43,6 +43,8 @@ export type WorkerBackendOptions = WorkerLaunchOptions & {
   sandboxed?: Sandbox;
   /** The host's Shared Sandbox when sandbox sessions share one VM, read when a sandbox-mode Backend Session starts. */
   sharedSandbox?: () => SharedSandbox | undefined;
+  /** The installed Claude binary or Pi package, read when a Backend Session starts. */
+  backendRuntime?: () => { claudePath?: string; piPackage?: string } | undefined;
 };
 
 /** One owned worker per Backend Session, optionally enforcing a filesystem boundary. */
@@ -58,6 +60,11 @@ export class WorkerBackend implements AgentBackend {
   }
   private assertRunning(): void {
     if (this.stopped) throw new Error("Backend Adapter stopped");
+  }
+  private runtimeEnv(): Record<string, string> {
+    const runtime = this.options.backendRuntime?.();
+    if (this.name === "pi") return runtime?.piPackage ? { FLOW_PI_PACKAGE: runtime.piPackage } : {};
+    return runtime?.claudePath ? { FLOW_CLAUDE_PATH: runtime.claudePath } : {};
   }
   scheduledSandboxMounts(scope: string): { writable: string[]; readable: string[] } {
     const packageRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -112,6 +119,17 @@ export class WorkerBackend implements AgentBackend {
       claudePath = host.executable;
       assets.push(host.directory);
     }
+    const runtime = this.runtimeEnv();
+    if (!claudePath && runtime.FLOW_CLAUDE_PATH) {
+      try {
+        const host = hostClaude(runtime.FLOW_CLAUDE_PATH);
+        claudePath = host.executable;
+        assets.push(host.directory);
+      } catch (error) {
+        options.emit({ type: "notice", level: "warn", text: `Flow uses its bundled Claude Code in the sandbox: ${(error as Error).message}` });
+      }
+    }
+    if (runtime.FLOW_PI_PACKAGE) assets.push(runtime.FLOW_PI_PACKAGE);
     const env: Record<string, string> = { FLOW_BACKEND_WORKER: "1",
       ...Object.fromEntries(Object.entries(this.options.env ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined)) };
     const cleanups: (() => void)[] = [];
@@ -123,7 +141,7 @@ export class WorkerBackend implements AgentBackend {
       env.CLAUDE_CONFIG_DIR = claude.env.CLAUDE_CONFIG_DIR!;
       if (claude.env.CLAUDE_SECURESTORAGE_CONFIG_DIR) env.CLAUDE_SECURESTORAGE_CONFIG_DIR = claude.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
       if (claudePath) env.FLOW_CLAUDE_PATH = claudePath;
-      if (support.provider.hostClaudePath) env.DISABLE_AUTOUPDATER = "1";
+      env.DISABLE_AUTOUPDATER = "1";
       for (const entry of readdirSync(env.CLAUDE_CONFIG_DIR)) {
         const link = join(env.CLAUDE_CONFIG_DIR, entry);
         if (!options.workflowBuilder && lstatSync(link).isSymbolicLink() && !["projects", "file-history"].includes(entry)) assets.push(realpathSync(link));
@@ -147,6 +165,7 @@ export class WorkerBackend implements AgentBackend {
         assets.push(target);
       }
       env.PI_CODING_AGENT_DIR = agent;
+      if (runtime.FLOW_PI_PACKAGE) env.FLOW_PI_PACKAGE = runtime.FLOW_PI_PACKAGE;
       env.PI_CODING_AGENT_SESSION_DIR = join(stateDir, "sessions");
     }
     const cleanup = () => {
@@ -220,16 +239,18 @@ export class WorkerBackend implements AgentBackend {
     }
     const isolationMode = options.isolationMode ?? this.options.isolationMode?.() ?? "bubblewrap";
     if (isolationMode === "sandbox") return this.createSandboxed(options);
+    const runtime = this.runtimeEnv();
+    const launch = { ...this.options, env: { ...this.options.env, ...runtime } };
     if (isolationMode === "none") {
       const scope = realpathSync(options.scope);
       if (!statSync(scope).isDirectory()) throw new Error("Scope must be a directory");
       // Pi retains its ordinary full environment. Claude needs an owned projects tree in both
       // modes; prepare its private config view on the host so Workflow children inherit it too.
-      const claude = this.name === "claude" ? prepareClaudeState(options.stateDir, { ...process.env, ...this.options.env }, scope, options.resume) : undefined;
+      const claude = this.name === "claude" ? prepareClaudeState(options.stateDir, { ...process.env, ...launch.env }, scope, options.resume) : undefined;
       let proxy: WorkerSession | undefined;
       try {
         proxy = new WorkerSession({ ...options, scope },
-          claude ? { ...this.options, env: claude.env } : this.options, claude?.cleanup ?? (() => {}));
+          claude ? { ...launch, env: claude.env } : launch, claude?.cleanup ?? (() => {}));
         await this.opened(proxy, options.signal, "none", begin); return proxy;
       } catch (error) {
         if (proxy) await proxy.dispose(); else claude?.cleanup();
@@ -241,6 +262,7 @@ export class WorkerBackend implements AgentBackend {
     const assets = [packageRoot, ...(this.options.readablePaths ?? [])];
     if (isSea()) assets.push(...seaSdkExecutionAssets());
     if (this.options.backendModule) assets.push(fileURLToPath(this.options.backendModule));
+    if (runtime.FLOW_PI_PACKAGE) assets.push(runtime.FLOW_PI_PACKAGE);
     if (this.options.entry) {
       assets.push(this.options.entry);
       if (dirname(this.options.entry).endsWith("/backend/worker")) assets.push(resolve(dirname(this.options.entry), "../../.."));
@@ -251,7 +273,7 @@ export class WorkerBackend implements AgentBackend {
     const isolation = await prepareFilesystemIsolation({ ...plan, scope: options.scope, expectedScope: resolve(options.scope),
       ...(options.stateDir ? { stateDir: options.stateDir } : {}),
       ...(this.options.stateRoot ? { stateRoot: this.options.stateRoot } : {}),
-      env: this.options.env ?? {}, credentials: this.name, workflowBuilder: !!options.workflowBuilder, worker: true, readablePaths: assets,
+      env: this.name === "claude" ? { ...launch.env, DISABLE_AUTOUPDATER: "1" } : launch.env, credentials: this.name, workflowBuilder: !!options.workflowBuilder, worker: true, readablePaths: assets,
       scopeReadOnly: scopeReadOnly(options) });
     let proxy: WorkerSession | undefined;
     try {

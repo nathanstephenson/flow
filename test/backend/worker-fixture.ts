@@ -46,6 +46,7 @@ const backend: AgentBackend = {
           try { await writeFile(join(options.scope, "read-only-probe"), "bad"); } catch (error) { write = (error as NodeJS.ErrnoException).code ?? "error"; }
           options.emit({ type: "message", id: "read-only", text: JSON.stringify({ readOnly: options.readOnly, write }), final: true });
         }
+        if (text === "runtime-env") options.emit({ type: "message", id: "runtime-env", text: JSON.stringify({ claude: process.env.FLOW_CLAUDE_PATH, pi: process.env.FLOW_PI_PACKAGE, autoupdater: process.env.DISABLE_AUTOUPDATER }), final: true });
         if (text === "permission-mode") options.emit({ type: "message", id: "permission-mode", text: permissionMode, final: true });
         if (text === "late-crash") {
           options.emit({ type: "subagent", subagentId: "child", name: "child", state: "running" });

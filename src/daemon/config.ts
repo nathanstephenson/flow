@@ -10,6 +10,7 @@ import {
 } from "../protocol/fonts.ts";
 import {
   DEFAULT_WORKFLOW_RUNTIME,
+  type BackendRuntimeSettings,
   type DictationSettings,
   WHISPER_MODELS,
   type FilesystemIsolationMode,
@@ -64,6 +65,7 @@ export type Config = {
   workflowRuntime?: WorkflowRuntimeSettings;
   worktrees?: WorktreeSettings;
   dictation?: DictationSettings;
+  backendRuntimes?: BackendRuntimeSettings;
   retention: Retention;
   fonts: Fonts;
   /**
@@ -179,6 +181,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
   const setup = readSetup(parsed, warnings);
   const worktrees = readWorktrees(parsed, warnings);
   const dictation = readDictation(parsed, warnings);
+  const backendRuntimes = readBackendRuntimes(parsed, warnings);
 
   return {
     config: {
@@ -192,6 +195,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
       workflowRuntime: readWorkflowRuntime(parsed, warnings),
       ...(worktrees === undefined ? {} : { worktrees }),
       ...(dictation === undefined ? {} : { dictation }),
+      ...(backendRuntimes === undefined ? {} : { backendRuntimes }),
       ...(projects === undefined ? {} : { projects }),
       ...(permissions === undefined ? {} : { permissions }),
       ...(providers === undefined ? {} : { providers }),
@@ -331,6 +335,35 @@ function patchDictation(current: DictationSettings | undefined, value: unknown):
   else if (whisperServer !== undefined) {
     if (typeof whisperServer !== "string" || !whisperServer.startsWith("/") || /[\x00-\x1f]/.test(whisperServer)) throw new ConfigError("dictation.whisperServer must be an absolute path");
     next.whisperServer = whisperServer;
+  }
+  return next;
+}
+
+function readBackendRuntimes(parsed: unknown, warnings: string[]): BackendRuntimeSettings | undefined {
+  try {
+    return patchBackendRuntimes(undefined, (parsed as { backendRuntimes?: unknown } | null)?.backendRuntimes);
+  } catch (error) {
+    warnings.push(`${(error as Error).message}; using automatic discovery`);
+    return undefined;
+  }
+}
+
+function patchBackendRuntimes(current: BackendRuntimeSettings | undefined, value: unknown): BackendRuntimeSettings | undefined {
+  if (value === undefined) return current;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ConfigError("backendRuntimes must be an object");
+  refuseUnknownKeys(value, ["claude", "pi"], "backendRuntimes");
+  const next = { ...current };
+  for (const [backend, runtime] of Object.entries(value) as [keyof BackendRuntimeSettings, unknown][]) {
+    if (typeof runtime !== "object" || runtime === null || Array.isArray(runtime)) throw new ConfigError(`backendRuntimes.${backend} must be an object`);
+    refuseUnknownKeys(runtime, ["path"], `backendRuntimes.${backend}`);
+    const { path } = runtime as Record<string, unknown>;
+    const entry = { ...next[backend] };
+    if (path === "") delete entry.path;
+    else if (path !== undefined) {
+      if (typeof path !== "string" || !path.startsWith("/") || /[\x00-\x1f]/.test(path)) throw new ConfigError(`backendRuntimes.${backend}.path must be an absolute path`);
+      entry.path = path;
+    }
+    next[backend] = entry;
   }
   return next;
 }
@@ -649,7 +682,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
     throw new ConfigError("expected an object");
   }
   const body = patch as SettingsPatch;
-  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "setup", "worktrees", "dictation"], "config");
+  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "setup", "worktrees", "dictation", "backendRuntimes"], "config");
   const projects = patchProjects(current.projects, body.projects);
   const permissions = patchPermissions(current.permissions, body.permissions);
   const providers = patchProviders(current.providers, body.providers);
@@ -659,6 +692,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
   const setup = patchSetup(current.setup, body.setup);
   const worktrees = patchWorktrees(current.worktrees, body.worktrees);
   const dictation = patchDictation(current.dictation, body.dictation);
+  const backendRuntimes = patchBackendRuntimes(current.backendRuntimes, body.backendRuntimes);
   return {
     ...(filesystemIsolation === undefined ? {} : { filesystemIsolation }),
     ...(sandboxSharing === undefined ? {} : { sandboxSharing }),
@@ -668,6 +702,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
     workflowRuntime: patchWorkflowRuntime(current.workflowRuntime, body.workflowRuntime),
     ...(worktrees === undefined ? {} : { worktrees }),
     ...(dictation === undefined ? {} : { dictation }),
+    ...(backendRuntimes === undefined ? {} : { backendRuntimes }),
     retention: { settled: patchRetention(current.retention.settled, body.retention) },
     fonts: patchFonts(current.fonts, body.fonts),
     ...(projects === undefined ? {} : { projects }),

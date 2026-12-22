@@ -73,6 +73,20 @@ export type DictationStatus =
 
 export type SetupSettings = { completed: boolean };
 
+export type BackendRuntimeName = "claude" | "pi";
+
+/** Absolute operator override per backend; otherwise the binary on PATH, then the bundled copy. */
+export type BackendRuntimeSettings = Partial<Record<BackendRuntimeName, { path?: string }>>;
+
+export type BackendRuntimeStatus = {
+  path?: string;
+  source: "env" | "setting" | "path" | "bundled";
+  version?: string;
+  latest?: string;
+  job: { state: "idle" | "installing" | "updating" } | { state: "failed"; reason: string };
+  warning?: string;
+};
+
 export type Settings = {
   /** Omitted chooses Bubblewrap only when the machine's real launch probe succeeds. Never sandbox. */
   filesystemIsolation?: FilesystemIsolationMode;
@@ -86,6 +100,7 @@ export type Settings = {
   workflowRuntime?: WorkflowRuntimeSettings;
   worktrees?: WorktreeSettings;
   dictation?: DictationSettings;
+  backendRuntimes?: BackendRuntimeSettings;
   retention: {
     /**
      * How long a Settled Agent Session survives before it is reaped — a duration like `"1d"`, or
@@ -197,6 +212,8 @@ export type SettingsPatch = {
   worktrees?: WorktreeSettings;
   /** Merges; `whisperServer: ""` restores discovery on PATH. */
   dictation?: DictationSettings;
+  /** Merges per backend; `path: ""` restores discovery on PATH. */
+  backendRuntimes?: BackendRuntimeSettings;
   retention?: { settled?: string };
   fonts?: { chrome?: string; monospace?: string };
   /**

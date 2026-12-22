@@ -36,7 +36,6 @@ function fixture(t: TestContext, id: string) {
   };
   const expire = () => writeFileSync(authPath, JSON.stringify({ [id]: {
     type: 'oauth', access: 'synthetic-expired-access', refresh: refreshToken, expires: 0,
-    gatewayConfig: { baseUrl: `${gateway}/v1`, models: [cachedModel] },
   } }));
   configure();
   expire();
@@ -89,7 +88,7 @@ function fixture(t: TestContext, id: string) {
 }
 
 for (const id of ['custom-radius', 'radius']) {
-  test(`Pi native Radius ${id} restores offline models and uses only the canonical custom gateway`, { timeout: 10000 }, async t => {
+  test(`Pi native Radius ${id} uses only the canonical custom gateway`, { timeout: 10000 }, async t => {
     const f = fixture(t, id);
     const before = readFileSync(f.authPath, 'utf8');
     const snapshot = await f.host.snapshot();
@@ -103,20 +102,16 @@ for (const id of ['custom-radius', 'radius']) {
     assert.deepEqual(f.requests, []);
     assert.deepEqual(f.resolutions, []);
     assert.equal(readFileSync(f.authPath, 'utf8'), before);
-    assert.ok(runtime.getAvailableSnapshot().some(model => model.provider === id && model.id === cachedModel.id));
-    assert.equal(runtime.getModel(id, cachedModel.id)?.name, 'Worker override');
-    assert.equal(runtime.getModel(id, cachedModel.id)?.baseUrl, `${f.gateway()}/v1`);
     assert.equal(runtime.isUsingOAuth(id), true);
     assert.deepEqual(await runtime.listCredentials(), []);
-    const model = runtime.getModel(id, cachedModel.id)!;
-    const result = await runtime.getAuth(model);
+    const result = await runtime.getAuth(id);
     assert.equal(result?.auth.apiKey, access);
     assert.equal(result?.auth.headers?.['X-Worker'], 'worker-header');
     assert.equal(result?.auth.headers?.['Authorization'], `Bearer ${access}`);
     assert.deepEqual(f.requests, [`${f.gateway()}/v1/oauth/token`]);
     assert.deepEqual(f.registrations, [id, id]);
     assert.equal(JSON.parse(readFileSync(f.authPath, 'utf8'))[id].refresh, 'synthetic-rotated-refresh');
-    await runtime.getAuth(model);
+    await runtime.getAuth(id);
     assert.deepEqual(f.registrations, [id, id]);
     assert.equal(f.requests.length, 1);
     const refreshed = await runtime.refresh({ allowNetwork: true, providers: [id] });
@@ -144,51 +139,6 @@ for (const id of ['custom-radius', 'radius']) {
   });
 }
 
-for (const id of ['custom-radius', 'radius']) test(`Pi preserves the legacy ${id} account catalog across token rotation and offline Revive`, { timeout: 10000 }, async t => {
-  const f = fixture(t, id);
-  const before = readFileSync(f.authPath, 'utf8');
-  const runtime = await createWorkerPiModelRuntime(f.auth, f.workerModels);
-  const cachePath = join(f.root, 'worker', 'models-store.json');
-  assert.deepEqual(runtime.getModels(id).map(model => model.id), [cachedModel.id]);
-  assert.equal(readFileSync(f.authPath, 'utf8'), before);
-  assert.deepEqual(f.requests, []);
-  assert.deepEqual(JSON.parse(readFileSync(cachePath, 'utf8'))[id].models.map((model: { id: string }) => model.id), [cachedModel.id]);
-  assert.doesNotMatch(readFileSync(cachePath, 'utf8'), /synthetic-expired-access|synthetic-custom-refresh|X-Secret|touch/);
-  const canonicalCache = join(f.root, 'models-store.json');
-  f.beforeRefresh(() => {
-    assert.deepEqual(JSON.parse(readFileSync(canonicalCache, 'utf8'))[id].models.map((model: { id: string }) => model.id), [cachedModel.id]);
-    assert.doesNotMatch(readFileSync(canonicalCache, 'utf8'), /synthetic-expired-access|synthetic-custom-refresh|X-Secret|touch/);
-  });
-  assert.equal((await runtime.getAuth(id))?.auth.apiKey, access);
-  const rotated = JSON.parse(readFileSync(f.authPath, 'utf8'))[id];
-  assert.equal(rotated.refresh, 'synthetic-rotated-refresh');
-  assert.equal(rotated.gatewayConfig, undefined);
-  assert.deepEqual([...(await runtime.refresh({ allowNetwork: false })).errors], []);
-  const revived = await createWorkerPiModelRuntime(f.auth, f.workerModels);
-  const restarted = createPiModelAuth({ authPath: f.authPath });
-  const fresh = [];
-  for (const [i, auth] of [f.auth, restarted].entries()) {
-    const state = join(f.root, `fresh-${i}`);
-    mkdirSync(state);
-    const models = join(state, 'models.json');
-    writeFileSync(models, readFileSync(f.workerModels));
-    fresh.push(await createWorkerPiModelRuntime(auth, models));
-  }
-  for (const current of [runtime, revived, ...fresh]) {
-    assert.deepEqual(current.getModels(id).map(model => model.id), [cachedModel.id]);
-    assert.deepEqual((await current.getAvailable(id)).map(model => model.id), [cachedModel.id]);
-    assert.equal(current.getModel(id, cachedModel.id)?.name, 'Worker override');
-    assert.equal(current.getModel(id, cachedModel.id)?.maxTokens, 4096);
-  }
-  assert.deepEqual(f.requests, [`${f.gateway()}/v1/oauth/token`]);
-  assert.equal(f.resolutions.length, 1);
-  assert.equal(existsSync(f.marker), false);
-  assert.equal(existsSync(join(f.root, 'worker', 'auth.json')), false);
-  assert.doesNotMatch(readFileSync(cachePath, 'utf8'), /synthetic-custom-access|synthetic-custom-refresh|synthetic-rotated-refresh/);
-  assert.doesNotMatch(readFileSync(canonicalCache, 'utf8'), /synthetic-custom-access|synthetic-custom-refresh|synthetic-rotated-refresh/);
-  await restarted.close?.();
-});
-
 test('Pi native Radius metadata normalizes only native gateway configuration without resolving commands', async t => {
   const f = fixture(t, 'alias');
   writeFileSync(f.modelsPath, JSON.stringify({ providers: {
@@ -205,17 +155,15 @@ test('Pi native Radius metadata normalizes only native gateway configuration wit
   assert.equal(existsSync(f.marker), false);
 });
 
-test('Pi explicitly configured default Radius keeps cached models without extra gateway metadata', { timeout: 10000 }, async t => {
+test('Pi explicitly configured default Radius adds no gateway metadata', { timeout: 10000 }, async t => {
   const f = fixture(t, 'radius');
   const config = JSON.stringify({ providers: { radius: { oauth: 'radius', baseUrl: 'https://radius.pi.dev/v1' } } });
   writeFileSync(f.modelsPath, config);
   writeFileSync(f.workerModels, config);
   assert.equal((await f.host.snapshot())[0]?.radiusGateway, undefined);
   const runtime = await createWorkerPiModelRuntime(f.auth, f.workerModels);
-  assert.ok(runtime.getAvailableSnapshot().some(model => model.id === cachedModel.id));
-  assert.equal(runtime.getModel('radius', cachedModel.id)?.name, cachedModel.name);
+  assert.equal(runtime.isUsingOAuth('radius'), true);
   await runtime.refresh({ allowNetwork: false });
-  assert.ok(runtime.getModel('radius', cachedModel.id));
   assert.deepEqual(f.requests, []);
   assert.deepEqual(f.resolutions, []);
 });

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
 import type {
@@ -10,9 +10,13 @@ import {
   type Settings,
   type SettingsPatch,
   type AutoCompaction,
+  type BackendRuntimeName,
+  type BackendRuntimeStatus,
 } from "../../../src/protocol/settings.ts";
+import { authenticatedFetch } from "@/authentication.ts";
 import { useHost } from "@/host.tsx";
 import { useModelCatalogue } from "@/models.ts";
+import { runtimeUpdate } from "@/presentation/backend-runtime.ts";
 import {
   CommitInput,
   InfoButton,
@@ -21,6 +25,7 @@ import {
   SettingsRows,
   useSaveSettings,
 } from "@/components/settings-parts.tsx";
+import { toast } from "@/components/ui/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import {
@@ -63,6 +68,7 @@ export function ProvidersSettings() {
             listing={catalogue?.find((entry) => entry.backend === backend)}
             loading={loading}
             discoveryProblem={problem}
+            onInstallationChanged={refresh}
           />
         ))}
       </div>
@@ -150,6 +156,7 @@ function BackendSettings({
   loading,
   isDefault,
   discoveryProblem,
+  onInstallationChanged,
 }: {
   backend: string;
   providers: Settings["providers"];
@@ -157,11 +164,15 @@ function BackendSettings({
   loading: boolean;
   isDefault: boolean;
   discoveryProblem: string | undefined;
+  onInstallationChanged: () => Promise<void>;
 }) {
   const { save } = useSaveSettings();
   const name = backendLabel(backend);
   const update = (patch: ProvidersPatch, announced: string): Promise<boolean> =>
     save({ providers: patch }, `${name} ${announced}`);
+  const { config } = useHost();
+  const runtime = backend === "claude" || backend === "pi" ? backend : undefined;
+  const runtimeStatus = runtime && config.backendRuntimeStatus?.[runtime];
   const legacy = providers?.summary;
   const summary =
     providers?.summaries?.[backend] ??
@@ -360,11 +371,85 @@ function BackendSettings({
             </div>
           </SettingsRow>
         ) : null}
+        {runtime && runtimeStatus ? (
+          <BackendInstallation backend={runtime} status={runtimeStatus}
+            current={config.backendRuntimes?.[runtime]?.path ?? ""} onChanged={onInstallationChanged} />
+        ) : null}
         {listing?.autoCompaction ? (
           <AutoCompactionSettings backend={backend} listing={listing} current={providers?.autoCompaction?.[backend]} currentModel={providers?.compactionModels?.[backend] ?? ""} />
         ) : null}
       </div>
     </details>
+  );
+}
+
+const SOURCES: Record<BackendRuntimeStatus["source"], string> = {
+  env: "FLOW_CLAUDE_PATH",
+  setting: "Set in Settings",
+  path: "From PATH",
+  bundled: "Bundled with Flow",
+};
+
+function BackendInstallation({ backend, status, current, onChanged }: {
+  backend: BackendRuntimeName;
+  status: BackendRuntimeStatus;
+  current: string;
+  onChanged: () => Promise<void>;
+}) {
+  const { refresh } = useHost();
+  const { save } = useSaveSettings();
+  const [pathKey, setPathKey] = useState(0);
+  const { job } = status;
+  const busy = job.state === "installing" || job.state === "updating";
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (wasBusy.current && !busy) void onChanged();
+    wasBusy.current = busy;
+    if (!busy) return;
+    const timer = window.setInterval(() => void refresh(), 2000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+  const name = backend === "claude" ? "Claude Code" : "Pi";
+  const update = runtimeUpdate(status);
+  async function start(action: "install" | "update") {
+    const response = await authenticatedFetch(`/api/backend-runtimes/${backend}/${action}`, { method: "POST" });
+    if (!response.ok) toast.error(((await response.json()) as { error?: string }).error ?? `Could not ${action} ${name}.`);
+    await refresh();
+  }
+  const problem = job.state === "failed" ? job.reason : status.warning;
+  return (
+    <>
+      <SettingsRow
+        label={name}
+        hint={busy ? (job.state === "installing" ? "Installing…" : "Updating…")
+          : status.source === "bundled" ? "Using the copy bundled with Flow. New models can be missing." : undefined}
+      >
+        <span className="truncate font-mono text-xs text-muted-foreground">
+          {[SOURCES[status.source], status.version, status.path].filter(Boolean).join(" · ")}
+        </span>
+        {status.source === "bundled" ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("install")}>Install</Button>
+        ) : update ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("update")}>Update to {update}</Button>
+        ) : null}
+      </SettingsRow>
+      {problem ? <p className="px-3 py-2 text-xs text-destructive" role="alert">{problem}</p> : null}
+      <SettingsRow label={`${name} path`}>
+        <CommitInput
+          key={pathKey}
+          className="w-full font-mono sm:w-64"
+          aria-label={`${name} path`}
+          value={current}
+          onCommit={async (next) => {
+            if (await save({ backendRuntimes: { [backend]: { path: next } } }, `${name} path saved.`)) await onChanged();
+            else setPathKey((key) => key + 1);
+          }}
+          placeholder="Find on PATH"
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </SettingsRow>
+    </>
   );
 }
 
