@@ -1,5 +1,5 @@
 import { ArrowUp, Bot, Loader2, Square, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 
 import { attachPasted } from "@/attachments.ts";
 import type { ComposerActions } from "@/composer-actions.ts";
@@ -103,6 +103,7 @@ export function Composer({
   skillsEnabled = true,
   abortDisabled = false,
   abortLabel,
+  footer,
 }: {
   handle?: React.RefObject<ComposerHandle | null>;
   /**
@@ -175,6 +176,7 @@ export function Composer({
   /** Cleanup may continue after capabilities were revoked. Keep Abort visible but inert then. */
   abortDisabled?: boolean;
   abortLabel?: string;
+  footer?: ReactNode;
 }) {
   /*
    * Seeded from the stash and written back on unmount, which is what makes a Draft survive a glance
@@ -1006,6 +1008,9 @@ export function Composer({
             <TurnOptionsButton chrome={chrome} actions={actions} controls={controls} onReturnFocus={() => input.current?.focus()} />
           </TurnSummary>
         ) : <TurnStrip chrome={chrome} actions={actions} {...controls} />}
+        {footer ? (
+          <div className="flex flex-wrap items-center gap-1 rounded-b-xl border-t border-border/40 bg-muted/40 px-2 py-1">{footer}</div>
+        ) : null}
       </div>
       </div>
     </div>
