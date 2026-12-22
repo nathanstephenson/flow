@@ -116,3 +116,39 @@ export function toolOutcome(entry: Extract<Entry, { kind: "tool" }>): string | u
     default: return undefined;
   }
 }
+
+type Tool = Extract<Entry, { kind: "tool" }>;
+
+const ACTIONS: Partial<Record<ToolKind, (n: number) => string>> = {
+  shell: (n) => `ran ${plural(n, "command")}`,
+  read: (n) => `read ${plural(n, "file")}`,
+  write: (n) => `created ${plural(n, "file")}`,
+  edit: (n) => `edited ${plural(n, "file")}`,
+  delete: (n) => `deleted ${plural(n, "file")}`,
+  move: (n) => `moved ${plural(n, "file")}`,
+  search: (n) => `searched ${plural(n, "time")}`,
+  web: (n) => `fetched ${plural(n, "page")}`,
+  agent: (n) => `ran ${plural(n, "Subagent")}`,
+  todo: () => "updated the Todo List",
+};
+
+const actionOf = (kind: ToolKind): ToolKind | undefined => (kind === "list" ? "search" : ACTIONS[kind] ? kind : undefined);
+
+/** What a Tool Chain did, and whether its calls ended well: a failure a later call recovered from is not red. */
+export function chainSummary(calls: readonly Tool[]): { actions: string; failed: number; lastFailed: boolean } {
+  const counts = new Map<ToolKind, number>();
+  let other = 0;
+  for (const call of calls) {
+    const action = actionOf(toolKind(call.name, call));
+    if (action === undefined) other += 1;
+    else counts.set(action, (counts.get(action) ?? 0) + 1);
+  }
+  const parts = [...counts].map(([kind, n]) => ACTIONS[kind]!(n));
+  if (other > 0) parts.push(`used ${plural(other, parts.length > 0 ? "other tool" : "tool")}`);
+  const actions = parts.join(", ");
+  return {
+    actions: actions.charAt(0).toUpperCase() + actions.slice(1),
+    failed: calls.filter((call) => call.status === "error").length,
+    lastFailed: calls.at(-1)?.status === "error",
+  };
+}

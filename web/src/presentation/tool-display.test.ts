@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Entry } from "../../../src/client/reduce.ts";
-import { resultText, toolKind, toolOutcome } from "./tool-display.ts";
+import { chainSummary, resultText, toolKind, toolOutcome } from "./tool-display.ts";
 
 type Tool = Extract<Entry, { kind: "tool" }>;
 const tool = (patch: Partial<Tool>): Tool => ({ kind: "tool", id: "t", name: "Bash", input: {}, status: "complete", ...patch });
@@ -88,5 +88,25 @@ describe("how a typed tool call is shown", () => {
     })), "+4 −2");
     assert.equal(toolOutcome(tool({ name: "cat_it", callKind: "read", result: "one\ntwo" })), "2 lines");
     assert.equal(toolOutcome(tool({ name: "Glob", callKind: "search", result: "a.ts" })), "1 file");
+  });
+});
+
+describe("what a Tool Chain did", () => {
+  it("names the actions in order of first use", () => {
+    const calls = [tool({ name: "Bash" }), tool({ name: "Read" }), tool({ name: "Bash" }), tool({ name: "Grep" }), tool({ name: "Glob" })];
+    assert.equal(chainSummary(calls).actions, "Ran 2 commands, read 1 file, searched 2 times");
+  });
+
+  it("counts tools it has no verb for as other tools", () => {
+    assert.equal(chainSummary([tool({ name: "mcp__x__y" }), tool({ name: "Odd" })]).actions, "Used 2 tools");
+    assert.equal(chainSummary([tool({ name: "Edit" }), tool({ name: "Odd" })]).actions, "Edited 1 file, used 1 other tool");
+  });
+
+  it("is calm about failures that later calls recovered from", () => {
+    assert.deepEqual(
+      [chainSummary([tool({ status: "error" }), tool({ status: "error" }), tool({})]).failed, chainSummary([tool({ status: "error" }), tool({})]).lastFailed],
+      [2, false],
+    );
+    assert.equal(chainSummary([tool({}), tool({ status: "error" })]).lastFailed, true);
   });
 });

@@ -1,5 +1,5 @@
 import { Bot, ChevronRight, Expand, FileText, LoaderCircle, MessageCircleQuestionMark } from "lucide-react";
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { parseMarkdown } from "@client/markdown.ts";
 import type { Entry } from "@client/reduce.ts";
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { ToolName } from "@/components/tool-name.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
+import { InToolChain } from "@/components/tool-chain.tsx";
 import { toolOutcome } from "@/presentation/tool-display.ts";
 import { sentMessage, type SentMessage } from "@/presentation/sent-message.ts";
 import { todoPrecis } from "@/presentation/todo-list.ts";
@@ -377,7 +378,8 @@ function ThinkingEntryView({ entry, query }: { entry: Of<"thinking">; query: str
  * the DOM (which an append-only transcript never unmounts), it is keyboard-accessible without a line
  * of code, and browsers expand it for find-in-page.
  *
- * An error opens itself. A failure the reader has to click to see is a failure they will not see.
+ * An error opens itself outside a Tool Chain. A failure the reader has to click to see is a failure
+ * they will not see.
  */
 function ToolCallEntryView({
   entry,
@@ -389,9 +391,11 @@ function ToolCallEntryView({
   background: Of<"background_call"> | undefined;
 }) {
   const [toggled, setToggled] = useState<boolean | undefined>(undefined);
+  const inChain = useContext(InToolChain);
   // Explicit intent wins; otherwise the status decides, and it decides again if the call fails
-  // *after* it was rendered — which is the usual order of events.
-  const open = toggled ?? entry.status === "error";
+  // *after* it was rendered — which is the usual order of events. Inside a Tool Chain the header
+  // names the failure instead.
+  const open = toggled ?? (!inChain && entry.status === "error");
   // A todo call that produced a Todo List snapshot says what it left rather than its raw input.
   const precis = entry.todos ? todoPrecis(entry.todos) : toolPrecis(entry);
   // Only where somebody was asked. Absent is the common case — pre-approved, or already carrying a
