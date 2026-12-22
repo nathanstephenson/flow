@@ -25,6 +25,7 @@ function pane(status: string) {
   let inspectorKey: string | null | undefined;
   let index = 0;
   const resources: (string | undefined)[] = [];
+  const selection: { id?: string | undefined } = {};
   const require = createRequire(import.meta.url);
   function load(file: string): any {
     const module = { exports: {} };
@@ -33,13 +34,17 @@ function pane(status: string) {
       if (name === 'react') return {
         useState: (initial: any) => { const store = states; const slot = index++; if (!(slot in store)) store[slot] = typeof initial === 'function' ? initial() : initial; return [store[slot], (value: any) => { store[slot] = typeof value === 'function' ? value(store[slot]) : value; }]; },
         useEffect: () => {},
+        useRef: (current: unknown) => ({ current }),
       };
       if (name === 'react/jsx-runtime') return require(name);
       if (name === '../agent-sessions.tsx') return { useAgentSessions: () => ({ sessions: [session] }) };
       if (name === './workflow-api.ts') return {
         useWorkflowResource: (path: string | undefined) => { resources.push(path); return path === '/api/workflows' ? { data: { workflows: [workflow] } } : path === '/api/sessions/session/workflows' ? history : path?.endsWith('/execution') ? detail : path?.includes('/execution?invocationId=') ? nestedDetail : {}; },
-        workflowApi: async (...args: unknown[]) => { calls.push(args); return {}; },
+        workflowApi: async (...args: unknown[]) => { calls.push(args); return args[0] === '/api/sessions/session/workflows' ? { execution: { id: 'started' } } : {}; },
       };
+      if (name === '../../../src/client/relative-time.ts') return { relativeTime: () => '1m' };
+      if (name === '../lib/use-now.ts') return { useNow: () => 0 };
+      if (name === '../lib/utils.ts') return { cn: (...names: unknown[]) => names.filter(Boolean).join(' ') };
       if (name === '../../../src/workflows/graph.ts') return { validateDefinition };
       if (name === '../../../src/workflows/schema.ts') return { parseValue };
       if (name === '../presentation/workflows.ts') return { workflowIssue: (error: Error) => error.message };
@@ -68,10 +73,11 @@ function pane(status: string) {
     }
     return { ...node, props: { ...node.props, children: expand(node.props.children) } };
   };
-  const render = (props: Record<string, unknown> = {}) => { states = paneStates; index = 0; return expand(WorkflowsPane({ sessionId: 'session', ...props })); };
-  const button = (label: string) => find(render(), 'Button', node => node.props.children === label);
+  const render = (props: Record<string, unknown> = {}) => { states = paneStates; index = 0; return expand(WorkflowsPane({ sessionId: 'session', executionId: selection.id, onSelect: (id?: string) => { selection.id = id; }, ...props })); };
+  const button = (label: string) => find(render(), 'Button', node => node.props.children === label || node.props['aria-label'] === label);
   const select = () => find(render(), 'Select', node => !!node.props.onValueChange).props.onValueChange('sample');
-  return { session, history, workflow, detail, nestedDetail, calls, resources, Inspector, render, button, select };
+  const open = (id: string) => find(find(render(), 'li', node => node.key === id), 'button').props.onClick();
+  return { session, history, workflow, detail, nestedDetail, calls, resources, selection, Inspector, render, button, select, open };
 }
 
 function find(element: any, type: Element['type'], matches: (element: Element) => boolean = () => true): Element {
@@ -93,6 +99,8 @@ for (const status of ['running', 'awaiting']) it(`allows workflow launch while t
   assert.equal(p.button('Start workflow').props.disabled, true);
   await Promise.resolve();
   assert.equal(JSON.stringify(p.calls), JSON.stringify([['/api/sessions/session/workflows', 'POST', { workflowId: 'sample', input: {} }]]));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(p.selection.id, 'started', 'a started Workflow Execution opens');
 });
 
 it('keeps occupied-slot, Ended, input and Backend Adapter guards', () => {
@@ -103,7 +111,7 @@ it('keeps occupied-slot, Ended, input and Backend Adapter guards', () => {
   p.button('New workflow').props.onClick();
   p.select();
   p.session.status = 'ended';
-  assert.equal(p.button('Close').props.disabled, true);
+  assert.equal(p.button('New workflow').props.disabled, true);
   assert.equal(p.button('Start workflow').props.disabled, true);
   p.session.status = 'running';
   p.session.backend = 'other';
@@ -114,7 +122,7 @@ it('keeps occupied-slot, Ended, input and Backend Adapter guards', () => {
   p.workflow.inputSchema = definition.inputSchema;
   assert.equal(p.button('Start workflow').props.disabled, false);
   p.history.data.occupied = true;
-  assert.equal(p.button('Close').props.disabled, true);
+  assert.equal(p.button('New workflow').props.disabled, true);
   assert.throws(() => p.button('Start workflow'), /Missing Button/);
   assert.equal(p.calls.length, 0);
 });
@@ -126,8 +134,8 @@ it('passes the selected execution and navigation props to the canonical inspecto
   let backs = 0;
   let selected = '';
   const mobileNavigation = { stepId: '', onSelect: (id: string) => { selected = id; }, onBack: () => { backs++; } };
-  find(p.render({ mobileNavigation }), 'Select', node => Array.isArray(node.props.items)).props.onValueChange('execution');
-  assert.equal(backs, 1);
+  p.open('execution');
+  assert.equal(p.selection.id, 'execution');
   const inspector = find(p.render({ placement: 'bottom', mobileNavigation }), p.Inspector);
   assert.equal(inspector.key, 'session/execution');
   assert.equal(inspector.props.view, p.detail.data);
@@ -139,7 +147,31 @@ it('passes the selected execution and navigation props to the canonical inspecto
   assert.equal(selected, 'join');
   mobileNavigation.stepId = selected;
   find(p.render({ mobileNavigation }), 'Button', node => [node.props.children].flat(Infinity).includes('Back to flow')).props.onClick();
-  assert.equal(backs, 2);
+  assert.equal(backs, 1);
+});
+
+it('lists Workflow Executions with status, and drills into one and back', () => {
+  const p = pane('running');
+  assert.match(JSON.stringify(p.render()), /No executions/);
+  p.history.data.executions = [
+    { id: 'old', name: 'Old', status: 'completed', startedAt: 1 },
+    { id: 'execution', name: 'Live', status: 'running', startedAt: 2, awaitingInput: true, testStepId: 'join' },
+  ];
+  const list = p.render();
+  assert.deepEqual(JSON.stringify(list).match(/"key":"(old|execution)"/g), ['"key":"execution"', '"key":"old"'], 'newest first');
+  const icons = [find(list, 'li', node => node.key === 'execution'), find(list, 'li', node => node.key === 'old')].map(row => find(row, 'button').props.children[0].props);
+  assert.deepEqual(icons.map(({ status, awaitingInput }) => [status, awaitingInput]), [['running', true], ['completed', undefined]]);
+  assert.match(JSON.stringify(find(list, 'Badge')), /step test/);
+  p.button('Cancel execution').props.onClick();
+  assert.deepEqual(p.calls[0], ['/api/sessions/session/workflows/execution/cancel', 'POST', undefined]);
+  assert.equal(p.selection.id, undefined, 'cancel from the list stays on the list');
+
+  p.open('execution');
+  p.detail.data = { execution: { id: 'execution', sessionId: 'session', definition, input: {}, startedAt: 2, status: 'running', steps: {} }, enquiries: [{}], permissions: [], stepSpend: {}, historyComplete: true };
+  const detail = p.render();
+  assert.match(JSON.stringify(find(detail, 'section', node => node.props['aria-label'] === 'Workflow input actions')), /Queued behind the parent/);
+  find(detail, 'Button', node => [node.props.children].flat(Infinity).includes('Executions')).props.onClick();
+  assert.equal(p.selection.id, undefined);
 });
 
 it('uses shared lifecycle-preserving tabs for execution overview, graph and step navigation', () => {
@@ -160,7 +192,7 @@ it('uses shared lifecycle-preserving tabs for execution overview, graph and step
   };
   p.history.data.executions = [{ id: 'execution', name: 'Sample', status: 'completed', startedAt: 1 }];
   p.detail.data = { execution, enquiries: [], permissions: [], stepSpend: {}, historyComplete: true };
-  find(p.render(), 'Select', node => Array.isArray(node.props.items)).props.onValueChange('execution');
+  p.open('execution');
 
   const overview = p.render();
   const tabs = find(overview, 'Tabs');
@@ -210,7 +242,7 @@ it('changes graph identity for an invocation and restores it at root while keepi
   p.history.data.executions = [{ id: 'execution', name: 'Parent', status: 'running', startedAt: 1 }];
   p.detail.data = { execution: root, enquiries: [], permissions: [], stepSpend: {}, historyComplete: true };
   p.nestedDetail.data = { ...p.detail.data, execution: child };
-  find(p.render(), 'Select', node => Array.isArray(node.props.items)).props.onValueChange('execution');
+  p.open('execution');
   const rootGraph = find(p.render(), 'WorkflowGraph');
   rootGraph.props.onSelect('call');
   find(p.render(), 'Button', node => JSON.stringify(node.props.children)?.includes('Open called workflow') === true).props.onClick();

@@ -10,7 +10,7 @@ import {
   type DockTab,
   type DockTabContent,
 } from "@/presentation/docks.ts";
-import { pickerSummary, type DockBadge } from "@/presentation/dock-badges.ts";
+import { pickerSummary, type DockBadge, type DockTone } from "@/presentation/dock-badges.ts";
 import { useDockBadges, useDockBadgeState } from "@/dock-badges.ts";
 import { useArtifactList } from "@/artifacts.ts";
 import type { MobileDetail } from "@/presentation/mobile-navigation.ts";
@@ -309,6 +309,18 @@ function DockTabPanel({
             key={sessionId}
             sessionId={sessionId}
             placement={side}
+            executionId={
+              mobileNavigation
+                ? mobileNavigation.detail?.kind === "workflow-execution" ? mobileNavigation.detail.id
+                  : mobileNavigation.detail?.kind === "workflow-step" ? content.executionId : undefined
+                : content.executionId
+            }
+            onSelect={(executionId) => {
+              dispatch({ type: "select-execution", side, tabId: tab.id, ...(executionId ? { executionId } : {}) });
+              if (!mobileNavigation) return;
+              if (executionId) mobileNavigation.onDetail({ kind: "workflow-execution", id: executionId });
+              else mobileNavigation.onBackDetail();
+            }}
             mobileNavigation={mobileNavigation ? {
               stepId: mobileNavigation.detail?.kind === "workflow-step" ? mobileNavigation.detail.id : "",
               onSelect: (stepId) => mobileNavigation.onDetail({ kind: "workflow-step", id: stepId }),
@@ -448,11 +460,12 @@ function TabBadge({ badge }: { badge: DockBadge }) {
   );
 }
 
-function ToneDot({ tone }: { tone: "active" | "error" }) {
-  return (
-    <span
-      aria-hidden
-      className={cn("size-1.5 shrink-0 rounded-full", tone === "active" ? "animate-pulse bg-status-active" : "bg-destructive")}
-    />
-  );
+const TONE_DOT: Record<DockTone, string> = {
+  active: "animate-pulse bg-status-active",
+  awaiting: "bg-status-awaiting",
+  error: "bg-destructive",
+};
+
+function ToneDot({ tone }: { tone: DockTone }) {
+  return <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_DOT[tone])} />;
 }

@@ -14,6 +14,7 @@ import {
   reconcileLayout,
   openSingle,
   rememberShell,
+  selectExecution,
   selectSubagent,
   showedPullRequest,
   setActive,
@@ -75,6 +76,8 @@ export type DockAction =
   | { type: "select-artifact"; side: DockSide; tabId: string; artifactId?: string; revision?: number }
   /** Drill into one Subagent, or back to the list when `subagentId` is absent. */
   | { type: "select-subagent"; side: DockSide; tabId: string; subagentId?: string }
+  /** Drill into one Workflow Execution, or back to the list when `executionId` is absent. */
+  | { type: "select-execution"; side: DockSide; tabId: string; executionId?: string }
   | { type: "close-tab"; side: DockSide; tabId: string }
   | { type: "activate"; side: DockSide; tabId: string }
   | { type: "resize"; side: DockSide; px: number; available?: number };
@@ -176,6 +179,8 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
               ...layout,
               [action.side]: selectSubagent(dock, action.tabId, action.subagentId),
             };
+          case "select-execution":
+            return { ...layout, [action.side]: selectExecution(dock, action.tabId, action.executionId) };
           case "select-artifact":
             return { ...layout, [action.side]: selectArtifact(dock, action.tabId, action.artifactId, action.revision) };
           case "remember-shell":

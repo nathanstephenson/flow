@@ -34,14 +34,14 @@ export type DockSide = "bottom" | "right";
  * reload drops it, so it is a request rather than a selection.
  *
  * An `artifacts` tab holds its selection the same way: the list, or one Artifact and the revision
- * being read.
+ * being read. A `workflows` tab holds the Workflow Execution being read the same way.
  *
  * The kinds take the domain word; only the visible label says "Agents".
  */
 export type DockTabContent =
   | { kind: "shell"; shellId?: string }
   | { kind: "subagents"; subagentId?: string }
-  | { kind: "workflows" }
+  | { kind: "workflows"; executionId?: string }
   | { kind: "git"; pullRequest?: true }
   /** The Artifacts list, or one Artifact's viewer when `artifactId` is set; kept like `subagentId`. */
   | { kind: "artifacts"; artifactId?: string; revision?: number };
@@ -155,6 +155,18 @@ function artifactContent(artifactId?: string, revision?: number): DockTabContent
   return revision === undefined ? { kind: "artifacts", artifactId } : { kind: "artifacts", artifactId, revision };
 }
 
+/** Drill into one Workflow Execution, or back to the list when `executionId` is absent. */
+export function selectExecution(dock: Dock, tabId: string, executionId?: string): Dock {
+  return {
+    ...dock,
+    tabs: dock.tabs.map((tab) =>
+      tab.id === tabId && tab.content?.kind === "workflows"
+        ? { ...tab, content: executionId === undefined ? { kind: "workflows" } : { kind: "workflows", executionId } }
+        : tab,
+    ),
+  };
+}
+
 /** Drill into one Subagent, or back to the list when `subagentId` is absent. */
 export function selectSubagent(dock: Dock, tabId: string, subagentId?: string): Dock {
   return {
@@ -206,7 +218,8 @@ export function openSingle(
   const unchosen = side !== undefined && tabId !== undefined
     && layout[side].tabs.some((tab) => tab.id === tabId && tab.content === undefined);
   const dropped = unchosen ? { ...layout, [side]: closeTab(layout[side], tabId).dock } : layout;
-  return { ...dropped, [home]: { ...fill(dropped[home], existing.id, content), minimised: false } };
+  const kept = content.kind === "git" ? content : existing.content!;
+  return { ...dropped, [home]: { ...fill(dropped[home], existing.id, kept), minimised: false } };
 }
 
 export function fillWithGit(dock: Dock, tabId: string, pullRequest = false): Dock {
@@ -420,7 +433,14 @@ function parseTab(value: unknown): DockTab | undefined {
   // Every kind has to be named here. An unrecognised one degrades to an unchosen tab, which is the
   // right answer for a layout written by a newer build — but it also means a kind added without
   // this line reopens as a blank picker, looking like the tab forgot itself.
-  if (shape.kind === "workflows") return { id: record.id, content: { kind: "workflows" } };
+  if (shape.kind === "workflows") {
+    return {
+      id: record.id,
+      content: typeof shape.executionId === "string" && shape.executionId !== ""
+        ? { kind: "workflows", executionId: shape.executionId }
+        : { kind: "workflows" },
+    };
+  }
   if (shape.kind === "git") return { id: record.id, content: { kind: "git" } };
   if (shape.kind === "artifacts") {
     const artifactId = typeof shape.artifactId === "string" && shape.artifactId !== "" ? shape.artifactId : undefined;

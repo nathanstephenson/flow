@@ -26,13 +26,10 @@ describe("mobile Agent Session history", () => {
   });
 
   it("round-trips nested detail destinations", () => {
-    const detail: MobileView = {
-      kind: "dock",
-      side: "right",
-      tabId: "workflow",
-      detail: { kind: "workflow-step", id: "build" },
-    };
-    assert.deepEqual(mobileViewFromHistory(historyWithMobileView({}, "s", detail), "s"), detail);
+    for (const kind of ["workflow-execution", "workflow-step"] as const) {
+      const detail: MobileView = { kind: "dock", side: "right", tabId: "workflow", detail: { kind, id: "build" } };
+      assert.deepEqual(mobileViewFromHistory(historyWithMobileView({}, "s", detail), "s"), detail);
+    }
   });
 
   it("falls back to Transcript for malformed history", () => {

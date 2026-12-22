@@ -22,6 +22,11 @@ describe("Dock tab badges", () => {
       dockBadge("workflows", { executions: [{ status: "running" }, { status: "recovery-required" }] }),
       { tone: "error", label: "recovery required" },
     );
+    assert.deepEqual(
+      dockBadge("workflows", { executions: [{ status: "recovery-required" }, { status: "running", awaitingInput: true }] }),
+      { tone: "awaiting", label: "input needed" },
+      "input needed wins: it is the one state the human can act on now",
+    );
     assert.equal(dockBadge("workflows", { executions: [{ status: "completed" }, { status: "cancelled" }] }), undefined);
     assert.equal(dockBadge("workflows", {}), undefined);
   });
@@ -41,6 +46,7 @@ describe("content picker summaries", () => {
     assert.deepEqual(pickerSummary("subagents", state), { text: "2 running", tone: "active" });
     assert.deepEqual(pickerSummary("workflows", state), { text: "running", tone: "active" });
     assert.deepEqual(pickerSummary("workflows", { executions: [{ status: "recovery-required" }] }), { text: "recovery", tone: "error" });
+    assert.deepEqual(pickerSummary("workflows", { executions: [{ status: "running", awaitingInput: true }] }), { text: "input needed", tone: "awaiting" });
     assert.deepEqual(pickerSummary("artifacts", state), { text: "4" });
     assert.deepEqual(pickerSummary("shell", {}), { text: "New" });
   });

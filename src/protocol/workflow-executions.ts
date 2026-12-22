@@ -54,6 +54,7 @@ export interface WorkflowExecutionSummary {
   startedAt: number;
   finishedAt?: number;
   testStepId?: string;
+  awaitingInput?: boolean;
 }
 
 export interface WorkflowExecutionList {
