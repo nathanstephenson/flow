@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import type { Entry } from "@client/reduce.ts";
 import { lineDiff, toolDiffs, textDiff, type DiffLineKind, type EditDiff } from "@client/diff.ts";
@@ -6,7 +6,7 @@ import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { Highlighted } from "@/components/highlighted.tsx";
 import { DiffText, diffLineClass } from "@/components/diff-text.tsx";
 import { cn } from "@/lib/utils.ts";
-import { Button } from "@/components/ui/button.tsx";
+import { Clamp } from "@/components/clamp.tsx";
 import { toolHead } from "@/presentation/tool-display.ts";
 
 /**
@@ -164,44 +164,13 @@ function Payload({ label, value, query }: { label: string; value: unknown; query
   );
 }
 
-/**
- * Eight lines, then a fade and "Show all". The text stays in the DOM either way, so find-in-page
- * still reaches it; only the box is shorter.
- */
+/** Eight lines of a payload, then "Show all". */
 function ClampedPre({ children }: { children: ReactNode }) {
-  const pre = useRef<HTMLPreElement | null>(null);
-  const [overflows, setOverflows] = useState(false);
-  const [all, setAll] = useState(false);
-  useLayoutEffect(() => {
-    const element = pre.current;
-    if (!element) return;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const clamped = overflows && !all;
-
   return (
-    <div>
-      <div className="relative">
-        <pre
-          ref={pre}
-          className={cn(
-            "m-0 rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
-            all ? "max-h-72 overflow-auto" : "max-h-[calc(8lh+1rem+2px)] overflow-hidden",
-          )}
-        >
-          {children}
-        </pre>
-        {clamped ? <div aria-hidden className="pointer-events-none absolute inset-x-px bottom-px h-8 rounded-b-md bg-gradient-to-t from-muted" /> : null}
-      </div>
-      {overflows || all ? (
-        <Button variant="ghost" size="xs" className="mt-0.5 text-muted-foreground" onClick={() => setAll(!all)}>
-          {all ? "Show less" : "Show all"}
-        </Button>
-      ) : null}
+    <div className="rounded-md border bg-muted p-2 pb-1 font-mono text-xs text-foreground">
+      <Clamp collapsed="max-h-[8lh]" expanded="max-h-72 overflow-auto" more="Show all" className="pb-1">
+        <pre className="m-0 font-[inherit] whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</pre>
+      </Clamp>
     </div>
   );
 }

@@ -61,7 +61,7 @@ export function TodoListCard({ items }: { items: readonly TodoItem[] }) {
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
   const open = pinned || hovered;
-  const { current, finished } = todoProgress(items);
+  const { current, finished, done, total } = todoProgress(items);
 
   return (
     <div
@@ -84,6 +84,9 @@ export function TodoListCard({ items }: { items: readonly TodoItem[] }) {
       >
         <ListTodo aria-hidden className="size-3.5 shrink-0" />
         <span className="shrink-0 font-mono text-foreground/80">{todoCount(items)}</span>
+        <span aria-hidden className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-muted">
+          <span className="block h-full rounded-full bg-primary transition-[width]" style={{ width: `${total === 0 ? 0 : (done / total) * 100}%` }} />
+        </span>
         <span className={cn("min-w-0 truncate", !finished && current?.status === "in_progress" && "text-foreground")}>
           {finished ? "All done" : current?.content ?? ""}
         </span>

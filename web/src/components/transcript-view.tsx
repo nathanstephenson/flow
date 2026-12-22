@@ -6,6 +6,7 @@ import { toolChains, type Segment } from "@client/tool-chains.ts";
 import { turnFolds } from "@client/turn-folds.ts";
 import { isPinned } from "@/presentation/stick-to-bottom.ts";
 import type { AgentSessionView } from "@/store/contract.ts";
+import type { TodoItem } from "../../../src/protocol/events.ts";
 import { useChrome, useEntry, useTranscriptHistory, useTranscriptKeys } from "@/agent-session-view.tsx";
 import { TranscriptEntry } from "@/components/transcript-entry.tsx";
 import { ToolChain } from "@/components/tool-chain.tsx";
@@ -356,6 +357,10 @@ function SegmentRows({ view, segment, query }: { view: AgentSessionView; segment
 function TranscriptRow({ view, entryKey, query }: { view: AgentSessionView; entryKey: string; query: string }) {
   const entry = useEntry(view, entryKey);
   const background = useEntry(view, backgroundKeyOf(entryKey));
+  const previousTodos = useMemo(
+    () => (entry?.kind === "tool" && entry.todos ? previousTodoList(view, entryKey, entry.producer?.subagentId) : undefined),
+    [view, entryKey, entry],
+  );
   // A key with no Entry cannot happen while the transcript is append-only, but rendering nothing is
   // the right answer if it ever does.
   if (!entry) return null;
@@ -367,9 +372,20 @@ function TranscriptRow({ view, entryKey, query }: { view: AgentSessionView; entr
         query={query}
         sessionId={view.sessionId}
         background={background?.kind === "background_call" ? background : undefined}
+        previousTodos={previousTodos}
       />
     </div>
   );
+}
+
+/** The Todo List the report before `key` left, from the same producer. Earlier reports are final. */
+function previousTodoList(view: AgentSessionView, key: string, subagentId: string | undefined): readonly TodoItem[] | undefined {
+  const keys = view.getKeys();
+  for (let index = keys.indexOf(key) - 1; index >= 0; index -= 1) {
+    const entry = view.getEntry(keys[index]!);
+    if (entry?.kind === "tool" && entry.todos && entry.producer?.subagentId === subagentId) return entry.todos;
+  }
+  return undefined;
 }
 
 /**
