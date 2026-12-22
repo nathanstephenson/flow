@@ -23,6 +23,8 @@ export type Binding =
   /** Move focus into the selected Agent Session's pane. */
   | "focus-pane"
   | "search"
+  /** Open the dialog that finds an Agent Session by title, Project or branch. */
+  | "find-session"
   /** Blur a typing surface if one has focus, otherwise abort the focused pane's turn. */
   | "blur-or-abort"
   /** Show or minimise a Dock. Minimising it does not end the Shells inside it. */
@@ -48,6 +50,7 @@ const EVERY_BINDING = {
   "sidebar-last": true,
   "focus-pane": true,
   search: true,
+  "find-session": true,
   "blur-or-abort": true,
   "toggle-bottom-dock": true,
   "toggle-right-dock": true,
@@ -107,12 +110,13 @@ function resolveKey(event: BindingEvent, context: BindingContext): Binding | und
     // resolved here rather than by the component's own window listener, so it can be suppressed
     // while a dialog owns the keyboard and can be printed in the Settings' Keyboard section.
     if (event.key === "b" || event.key === "B") return "toggle-rail";
-    // ⌘F is taken, and it is the only browser chord this app takes. The Presentation Transcript is
+    // ⌘F and ⌘K are taken, and they are the only browser chords this app takes. The Presentation Transcript is
     // not virtualised precisely so find-in-page can reach all of it (ADR 0001), but find-in-page
     // cannot search a collapsed Entry or say which Agent Session it is reading — the pane's own
     // field can, so the key a reader already presses opens that instead. Every other chord is the
     // browser's.
     if (event.key === "f" || event.key === "F") return "search";
+    if (event.key === "k" || event.key === "K") return "find-session";
     return undefined;
   }
 

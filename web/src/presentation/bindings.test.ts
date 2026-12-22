@@ -30,12 +30,14 @@ describe("resolving a keystroke to a binding", () => {
     assert.equal(resolveBinding(press("b", { ctrlKey: true }), idle), "toggle-rail");
     assert.equal(resolveBinding(press("f", { metaKey: true }), idle), "search");
     assert.equal(resolveBinding(press("f", { ctrlKey: true }), idle), "search");
+    assert.equal(resolveBinding(press("k", { metaKey: true }), idle), "find-session");
+    assert.equal(resolveBinding(press("k", { ctrlKey: true }), idle), "find-session");
   });
 
   it("leaves the browser's chords alone", () => {
     assert.equal(resolveBinding(press("r", { metaKey: true }), idle), undefined);
     assert.equal(resolveBinding(press("s", { metaKey: true }), idle), undefined);
-    assert.equal(resolveBinding(press("k", { metaKey: true }), idle), undefined);
+    assert.equal(resolveBinding(press("l", { metaKey: true }), idle), undefined);
   });
 
   it("does not fire a shifted letter as its unshifted binding", () => {
