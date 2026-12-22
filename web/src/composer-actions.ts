@@ -30,7 +30,7 @@ export type ComposerActions = {
    * its Attachments back in the box rather than losing them.
    */
   send: (text: string, attachments: IncomingAttachment[]) => Promise<unknown | undefined>;
-  setModel: (modelId: string) => void;
+  setModel: (modelId: string, backend?: string) => void;
   setEffort: (effort: EffortLevel) => void;
   setPermissionMode: (mode: AgentPermissionMode) => void;
   /** Resolves false where it was refused, which is what the picker says out loud. */

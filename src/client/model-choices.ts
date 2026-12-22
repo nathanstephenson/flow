@@ -1,4 +1,4 @@
-import type { Capabilities, EffortLevel, ModelInfo } from "../protocol/events.ts";
+import type { BackendModels, Capabilities, EffortLevel, ModelInfo } from "../protocol/events.ts";
 import type { ViewState } from "./reduce.ts";
 
 /**
@@ -8,7 +8,7 @@ import type { ViewState } from "./reduce.ts";
  * DOM-free on purpose — this module is compiled by the Node program as well as the web one.
  */
 
-export type ModelChoice = { provider: string; model: ModelInfo };
+export type ModelChoice = { provider: string; model: ModelInfo; backend?: string; problem?: string };
 
 export type EffortCapability =
   | { status: "supported"; levels: EffortLevel[] }
@@ -38,6 +38,22 @@ export function modelChoicesOf(models: readonly ModelInfo[] | undefined): ModelC
   return [...byProvider.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .flatMap(([provider, models]) => models.map((model) => ({ provider, model })));
+}
+
+/**
+ * Every backend's models in one list, for the New Agent Session view, where choosing a model also
+ * chooses its backend. The group label is the backend, or `backend · provider` when a backend
+ * reaches more than one provider. A backend without models gets one row carrying its problem.
+ */
+export function backendModelChoices(catalogue: readonly Pick<BackendModels, "backend" | "models" | "problem">[]): ModelChoice[] {
+  return catalogue.flatMap(({ backend, models, problem }) => {
+    const choices = modelChoicesOf(models);
+    if (choices.length === 0) {
+      return [{ backend, provider: backend, model: { id: "", label: "Unavailable" }, problem: problem ?? `${backend} offers no models.` }];
+    }
+    const single = new Set(choices.map((choice) => choice.provider)).size === 1;
+    return choices.map((choice) => ({ ...choice, backend, provider: single ? backend : `${backend} · ${choice.provider}` }));
+  });
 }
 
 /**

@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 
 import { scopeKindHint, scopeKindLabel } from "@client/scope-kind.ts";
 import { occupied } from "@client/status.ts";
-import { effortCapability } from "@client/model-choices.ts";
+import { effortCapability, type ModelChoice } from "@client/model-choices.ts";
 import { contextUsageDetail } from "@client/context-usage.ts";
 import { useBranches } from "@/branches.ts";
 import type { ComposerActions } from "@/composer-actions.ts";
@@ -39,13 +39,13 @@ import { cn } from "@/lib/utils.ts";
  * The branch half is absent for a Scope that is not a repository; the rest of the row is not, which
  * is why this renders unconditionally. A Project need not be a repository at all (ADR 0011).
  */
-export type TurnStripControls = { permissions?: boolean; branches?: boolean; disabled?: boolean };
+export type TurnStripControls = { permissions?: boolean; branches?: boolean; disabled?: boolean; modelChoices?: ModelChoice[] };
 
-export function TurnStrip({ chrome, actions, permissions = true, branches = true, disabled = false, layout = "strip" }: { chrome: Chrome; actions: ComposerActions; layout?: "strip" | "drawer" } & TurnStripControls) {
+export function TurnStrip({ chrome, actions, permissions = true, branches = true, disabled = false, modelChoices, layout = "strip" }: { chrome: Chrome; actions: ComposerActions; layout?: "strip" | "drawer" } & TurnStripControls) {
   const ended = chrome.status === "ended";
-  const model = chrome.capabilities?.models.length ? (
-    <ModelPicker models={chrome.capabilities.models} model={chrome.model}
-      disabled={ended || disabled} quiet onSelect={actions.setModel} />
+  const model = modelChoices?.length || chrome.capabilities?.models.length ? (
+    <ModelPicker models={chrome.capabilities?.models} choices={modelChoices} backend={modelChoices && chrome.backend}
+      model={chrome.model} disabled={ended || disabled} quiet onSelect={actions.setModel} />
   ) : null;
   const effort = chrome.capabilities && effortCapability(chrome.capabilities, chrome.model).status !== "none" ? (
     <EffortPicker capabilities={chrome.capabilities} model={chrome.model} effort={chrome.effort}

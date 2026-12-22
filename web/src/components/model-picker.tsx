@@ -65,36 +65,47 @@ export type ModelPickerProps = {
    * around.
    */
   quiet?: boolean | undefined;
-  onSelect: (modelId: string) => void;
+  /** Every backend's models, from `backendModelChoices`; picking one also picks its backend. */
+  choices?: ModelChoice[] | undefined;
+  backend?: string | undefined;
+  onSelect: (modelId: string, backend?: string) => void;
 };
 
 export function ModelPicker(props: ModelPickerProps) {
-  const choices = modelChoicesOf(props.models);
+  const choices = props.choices ?? modelChoicesOf(props.models);
   // A backend that reports no models has no picker, the same rule Effort follows.
   if (choices.length === 0) return null;
   return choices.length <= COMBOBOX_THRESHOLD ? <ModelSelect {...props} choices={choices} /> : <ModelCombobox {...props} choices={choices} />;
 }
 
-type WithChoices = ModelPickerProps & { choices: ModelChoice[] };
+type WithChoices = Omit<ModelPickerProps, "choices"> & { choices: ModelChoice[] };
 
-function ModelSelect({ choices, model, disabled, quiet, onSelect }: WithChoices) {
+const keyOf = (choice: ModelChoice): string => choice.backend === undefined ? choice.model.id : `${choice.backend}/${choice.model.id}`;
+
+const selectedOf = ({ choices, model, backend }: WithChoices): ModelChoice | null =>
+  choices.find((choice) => !choice.problem && choice.model.id === model?.id && choice.backend === backend) ?? null;
+
+function ModelSelect(props: WithChoices) {
+  const { choices, model, backend, disabled, quiet, onSelect } = props;
+  const selected = selectedOf(props);
   return (
     <Select
-      value={model?.id ?? null}
+      value={selected ? keyOf(selected) : null}
       disabled={disabled}
       onValueChange={(value) => {
-        if (typeof value === "string") onSelect(value);
+        const choice = choices.find((candidate) => keyOf(candidate) === value);
+        if (choice) onSelect(choice.model.id, choice.backend);
       }}
     >
       <SelectTrigger aria-label="Model" size="sm" className={cn("min-w-0 max-w-full", quiet && QUIET_TRIGGER)}>
-        <SelectValue placeholder="model" className="min-w-0">{() => <span className="truncate">{modelLabel(model)}</span>}</SelectValue>
+        <SelectValue className="min-w-0">{() => <span className="truncate">{modelLabel(model, backend)}</span>}</SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="w-auto min-w-(--anchor-width)">
         {groupByProvider(choices).map((group) => (
           <SelectGroup key={group.provider}>
             <SelectLabel>{group.provider}</SelectLabel>
             {group.items.map((choice) => (
-              <SelectItem key={choice.model.id} value={choice.model.id}>
+              <SelectItem key={keyOf(choice)} value={keyOf(choice)} disabled={!!choice.problem} title={choice.problem}>
                 {modelLabel(choice.model)}
               </SelectItem>
             ))}
@@ -112,12 +123,13 @@ function ModelSelect({ choices, model, disabled, quiet, onSelect }: WithChoices)
  * here and no Popover+Command scaffolding: the grouping, the filtering and the empty state are all
  * parts of the component.
  */
-function ModelCombobox({ choices, model, disabled, quiet, onSelect }: WithChoices) {
+function ModelCombobox(props: WithChoices) {
+  const { choices, model, backend, disabled, quiet, onSelect } = props;
   const groups = groupByProvider(choices);
   // The value is the choice object rather than the id, because the items *are* choice objects — and
   // the model in force arrives from the stream as a fresh ModelInfo, so identity comparison would
-  // never match. Comparing on the id is what puts the check mark on the right row.
-  const selected = choices.find((choice) => choice.model.id === model?.id) ?? null;
+  // never match. Comparing on the key is what puts the check mark on the right row.
+  const selected = selectedOf(props);
 
   return (
     <Combobox
@@ -125,12 +137,12 @@ function ModelCombobox({ choices, model, disabled, quiet, onSelect }: WithChoice
       limit={RENDER_LIMIT}
       disabled={disabled}
       value={selected}
-      isItemEqualToValue={(left: ModelChoice, right: ModelChoice) => left.model.id === right.model.id}
+      isItemEqualToValue={(left: ModelChoice, right: ModelChoice) => keyOf(left) === keyOf(right)}
       itemToStringLabel={(choice: ModelChoice) => modelLabel(choice.model)}
-      itemToStringValue={(choice: ModelChoice) => choice.model.id}
+      itemToStringValue={keyOf}
       onValueChange={(value) => {
         const choice = value as ModelChoice | null;
-        if (choice) onSelect(choice.model.id);
+        if (choice && !choice.problem) onSelect(choice.model.id, choice.backend);
       }}
     >
       {/*
@@ -150,7 +162,7 @@ function ModelCombobox({ choices, model, disabled, quiet, onSelect }: WithChoice
         }
       >
         <span className="min-w-0 truncate">
-          <ComboboxValue>{(choice: ModelChoice | null) => modelLabel(choice?.model ?? model)}</ComboboxValue>
+          <ComboboxValue>{(choice: ModelChoice | null) => modelLabel(choice?.model ?? model, backend)}</ComboboxValue>
         </span>
       </ComboboxTrigger>
       <ComboboxContent>
@@ -167,7 +179,7 @@ function ModelCombobox({ choices, model, disabled, quiet, onSelect }: WithChoice
               <ComboboxLabel>{group.provider}</ComboboxLabel>
               <ComboboxCollection>
                 {(choice: ModelChoice) => (
-                  <ComboboxItem key={choice.model.id} value={choice}>
+                  <ComboboxItem key={keyOf(choice)} value={choice} disabled={!!choice.problem} title={choice.problem}>
                     {modelLabel(choice.model)}
                   </ComboboxItem>
                 )}
@@ -259,6 +271,6 @@ function groupByProvider(choices: ModelChoice[]): ProviderGroup[] {
   return groups;
 }
 
-function modelLabel(model: ModelInfo | undefined): string {
-  return model?.label ?? model?.id ?? "model";
+function modelLabel(model: ModelInfo | undefined, backend?: string): string {
+  return model?.label ?? model?.id ?? backend ?? "model";
 }

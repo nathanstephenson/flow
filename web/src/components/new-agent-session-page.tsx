@@ -7,6 +7,7 @@ import type { Project } from "../../../src/protocol/projects.ts";
 import { resolveDefaultBackend } from "../../../src/protocol/settings.ts";
 import type { WorkflowExecutionView, WorkflowRuntimeStatus } from "../../../src/protocol/workflow-executions.ts";
 import type { Json, WorkflowDefinition } from "../../../src/protocol/workflows.ts";
+import { backendModelChoices } from "@client/model-choices.ts";
 import { sessionLabel } from "@client/session-label.ts";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useBranches } from "@/branches.ts";
@@ -135,6 +136,7 @@ export function NewAgentSessionPage({
 
   const { catalogue: models, loading: modelsLoading, problem: modelsProblem, refresh: refreshModels } = useModelCatalogue();
   const backendModels = models?.find((entry) => entry.backend === backend);
+  const modelChoices = useMemo(() => backendModelChoices(models ?? []), [models]);
   const model =
     backendModels?.models.find((candidate) => candidate.id === chosenModel) ??
     preselectedModel(models, config.providers?.defaults, backend);
@@ -247,7 +249,14 @@ export function NewAgentSessionPage({
   const actions = useMemo<ComposerActions>(
     () => ({
       send,
-      setModel: (modelId) => {
+      setModel: (modelId, chosen) => {
+        if (chosen !== undefined && chosen !== backend) {
+          setBackend(chosen);
+          setPermissionMode(undefined);
+          setEffort(undefined);
+          setChosenModel(modelId);
+          return;
+        }
         setChosenModel(modelId);
         const levels = backendModels?.models.find((candidate) => candidate.id === modelId)?.effortLevels ?? [];
         setEffort((current) => current && levels.includes(current) ? current : undefined);
@@ -266,7 +275,7 @@ export function NewAgentSessionPage({
       },
       listSkills,
     }),
-    [backendModels, branches, inWorktree, listSkills, run, scope, send],
+    [backend, backendModels, branches, inWorktree, listSkills, run, scope, send],
   );
 
   const definitions = useWorkflowResource<{ workflows: WorkflowDefinition[] }>("/api/workflows", 10_000);
@@ -409,28 +418,9 @@ export function NewAgentSessionPage({
           }}
           className="contents"
         >
-          {projects.length === 0 && projectRoot === undefined ? null : (
+          {targets.length === 0 || (projects.length === 0 && projectRoot === undefined) ? null : (
             <div className="flex items-center justify-center gap-2">
-              <Select
-                value={backend}
-                onValueChange={(value) => {
-                  if (typeof value !== "string") return;
-                  setBackend(value);
-                  setPermissionMode(undefined);
-                  setChosenModel(undefined);
-                  setEffort(undefined);
-                }}
-              >
-                <SelectTrigger aria-label="Backend" size="sm" className={cn(QUIET_TRIGGER, "w-auto")}>
-                  <SelectValue>{() => backend}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {config.backends.map((name) => (
-                    <SelectItem key={name} value={name}>{name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {targets.length === 0 ? null : <ParentPicker targets={targets} parent={parent} onPick={setParentId} />}
+              <ParentPicker targets={targets} parent={parent} onPick={setParentId} />
             </div>
           )}
 
@@ -481,7 +471,7 @@ export function NewAgentSessionPage({
                     floating={false}
                     unavailable={problem?.label ?? (scope === undefined ? "Choose a Project to start" : undefined)}
                     placeholder="Describe a task"
-                    controls={{ branches: false }}
+                    controls={{ branches: false, modelChoices }}
                     footer={where(projectField)}
                     drafts={drafts}
                     authorisingSummary={undefined}
@@ -547,7 +537,7 @@ export function NewAgentSessionPage({
                     </>
                   )}
                   <div className="overflow-hidden rounded-xl border bg-background">
-                    <TurnStrip chrome={chrome} actions={actions} permissions={false} branches={false} />
+                    <TurnStrip chrome={chrome} actions={actions} permissions={false} branches={false} modelChoices={modelChoices} />
                     <div className="flex flex-wrap items-center gap-1 border-t border-border/40 bg-muted/40 px-2 py-1">{where()}</div>
                   </div>
                 </TabsContent>
