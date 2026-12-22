@@ -152,3 +152,30 @@ export function chainSummary(calls: readonly Tool[]): { actions: string; failed:
     lastFailed: calls.at(-1)?.status === "error",
   };
 }
+
+function field(input: unknown, key: string): string | undefined {
+  if (input === null || typeof input !== "object") return undefined;
+  const value = (input as Record<string, unknown>)[key];
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/** The one line a reader wants from a call's input, where the tool is known well enough to pick it. */
+export function toolHead(entry: Tool): string | undefined {
+  const input = entry.input;
+  switch (toolKind(entry.name, entry)) {
+    case "shell": {
+      const command = field(input, "command");
+      return command === undefined ? undefined : `$ ${command}`;
+    }
+    case "read":
+      return field(input, "file_path") ?? field(input, "path");
+    case "search":
+    case "list": {
+      const pattern = field(input, "pattern");
+      const path = field(input, "path");
+      return pattern === undefined ? undefined : path === undefined ? pattern : `${pattern} in ${path}`;
+    }
+    default:
+      return undefined;
+  }
+}
