@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ChangesView, DiffExcerpt, GitChanges as Changes, GitDiff, TourView } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
 import { Checkbox } from "@/components/ui/checkbox.tsx";
@@ -17,12 +18,14 @@ type Props = {
   revision: string;
   view: ChangesView;
   branch?: boolean;
+  changed?: number | undefined;
+  footer?: HTMLElement | null;
   onViewChange: (view: ChangesView) => void;
   onCommitted: (commit: string) => void;
   diffTarget?: DiffExcerpt | undefined;
 };
 
-export function GitChanges({ sessionId, revision, view, branch = true, onViewChange, onCommitted, diffTarget }: Props) {
+export function GitChanges({ sessionId, revision, view, branch = true, changed, footer, onViewChange, onCommitted, diffTarget }: Props) {
   const { connection } = useHost();
   const [read, setRead] = useState<{ view: ChangesView; changes: Changes }>();
   const changes = read?.view === view ? read.changes : undefined;
@@ -32,6 +35,7 @@ export function GitChanges({ sessionId, revision, view, branch = true, onViewCha
   const [error, setError] = useState("");
   const [branchView, setBranchView] = useState<BranchView>("diff");
   const [target, setTarget] = useState<DiffExcerpt>();
+  const [branchFiles, setBranchFiles] = useState<number>();
 
   function showBranchView(value: BranchView, excerpt?: DiffExcerpt) {
     setTarget(excerpt);
@@ -60,6 +64,7 @@ export function GitChanges({ sessionId, revision, view, branch = true, onViewCha
         if (cancelled) return;
         const listed = (path: string) => value.files.some(file => file.path === path);
         setRead({ view, changes: value });
+        if (view === "branch") setBranchFiles(value.files.length);
         setError("");
         if (view === "uncommitted") setExcluded(current => current.filter(listed));
       },
@@ -70,26 +75,28 @@ export function GitChanges({ sessionId, revision, view, branch = true, onViewCha
 
   return (
     <section aria-label="Changes" className="min-w-0 space-y-3">
-      {branch ? <Tabs
-        value={view}
-        onValueChange={(value: ChangesView) => {
-          onViewChange(value);
-          setError("");
-        }}
-      >
-        <TabsList aria-label="Change views">
-          <TabsTrigger value="uncommitted">Uncommitted</TabsTrigger>
-          <TabsTrigger value="branch">Branch</TabsTrigger>
-        </TabsList>
-      </Tabs> : null}
-      {view === "branch" ? (
-        <Tabs value={branchView} onValueChange={(value: BranchView) => showBranchView(value)}>
-          <TabsList aria-label="Branch views">
-            <TabsTrigger value="diff">Diff</TabsTrigger>
-            <TabsTrigger value="tour">Tour</TabsTrigger>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {branch ? <Tabs
+          value={view}
+          onValueChange={(value: ChangesView) => {
+            onViewChange(value);
+            setError("");
+          }}
+        >
+          <TabsList aria-label="Change views">
+            <TabsTrigger value="uncommitted" className="h-6 gap-1.5 px-2 text-xs">Uncommitted{changed ? <Count value={changed} /> : null}</TabsTrigger>
+            <TabsTrigger value="branch" className="h-6 gap-1.5 px-2 text-xs">Branch{branchFiles ? <Count value={branchFiles} /> : null}</TabsTrigger>
           </TabsList>
-        </Tabs>
-      ) : null}
+        </Tabs> : null}
+        {view === "branch" ? (
+          <Tabs value={branchView} onValueChange={(value: BranchView) => showBranchView(value)}>
+            <TabsList aria-label="Branch views">
+              <TabsTrigger value="diff" className="h-6 px-2 text-xs">Diff</TabsTrigger>
+              <TabsTrigger value="tour" className="h-6 px-2 text-xs">Tour</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        ) : null}
+      </div>
       {view === "branch" && branchView === "tour" ? <TourPane key={sessionId} target={{ sessionId }} onOpenDiff={(excerpt) => showBranchView("diff", excerpt)} /> : error ? <p role="status" className="text-muted-foreground">{error}</p> : !changes ? <p>Reading changes…</p> : <>
         {changes.base ? <p className="text-xs text-muted-foreground">Changes since {changes.base}.</p> : null}
         {changes.commits.length > 0 ? <ul aria-label="Branch commits" className="space-y-0.5 font-mono text-xs">{changes.commits.map(commit => <li key={commit} className="truncate">{commit}</li>)}</ul> : null}
@@ -107,7 +114,7 @@ export function GitChanges({ sessionId, revision, view, branch = true, onViewCha
             ) : undefined}
           />
         )}
-        {view === "uncommitted" && changes.fingerprint && changes.files.length > 0 ? (
+        {view === "uncommitted" && changes.fingerprint && changes.files.length > 0 && footer ? createPortal(
           <GitCommitForm
             sessionId={sessionId}
             paths={changes.files.map(file => file.path).filter(path => !excluded.includes(path))}
@@ -120,11 +127,16 @@ export function GitChanges({ sessionId, revision, view, branch = true, onViewCha
             onMessage={setMessage}
             onBranchName={setBranchName}
             onCommitted={(commit) => { setExcluded([]); onCommitted(commit); }}
-          />
+          />,
+          footer,
         ) : null}
       </>}
     </section>
   );
+}
+
+function Count({ value }: { value: number }) {
+  return <span className="text-muted-foreground tabular-nums">{value}</span>;
 }
 
 function readBranchView(): BranchView {

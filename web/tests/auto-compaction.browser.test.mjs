@@ -45,11 +45,14 @@ describe("per-backend auto-compaction settings", () => {
       } else if (path === "/api/config" && request.method() === "PUT") {
         const patch = request.postDataJSON();
         patches.push(patch);
-        saved.providers.autoCompaction = patch.providers.autoCompaction.pi === null
-          ? undefined
-          : { pi: patch.providers.autoCompaction.pi };
-        saved.providers.compactionModels = patch.providers.compactionModels?.pi
-          ? { pi: patch.providers.compactionModels.pi } : undefined;
+        for (const [key, entries] of Object.entries(patch.providers)) {
+          const next = { ...saved.providers[key] };
+          for (const [backend, value] of Object.entries(entries)) {
+            if (value === null || value === "") delete next[backend];
+            else next[backend] = value;
+          }
+          saved.providers[key] = next;
+        }
         await route.fulfill({ contentType: "application/json", body: JSON.stringify({ providers: saved.providers }) });
       } else if (path === "/api/models") {
         await route.fulfill({ contentType: "application/json", body: JSON.stringify([{
@@ -65,16 +68,33 @@ describe("per-backend auto-compaction settings", () => {
   });
   afterEach(async () => { await page?.close(); });
 
-  it("saves without choosing a model, restores on remount, and clears the override", async () => {
+  async function savedPatch(action) {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === "PUT"),
+      action(),
+    ]);
+    return response.request().postDataJSON();
+  }
+
+  it("saves each change at once, restores on remount, and clears the override", async () => {
     const mode = page.getByRole("combobox", { name: "pi Auto-compaction mode" });
     assert.equal(await page.getByRole("combobox", { name: "pi Auto-compaction model" }).count(), 0);
     await mode.click();
-    await page.getByRole("option", { name: "Enabled with target" }).click();
-    await page.getByRole("spinbutton", { name: "pi Auto-compaction target percentage" }).fill("75");
+    assert.deepEqual(
+      await savedPatch(() => page.getByRole("option", { name: "Enabled with target" }).click()),
+      { providers: { autoCompaction: { pi: { mode: "enabled", targetPercent: 80 } } } },
+    );
+    const percent = page.getByRole("spinbutton", { name: "pi Auto-compaction target percentage" });
+    await percent.fill("75");
+    assert.deepEqual(
+      await savedPatch(() => percent.press("Enter")),
+      { providers: { autoCompaction: { pi: { mode: "enabled", targetPercent: 75 } } } },
+    );
     await page.getByRole("combobox", { name: "pi Compaction Model" }).click();
-    await page.getByRole("option", { name: "p/one" }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).last().click();
-    assert.deepEqual(patches.at(-1), { providers: { autoCompaction: { pi: { mode: "enabled", targetPercent: 75 } }, compactionModels: { pi: "p/one" } } });
+    assert.deepEqual(
+      await savedPatch(() => page.getByRole("option", { name: "p/one" }).click()),
+      { providers: { compactionModels: { pi: "p/one" } } },
+    );
     await page.reload();
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.locator("details summary").click();
@@ -82,12 +102,24 @@ describe("per-backend auto-compaction settings", () => {
     assert.equal(await page.getByRole("spinbutton", { name: "pi Auto-compaction target percentage" }).inputValue(), "75");
     assert.match(await page.getByRole("combobox", { name: "pi Compaction Model" }).textContent(), /p\/one/);
     await page.getByRole("combobox", { name: "pi Auto-compaction mode" }).click();
-    await page.getByRole("option", { name: "Use backend default" }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).last().click();
-    assert.deepEqual(patches.at(-1), { providers: { autoCompaction: { pi: null }, compactionModels: { pi: "p/one" } } });
+    assert.deepEqual(
+      await savedPatch(() => page.getByRole("option", { name: "Use backend default" }).click()),
+      { providers: { autoCompaction: { pi: null } } },
+    );
     await page.getByRole("combobox", { name: "pi Compaction Model" }).click();
-    await page.getByRole("option", { name: "Use current model" }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).last().click();
-    assert.deepEqual(patches.at(-1), { providers: { autoCompaction: { pi: null }, compactionModels: { pi: "" } } });
+    assert.deepEqual(
+      await savedPatch(() => page.getByRole("option", { name: "Use current model" }).click()),
+      { providers: { compactionModels: { pi: "" } } },
+    );
+  });
+
+  it("refuses a target outside 1 to 99 without saving", async () => {
+    await page.getByRole("combobox", { name: "pi Auto-compaction mode" }).click();
+    await savedPatch(() => page.getByRole("option", { name: "Enabled with target" }).click());
+    const percent = page.getByRole("spinbutton", { name: "pi Auto-compaction target percentage" });
+    await percent.fill("150");
+    await percent.press("Enter");
+    await page.getByText("Enter an integer from 1 to 99.").waitFor();
+    assert.equal(patches.length, 1);
   });
 });

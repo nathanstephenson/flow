@@ -118,6 +118,7 @@ describe("New Agent Session tabs integration", () => {
       if (name === "@/models.ts") return { useModelCatalogue: () => ({ catalogue: undefined }) };
       if (name === "@/skills.ts") return { useScopeSkills: () => async () => [] };
       if (name === "@/presentation/default-model.ts") return { preselectedModel: () => undefined };
+      if (name === "@client/model-choices.ts") return { backendModelChoices: () => [] };
       if (name === "@/presentation/new-agent-session.ts") {
         return {
           createCommandFor: () => ({ type: "create" }),
@@ -138,7 +139,11 @@ describe("New Agent Session tabs integration", () => {
       if (name === "@/components/workflow-editors.tsx") return { initialValue: () => ({}), ValueEditor: "ValueEditor" };
       if (name === "@/lib/quiet-trigger.ts") return { QUIET_TRIGGER: "quiet" };
       if (name === "@/lib/utils.ts") return { cn: (...values: string[]) => values.filter(Boolean).join(" ") };
-      if (name === "@/components/import-conversations.tsx") return { ImportConversations: "ImportConversations", importSourceLabel: String };
+      if (name === "@/components/import-conversations.tsx") return {
+          ImportConversations: "ImportConversations",
+          importSourceLabel: String,
+          useImportableConversations: () => ({ conversations: undefined, retry() {} }),
+        };
       if (name === "@/components/move-under-dialog.tsx") return { parentTargets: () => [], TargetItem: "TargetItem" };
       if (name.startsWith("@/components/")) return ui;
       return {};

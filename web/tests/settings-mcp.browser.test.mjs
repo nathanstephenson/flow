@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const stylesheets = (await readdir(`${root}/web/dist/assets`)).filter((file) => /^index-.*\.css$/.test(file));
+assert.ok(stylesheets.length > 0, "The product stylesheet must be built before browser checks");
 const bundle = await build({
   stdin: {
     contents: `
@@ -51,7 +54,11 @@ describe("MCP Settings", () => {
       let data;
       let status = 200;
       if (path === "/") {
-        await route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' });
+        await route.fulfill({ contentType: "text/html", body: `${stylesheets.map((file) => `<link rel="stylesheet" href="/assets/${file}">`).join("")}<div id="root"></div>` });
+        return;
+      }
+      if (path.startsWith("/assets/")) {
+        await route.fulfill({ path: `${root}/web/dist${path}` });
         return;
       }
       if (path === "/api/config") {
@@ -77,11 +84,13 @@ describe("MCP Settings", () => {
   afterEach(async () => { await page?.close(); });
 
   it("adds, edits, and deletes without a page refresh or losing saved connections", { timeout: 15_000 }, async () => {
+    await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("textbox", { name: "Name", exact: true }).fill("Local");
     await page.getByRole("textbox", { name: "Command", exact: true }).fill("example-mcp");
     await page.getByRole("button", { name: "Add connection", exact: true }).click();
     const row = page.getByRole("listitem").filter({ hasText: "Local" });
     await row.waitFor({ timeout: 3000 });
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 3000 });
     assert.equal(saved.mcp.length, 3);
     await row.getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByRole("textbox", { name: "Name", exact: true }).fill("Renamed");
@@ -91,6 +100,12 @@ describe("MCP Settings", () => {
     await renamed.getByRole("button", { name: "Delete", exact: true }).click();
     await renamed.waitFor({ state: "detached", timeout: 3000 });
     assert.deepEqual(saved.mcp.map((entry) => entry.id), ["one", "two"]);
+  });
+
+  it("saves the default flag from the row switch", { timeout: 15_000 }, async () => {
+    await page.getByRole("switch", { name: "Default for new Agent Sessions: two", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Default for new Agent Sessions: two"]')?.getAttribute("aria-checked") === "false");
+    assert.deepEqual(saved.mcp.map((entry) => entry.enabledByDefault), [true, false]);
   });
 
   it("shows Sign out only for a signed-in connection and resets it without a refresh", { timeout: 15_000 }, async () => {

@@ -1,3 +1,4 @@
+import { Download, Folder, GitMerge, Info, Server, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, useLayoutEffect } from "react";
 
 import type { IncomingAttachment } from "../../../src/protocol/attachments.ts";
@@ -6,6 +7,7 @@ import type { Project } from "../../../src/protocol/projects.ts";
 import { resolveDefaultBackend } from "../../../src/protocol/settings.ts";
 import type { WorkflowExecutionView, WorkflowRuntimeStatus } from "../../../src/protocol/workflow-executions.ts";
 import type { Json, WorkflowDefinition } from "../../../src/protocol/workflows.ts";
+import { backendModelChoices } from "@client/model-choices.ts";
 import { sessionLabel } from "@client/session-label.ts";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useBranches } from "@/branches.ts";
@@ -25,18 +27,17 @@ import { groupProjects, type ProjectGroup } from "@/presentation/projects.ts";
 import { workflowIssue } from "@/presentation/workflows.ts";
 import { retainWorkflowLaunch } from "@/workflow-launch.ts";
 import { Composer } from "@/components/composer.tsx";
-import { ImportConversations } from "@/components/import-conversations.tsx";
+import { ImportConversations, importSourceLabel, useImportableConversations } from "@/components/import-conversations.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { initialValue, ValueEditor } from "@/components/workflow-editors.tsx";
 import { workflowApi, useWorkflowResource } from "@/components/workflow-api.ts";
-import { TurnStrip } from "@/components/turn-strip.tsx";
+import { BranchPicker, TurnStrip } from "@/components/turn-strip.tsx";
 import { parentTargets, TargetItem, type Target } from "@/components/move-under-dialog.tsx";
 import type { Chrome } from "@/store/contract.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import {
   Combobox,
   ComboboxCollection,
@@ -133,6 +134,7 @@ export function NewAgentSessionPage({
 
   const { catalogue: models, loading: modelsLoading, problem: modelsProblem, refresh: refreshModels } = useModelCatalogue();
   const backendModels = models?.find((entry) => entry.backend === backend);
+  const modelChoices = useMemo(() => backendModelChoices(models ?? []), [models]);
   const model =
     backendModels?.models.find((candidate) => candidate.id === chosenModel) ??
     preselectedModel(models, config.providers?.defaults, backend);
@@ -151,6 +153,10 @@ export function NewAgentSessionPage({
       : `Saved Default Effort “${savedDefaultEffort}” is invalid because ${model?.label ?? model?.id} has no Effort control. Clear it in Provider Settings.`
     : undefined;
   const capabilityProblem = discoveryProblem ?? defaultEffortProblem;
+  const problem = backend === ""
+    ? { label: "No backend", detail: "This Session Host advertises no backend." }
+    : capabilityProblem === undefined ? undefined
+      : { label: modelsLoading ? "Checking models…" : discoveryProblem ? "Models unavailable" : "Saved Effort unsupported", detail: capabilityProblem };
   const command = createCommandFor({
     scope: scope ?? "",
     backend,
@@ -241,7 +247,14 @@ export function NewAgentSessionPage({
   const actions = useMemo<ComposerActions>(
     () => ({
       send,
-      setModel: (modelId) => {
+      setModel: (modelId, chosen) => {
+        if (chosen !== undefined && chosen !== backend) {
+          setBackend(chosen);
+          setPermissionMode(undefined);
+          setEffort(undefined);
+          setChosenModel(modelId);
+          return;
+        }
         setChosenModel(modelId);
         const levels = backendModels?.models.find((candidate) => candidate.id === modelId)?.effortLevels ?? [];
         setEffort((current) => current && levels.includes(current) ? current : undefined);
@@ -260,7 +273,7 @@ export function NewAgentSessionPage({
       },
       listSkills,
     }),
-    [backendModels, branches, inWorktree, listSkills, run, scope, send],
+    [backend, backendModels, branches, inWorktree, listSkills, run, scope, send],
   );
 
   const definitions = useWorkflowResource<{ workflows: WorkflowDefinition[] }>("/api/workflows", 10_000);
@@ -348,7 +361,68 @@ export function NewAgentSessionPage({
     if (projectPath !== undefined) drafts.setScope(projectPath);
   }, [drafts, projectPath]);
 
+  const imports = useImportableConversations(backend, backend === "" ? undefined : scope);
+  const [importing, setImporting] = useState(false);
+  const mcpChanged = (config.mcp ?? []).some((connection) => (mcpChoices[connection.id] ?? connection.enabledByDefault) !== connection.enabledByDefault);
+  const importable = imports.conversations === null || !!imports.conversations?.length;
+  const extras = targets.length === 0 && (config.mcp ?? []).length === 0 && !importable ? undefined : (
+    <>
+      {targets.length === 0 ? null : (
+        <div className="flex items-center justify-between gap-3 pl-3.5 pr-1 text-sm">
+          <span className="flex items-center gap-1.5"><Users aria-hidden className="size-4" />Parent</span>
+          <ParentPicker targets={targets} parent={parent} onPick={setParentId} />
+        </div>
+      )}
+      {(config.mcp ?? []).map((connection) => (
+        <label key={connection.id} className="flex items-center justify-between gap-3 py-1 pl-3.5 pr-2.5 text-sm">
+          <span className="flex min-w-0 items-center gap-1.5"><Server aria-hidden className="size-4 shrink-0" /><span className="truncate">{connection.name}</span></span>
+          <Switch
+            checked={mcpChoices[connection.id] ?? connection.enabledByDefault}
+            onCheckedChange={(checked) => setMcpChoices((choices) => ({ ...choices, [connection.id]: checked }))}
+          />
+        </label>
+      ))}
+      {!importable ? null : (
+        <Button type="button" variant="ghost" size="sm" className="justify-start" onClick={() => setImporting(true)}>
+          <Download aria-hidden />
+          Import from {importSourceLabel(backend)}…
+        </Button>
+      )}
+    </>
+  );
   const groups = groupProjects(projectRoot === undefined ? projects : [READ_ONLY_ROOT, ...projects]);
+  const where = (fieldRef?: RefObject<HTMLLabelElement | null>) => (
+    <>
+      <ProjectPicker
+        fieldRef={fieldRef}
+        groups={groups}
+        projects={projects}
+        project={readOnly ? READ_ONLY_ROOT : project}
+        onPick={(picked) => {
+          setProjectPath(picked.path);
+          setCutFrom(undefined);
+          setInWorktree(false);
+        }}
+      />
+      {chrome.branch ? <BranchPicker chrome={chrome} actions={actions} disabled={false} /> : null}
+      {repository && config.git !== false && !alwaysWorktree ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button variant="ghost" size="sm" className={cn(QUIET_TRIGGER, "px-1.5", inWorktree && "bg-accent text-foreground hover:bg-accent")} aria-pressed={inWorktree} />}
+            onClick={() => setInWorktree(!inWorktree)}
+          >
+            <GitMerge aria-hidden className="size-3.5" />
+            Worktree
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm">
+            {inWorktree
+              ? `Own checkout, cut from ${base || "the current branch"}. Removed when this Agent Session is reaped, if nothing is uncommitted.`
+              : `Off: shares ${project?.name ?? "the Project"}'s checkout, so a branch change moves it for everyone there.`}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+    </>
+  );
 
   return (
     <div
@@ -371,45 +445,9 @@ export function NewAgentSessionPage({
           }}
           className="contents"
         >
-          {projects.length === 0 && projectRoot === undefined ? null : (
-            <div className="flex items-center justify-center gap-2">
-              <Select
-                value={backend}
-                onValueChange={(value) => {
-                  if (typeof value !== "string") return;
-                  setBackend(value);
-                  setPermissionMode(undefined);
-                  setChosenModel(undefined);
-                  setEffort(undefined);
-                }}
-              >
-                <SelectTrigger aria-label="Backend" size="sm" className={cn(QUIET_TRIGGER, "w-auto")}>
-                  <SelectValue>{() => backend}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {config.backends.map((name) => (
-                    <SelectItem key={name} value={name}>{name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <ProjectPicker
-                fieldRef={projectField}
-                groups={groups}
-                projects={projects}
-                project={readOnly ? READ_ONLY_ROOT : project}
-                onPick={(picked) => {
-                  setProjectPath(picked.path);
-                  setCutFrom(undefined);
-                  setInWorktree(false);
-                }}
-              />
-              {targets.length === 0 ? null : <ParentPicker targets={targets} parent={parent} onPick={setParentId} />}
-            </div>
-          )}
-
-          <TabsList aria-label="New Agent Session mode" className="flex w-full">
+          <TabsList aria-label="New Agent Session mode" className="mx-auto">
             {(["chat", "workflow"] as const).map((mode) => (
-              <TabsTrigger key={mode} value={mode} className="h-8 min-w-0 flex-1">
+              <TabsTrigger key={mode} value={mode} className="px-3">
                 {mode === "chat" ? "Chat" : "Workflow"}
               </TabsTrigger>
             ))}
@@ -431,9 +469,15 @@ export function NewAgentSessionPage({
                   Isolation cannot enforce read-only here. Flow removes write tools, but this is not a boundary.
                 </p>
               ) : null}
-              {capabilityProblem ? (
-                <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-                  <span>{capabilityProblem}</span>
+              {problem ? (
+                <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground" role="status">
+                  <Tooltip>
+                    <TooltipTrigger className="flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:text-foreground">
+                      <Info aria-hidden className="size-3.5" />
+                      {problem.label}
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-sm [overflow-wrap:anywhere]">{problem.detail}</TooltipContent>
+                  </Tooltip>
                   {!modelsLoading && discoveryProblem ? (
                     <Button size="sm" variant="ghost" onClick={() => void refreshModels()}>Check again</Button>
                   ) : null}
@@ -446,14 +490,26 @@ export function NewAgentSessionPage({
                     chrome={chrome}
                     actions={actions}
                     floating={false}
-                    unavailable={backend === "" ? "This Session Host advertises no backend" : capabilityProblem}
-                    placeholder="What should it work on? Enter starts the Agent Session."
+                    unavailable={problem?.label ?? (scope === undefined ? "Choose a Project to start" : undefined)}
+                    placeholder="Describe a task"
+                    controls={{ branches: false, modelChoices }}
+                    footer={where(projectField)}
+                    extras={extras}
+                    extrasChanged={parent !== undefined || mcpChanged}
                     drafts={drafts}
                     authorisingSummary={undefined}
                   />
-                  {/* Beside the composer rather than a tab of its own: an import is another way to start a chat. */}
-                  {backend === "" ? null : (
-                    <ImportConversations backend={backend} scope={scope} projectName={project?.name} onImported={(id) => onCreated(id)} />
+                  {imports.conversations === undefined ? null : (
+                    <ImportConversations
+                      backend={backend}
+                      scope={scope}
+                      projectName={project?.name}
+                      conversations={imports.conversations}
+                      onRetry={imports.retry}
+                      open={importing}
+                      onOpenChange={setImporting}
+                      onImported={(id) => onCreated(id)}
+                    />
                   )}
                 </TabsContent>
                 <TabsContent value="workflow" keepMounted hidden={false} className="col-start-1 row-start-1 grid content-start gap-3 data-hidden:invisible">
@@ -512,53 +568,12 @@ export function NewAgentSessionPage({
                     </>
                   )}
                   <div className="overflow-hidden rounded-xl border bg-background">
-                    <TurnStrip chrome={chrome} actions={actions} permissions={false} />
+                    <TurnStrip chrome={chrome} actions={actions} permissions={false} branches={false} modelChoices={modelChoices} />
+                    <div className="flex flex-wrap items-center gap-1 border-t border-border/40 bg-muted/40 px-2 py-1">{where()}</div>
                   </div>
                 </TabsContent>
               </div>
 
-              {(config.mcp ?? []).length > 0 && (
-                <Accordion>
-                  <AccordionItem value="mcp">
-                    <AccordionTrigger>
-                      MCP connections
-                      <Badge variant="secondary" aria-label={`${mcpConnectionIds.length} enabled`}>{mcpConnectionIds.length}</Badge>
-                    </AccordionTrigger>
-                    <AccordionContent className="flex flex-col gap-3">
-                      {config.mcp!.map((connection) => (
-                        <label key={connection.id} className="flex items-center justify-between gap-3 text-sm">
-                          {connection.name}
-                          <Switch
-                            checked={mcpChoices[connection.id] ?? connection.enabledByDefault}
-                            onCheckedChange={(checked) => setMcpChoices((choices) => ({ ...choices, [connection.id]: checked }))}
-                          />
-                        </label>
-                      ))}
-                    </AccordionContent>
-                  </AccordionItem>
-                </Accordion>
-              )}
-
-              {repository && config.git !== false && !alwaysWorktree ? (
-                <div className="flex flex-col gap-1">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={inWorktree}
-                      onChange={(event) => setInWorktree(event.target.checked)}
-                    />
-                    <span className="text-sm font-medium">Start in a new worktree</span>
-                  </label>
-                  <span className="text-xs text-muted-foreground">
-                    {inWorktree ? (
-                      <>The branch above is what it will be cut from; a name is chosen for you. The worktree is kept by the Session Host and removed when this Agent Session is reaped, but only if nothing is uncommitted.</>
-                    ) : (
-                      <>This Agent Session shares {project?.name ?? "the Project"}&rsquo;s checkout, so choosing a branch above moves it — for anything else already working there too. A worktree gives this one its own.</>
-                    )}
-                  </span>
-                </div>
-              ) : null}
               {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
             </>
           )}
@@ -597,6 +612,7 @@ export function ProjectPicker({
         }}
       >
         <ComboboxTrigger aria-label="Project" render={<Button variant="ghost" size="sm" className={cn(QUIET_TRIGGER, "w-auto")} />}>
+          <Folder aria-hidden className="size-3.5" />
           <ComboboxValue>
             {(picked: Project | null) => picked === null
               ? <span className="text-muted-foreground">Choose a Project</span>

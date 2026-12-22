@@ -67,12 +67,19 @@ const bundle = await build({
 describe("web Effort controls", () => {
   let browser;
   let page;
-  let savedSettings;
-  let resolveSavedSettings;
+  let saved;
   before(async () => { browser = await chromium.launch({ headless: true }); });
   after(async () => { await browser?.close(); });
   beforeEach(async () => {
-    savedSettings = new Promise((resolve) => { resolveSavedSettings = resolve; });
+    saved = {
+      scope: '/tmp/project',
+      backends: ['pi'],
+      providers: {
+        defaultBackend: 'pi',
+        defaults: { pi: 'full' },
+        efforts: { pi: 'high' },
+      },
+    };
     page = await browser.newPage();
     await page.route('http://flow.test/**', async (route) => {
       const request = route.request();
@@ -80,24 +87,14 @@ describe("web Effort controls", () => {
       if (url.pathname === '/') {
         await route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' });
       } else if (url.pathname === '/api/config' && request.method() === 'GET') {
-        await route.fulfill({
-          contentType: 'application/json',
-          body: JSON.stringify({
-            scope: '/tmp/project',
-            backends: ['pi'],
-            providers: {
-              defaultBackend: 'pi',
-              defaults: { pi: 'full' },
-              efforts: { pi: 'high' },
-            },
-          }),
-        });
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify(saved) });
       } else if (url.pathname === '/api/config' && request.method() === 'PUT') {
-        const patch = request.postDataJSON();
-        resolveSavedSettings(patch);
+        for (const [key, entries] of Object.entries(request.postDataJSON().providers)) {
+          saved.providers[key] = { ...saved.providers[key], ...entries };
+        }
         await route.fulfill({
           contentType: 'application/json',
-          body: JSON.stringify({ providers: patch.providers }),
+          body: JSON.stringify({ providers: saved.providers }),
         });
       } else if (url.pathname === '/api/models') {
         await route.fulfill({
@@ -120,6 +117,14 @@ describe("web Effort controls", () => {
     await page.getByRole('main', { name: 'Effort control fixtures' }).waitFor();
   });
   afterEach(async () => { await page?.close(); });
+
+  async function savedPatch(action) {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === 'PUT'),
+      action(),
+    ]);
+    return response.request().postDataJSON();
+  }
 
   it("constrains the Agent Session composer to complete confirmed levels", async () => {
     const section = page.getByRole('region', { name: 'Agent Session composer' });
@@ -149,23 +154,24 @@ describe("web Effort controls", () => {
     assert.match(await effort.textContent(), /high/);
 
     await card.getByRole('combobox', { name: 'pi Default Model' }).click();
-    await page.getByRole('option', { name: 'test / Restricted' }).click();
+    assert.deepEqual(
+      await savedPatch(() => page.getByRole('option', { name: 'test / Restricted' }).click()),
+      { providers: { defaults: { pi: 'restricted' } } },
+    );
 
     assert.match(await effort.textContent(), /high/);
     assert.equal(await effort.getAttribute('aria-invalid'), 'true');
     await card.getByText('Saved Effort “high” is not confirmed for this model. Choose a supported level or use the backend default.').waitFor();
-    assert.equal(await card.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
-    assert.equal(await card.getByRole('button', { name: 'Discard', exact: true }).isEnabled(), true);
 
     await effort.click();
     const invalid = page.getByRole('option', { name: 'high (saved — unsupported)' });
     assert.equal(await invalid.getAttribute('aria-disabled'), 'true');
     assert.deepEqual(await page.getByRole('option').allTextContents(), ['Use backend default', 'high (saved — unsupported)', 'low']);
-    await page.getByRole('option', { name: 'low', exact: true }).click();
-    const save = card.getByRole('button', { name: 'Save', exact: true });
-    assert.equal(await save.isEnabled(), true);
-    await save.click();
-    assert.equal((await savedSettings).providers.efforts.pi, 'low');
+    assert.deepEqual(
+      await savedPatch(() => page.getByRole('option', { name: 'low', exact: true }).click()),
+      { providers: { efforts: { pi: 'low' } } },
+    );
+    assert.equal(await effort.getAttribute('aria-invalid'), null);
   });
 
   it("preserves Default Effort when Provider Settings switches to a no-control model", async () => {
@@ -175,20 +181,17 @@ describe("web Effort controls", () => {
     await card.getByRole('combobox', { name: 'pi Default Effort' }).waitFor();
 
     await card.getByRole('combobox', { name: 'pi Default Model' }).click();
-    await page.getByRole('option', { name: 'test / Plain' }).click();
+    await savedPatch(() => page.getByRole('option', { name: 'test / Plain' }).click());
 
     assert.equal(await card.getByRole('combobox', { name: 'pi Default Effort' }).count(), 0);
     await card.getByText('high (saved — unsupported)', { exact: true }).waitFor();
     await card.getByText('Saved Effort “high” is invalid because this model has no Effort control. Use the backend default.').waitFor();
-    assert.equal(await card.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
-    assert.equal(await card.getByRole('button', { name: 'Discard', exact: true }).isEnabled(), true);
 
-    await card.getByRole('button', { name: 'Use backend default', exact: true }).click();
+    assert.deepEqual(
+      await savedPatch(() => card.getByRole('button', { name: 'Use backend default', exact: true }).click()),
+      { providers: { efforts: { pi: '' } } },
+    );
     await card.getByText('This model has no Effort control.').waitFor();
-    const save = card.getByRole('button', { name: 'Save', exact: true });
-    assert.equal(await save.isEnabled(), true);
-    await save.click();
-    assert.equal((await savedSettings).providers.efforts.pi, '');
   });
 
   it("uses only the workflow model's restricted confirmed set", async () => {

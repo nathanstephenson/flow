@@ -1,5 +1,8 @@
+import { FileText } from "lucide-react";
+
 import { useArtifactList } from "@/artifacts.ts";
 import { ArtifactListRow, ArtifactViewer } from "@/components/artifact-viewer.tsx";
+import { PaneEmpty } from "@/components/pane-empty.tsx";
 
 /**
  * The Artifacts of one Agent Session, as the body of a Dock tab: a list, and one Artifact's viewer.
@@ -39,11 +42,7 @@ export function ArtifactsPane({
   if (error) return <p className="p-4 text-sm text-destructive">{error}</p>;
   if (artifacts === undefined) return <div className="min-h-0 flex-1" />;
   if (artifacts.length === 0) {
-    return (
-      <p className="flex min-h-0 items-center justify-center p-4 text-center text-sm text-muted-foreground">
-        No Artifacts yet. They appear here when the agent shows you an HTML document.
-      </p>
-    );
+    return <PaneEmpty icon={FileText}>No Artifacts</PaneEmpty>;
   }
   return (
     <div className="min-h-0 flex-1 overflow-auto p-2">

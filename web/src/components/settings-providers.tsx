@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
 import type {
   BackendModels,
   EffortLevel,
-  AgentPermissionMode,
 } from "../../../src/protocol/events.ts";
 import {
   resolveDefaultBackend,
   type Settings,
+  type SettingsPatch,
   type AutoCompaction,
   type BackendRuntimeName,
   type BackendRuntimeStatus,
@@ -18,9 +18,11 @@ import { useHost } from "@/host.tsx";
 import { useModelCatalogue } from "@/models.ts";
 import { runtimeUpdate } from "@/presentation/backend-runtime.ts";
 import {
-  SaveRow,
-  SettingsFact,
-  SettingsGroup,
+  CommitInput,
+  InfoButton,
+  ResetButton,
+  SettingsRow,
+  SettingsRows,
   useSaveSettings,
 } from "@/components/settings-parts.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
@@ -38,6 +40,8 @@ import { PermissionModeSelect } from "@/components/permission-mode-select.tsx";
 import { ConfiguredEffortSelect } from "@/components/effort-select.tsx";
 
 const UNSET = "__unset__";
+
+type ProvidersPatch = NonNullable<SettingsPatch["providers"]>;
 
 export function ProvidersSettings() {
   const { config } = useHost();
@@ -68,7 +72,7 @@ export function ProvidersSettings() {
           />
         ))}
       </div>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <Button
           size="sm"
           variant="ghost"
@@ -77,9 +81,10 @@ export function ProvidersSettings() {
         >
           {loading ? "Checking models…" : "Check again"}
         </Button>
-        <span role={problem ? "alert" : undefined}>
-          {problem ?? "Refresh after connecting a Provider. Pi lists only models with authentication configured."}
-        </span>
+        <InfoButton label="Check again">
+          Refresh after you connect a Provider. Pi lists only models that have authentication.
+        </InfoButton>
+        {problem ? <span role="alert">{problem}</span> : null}
       </div>
     </>
   );
@@ -96,60 +101,51 @@ function DefaultBackendSettings({
   backends: string[];
   current: string;
 }) {
-  const { save, saving } = useSaveSettings();
-  const [value, setValue] = useState(current);
-  useEffect(() => setValue(current), [current]);
+  const { save } = useSaveSettings();
   const automatic = resolveDefaultBackend(backends);
   return (
-    <SettingsGroup
-      id="default-backend"
-      title="Default Backend"
-      description="Used by web and terminal for new Agent Sessions. An explicit backend choice takes precedence."
-    >
-      <Select
-        value={value || UNSET}
-        onValueChange={(next) => {
-          if (typeof next === "string") setValue(next === UNSET ? "" : next);
-        }}
+    <SettingsRows>
+      <SettingsRow
+        id="default-backend"
+        label="Default Backend"
+        hint="For new Agent Sessions."
+        info="Web and terminal use it. A Backend you choose for an Agent Session takes precedence."
       >
-        <SelectTrigger
-          className="w-full sm:max-w-sm"
-          aria-label="Default Backend"
+        <Select
+          value={current || UNSET}
+          onValueChange={(next) => {
+            if (typeof next !== "string") return;
+            void save(
+              { providers: { defaultBackend: next === UNSET ? "" : next } },
+              "Default Backend saved.",
+            );
+          }}
         >
-          <SelectValue>
-            {value
-              ? backendLabel(value)
-              : `Automatic${automatic ? ` — ${backendLabel(automatic)}` : ""}`}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={UNSET}>
-            Automatic{automatic ? ` — ${backendLabel(automatic)}` : ""}
-          </SelectItem>
-          {current && !backends.includes(current) ? (
-            <SelectItem value={current} disabled>
-              {current} (unavailable)
+          <SelectTrigger className="w-56" aria-label="Default Backend">
+            <SelectValue>
+              {current
+                ? backendLabel(current)
+                : `Automatic${automatic ? ` — ${backendLabel(automatic)}` : ""}`}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={UNSET}>
+              Automatic{automatic ? ` — ${backendLabel(automatic)}` : ""}
             </SelectItem>
-          ) : null}
-          {backends.map((backend) => (
-            <SelectItem key={backend} value={backend}>
-              {backendLabel(backend)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <SaveRow
-        dirty={value !== current}
-        saving={saving}
-        onReset={() => setValue(current)}
-        onSave={() =>
-          void save(
-            { providers: { defaultBackend: value } },
-            "Default Backend saved.",
-          )
-        }
-      />
-    </SettingsGroup>
+            {current && !backends.includes(current) ? (
+              <SelectItem value={current} disabled>
+                {current} (unavailable)
+              </SelectItem>
+            ) : null}
+            {backends.map((backend) => (
+              <SelectItem key={backend} value={backend}>
+                {backendLabel(backend)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </SettingsRow>
+    </SettingsRows>
   );
 }
 
@@ -170,46 +166,28 @@ function BackendSettings({
   discoveryProblem: string | undefined;
   onInstallationChanged: () => Promise<void>;
 }) {
+  const { save } = useSaveSettings();
+  const name = backendLabel(backend);
+  const update = (patch: ProvidersPatch, announced: string): Promise<boolean> =>
+    save({ providers: patch }, `${name} ${announced}`);
   const { config } = useHost();
-  const { save, saving } = useSaveSettings();
   const runtime = backend === "claude" || backend === "pi" ? backend : undefined;
   const runtimeStatus = runtime && config.backendRuntimeStatus?.[runtime];
   const legacy = providers?.summary;
   const summary =
     providers?.summaries?.[backend] ??
     (legacy?.backend === backend ? legacy : undefined);
-  const currentModel = providers?.defaults?.[backend] ?? "";
-  const currentEffort = providers?.efforts?.[backend] ?? "";
-  const currentPermissionMode = providers?.permissionModes?.[backend] ?? "";
-  const currentSummary = summary?.modelId ?? "";
-  const currentAutomatic = summary?.automatic ?? true;
-  const currentTourModel = providers?.tours?.[backend]?.modelId ?? "";
-  const currentTourEffort = providers?.tours?.[backend]?.effort ?? "";
-  const [model, setModel] = useState(currentModel);
-  const [effort, setEffort] = useState<EffortLevel | "">(currentEffort);
-  const [permissionMode, setPermissionMode] = useState<AgentPermissionMode | "">(currentPermissionMode);
-  const [summaryModel, setSummaryModel] = useState(currentSummary);
-  const [automatic, setAutomatic] = useState(currentAutomatic);
-  const [tourModel, setTourModel] = useState(currentTourModel);
-  const [tourEffort, setTourEffort] = useState<EffortLevel | "">(currentTourEffort);
-  function reset() {
-    setModel(currentModel);
-    setEffort(currentEffort);
-    setPermissionMode(currentPermissionMode);
-    setSummaryModel(currentSummary);
-    setAutomatic(currentAutomatic);
-    setTourModel(currentTourModel);
-    setTourEffort(currentTourEffort);
-  }
-  useEffect(reset, [
-    currentModel,
-    currentEffort,
-    currentPermissionMode,
-    currentSummary,
-    currentAutomatic,
-    currentTourModel,
-    currentTourEffort,
-  ]);
+  const model = providers?.defaults?.[backend] ?? "";
+  const effort = providers?.efforts?.[backend] ?? "";
+  const permissionMode = providers?.permissionModes?.[backend] ?? "";
+  const summaryModel = summary?.modelId ?? "";
+  const automatic = summary?.automatic ?? true;
+  const savedTour = providers?.tours?.[backend];
+  const [pendingTourModel, setPendingTourModel] = useState<string>();
+  const tourModel = pendingTourModel ?? savedTour?.modelId ?? "";
+  const tourEffort = pendingTourModel === undefined ? savedTour?.effort ?? "" : "";
+  const levelsOf = (id: string): EffortLevel[] =>
+    listing?.models.find((entry) => entry.id === id)?.effortLevels ?? [];
   const selected = listing?.models.find((entry) => entry.id === model);
   const levels = selected?.effortLevels ?? [];
   const effortProblem = loading
@@ -218,16 +196,38 @@ function BackendSettings({
       ?? (!model ? "Choose a model to confirm its Effort levels." : !selected ? "This model is unavailable; Effort support cannot be confirmed." : undefined);
   const noEffortControl = !!selected && levels.length === 0;
   const invalidEffort = !!effort && (!selected || !levels.includes(effort));
-  const tourLevels = listing?.models.find((entry) => entry.id === tourModel)?.effortLevels ?? [];
+  const tourLevels = levelsOf(tourModel);
   const invalidTour = !!tourModel && tourLevels.length > 0 && (!tourEffort || !tourLevels.includes(tourEffort));
-  const dirty =
-    model !== currentModel ||
-    effort !== currentEffort ||
-    permissionMode !== currentPermissionMode ||
-    summaryModel !== currentSummary ||
-    automatic !== currentAutomatic ||
-    tourModel !== currentTourModel ||
-    tourEffort !== currentTourEffort;
+
+  const saveTour = (modelId: string, level: EffortLevel): void => {
+    void update({ tours: { [backend]: { modelId, effort: level } } }, "Tour Model saved.").then((saved) => {
+      if (saved) setPendingTourModel(undefined);
+    });
+  };
+  const chooseTourModel = (next: string): void => {
+    if (!next) {
+      setPendingTourModel(undefined);
+      void update({ tours: { [backend]: null } }, "Tour Model cleared.");
+      return;
+    }
+    const nextLevels = levelsOf(next);
+    const kept = savedTour?.effort;
+    if (nextLevels.length === 0) saveTour(next, "off");
+    else if (kept && nextLevels.includes(kept)) saveTour(next, kept);
+    else setPendingTourModel(next);
+  };
+
+  const effortHint: ReactNode = invalidEffort ? (
+    <span className="text-destructive" role="status">
+      {noEffortControl
+        ? `Saved Effort “${effort}” is invalid because this model has no Effort control. Use the backend default.`
+        : `Saved Effort “${effort}” is not confirmed for this model. Choose a supported level or use the backend default.`}
+    </span>
+  ) : effortProblem && effortProblem !== (discoveryProblem ?? listing?.problem) ? (
+    <span role="status">{effortProblem}</span>
+  ) : noEffortControl ? (
+    "This model has no Effort control."
+  ) : undefined;
 
   return (
     <details
@@ -238,14 +238,11 @@ function BackendSettings({
       <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold">{backendLabel(backend)}</h2>
+            <h2 className="text-sm font-semibold">{name}</h2>
             {isDefault ? (
               <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 Default
               </span>
-            ) : null}
-            {dirty ? (
-              <span className="text-xs text-muted-foreground">Unsaved</span>
             ) : null}
           </div>
           <p className="mt-1 truncate text-xs text-muted-foreground">
@@ -259,135 +256,121 @@ function BackendSettings({
           aria-hidden
         />
       </summary>
-      <div className="flex flex-col gap-4 border-t p-4">
-        <p className="text-xs text-muted-foreground">
-          Model, effort and permission defaults apply to new Agent Sessions only.
-        </p>
-        <div className="grid gap-6 md:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-3">
-            <ModelField
-              label="Default Model"
-              backend={backend}
-              listing={listing}
-              loading={loading}
-              value={model}
-              placeholder="Use backend default"
-              onChange={setModel}
-            />
-            <div className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Default Effort</span>
-              {noEffortControl ? (
-                invalidEffort ? (
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm" aria-invalid="true">{effort} (saved — unsupported)</span>
-                    <Button size="sm" variant="outline" onClick={() => setEffort("")}>Use backend default</Button>
-                  </div>
-                ) : null
-              ) : (
-                <ConfiguredEffortSelect
-                  value={effort}
-                  levels={levels}
-                  ariaLabel={`${backend} Default Effort`}
-                  allowUnset
-                  disabled={!!effortProblem}
-                  onChange={setEffort}
+      <div className="flex flex-col border-t">
+        {listing?.problem ? (
+          <p className="border-b px-3 py-2 text-xs text-muted-foreground">{listing.problem}</p>
+        ) : null}
+        <ModelField
+          label="Default Model"
+          backend={backend}
+          listing={listing}
+          loading={loading}
+          value={model}
+          placeholder="Use backend default"
+          info="Model, Effort and Permission Mode defaults apply to new Agent Sessions only."
+          onChange={(next) => void update({ defaults: { [backend]: next } }, "Default Model saved.")}
+        />
+        <SettingsRow
+          label="Default Effort"
+          hint={effortHint}
+          info="For the main model only. An Effort you choose for an Agent Session takes precedence."
+        >
+          {noEffortControl ? (
+            invalidEffort ? (
+              <>
+                <span className="text-sm" aria-invalid="true">{effort} (saved — unsupported)</span>
+                <ResetButton
+                  label="Use backend default"
+                  onClick={() => void update({ efforts: { [backend]: "" } }, "Default Effort saved.")}
                 />
-              )}
-              <span className={invalidEffort ? "text-xs text-destructive" : "text-xs text-muted-foreground"} role={invalidEffort || effortProblem ? "status" : undefined}>
-                {invalidEffort
-                  ? noEffortControl
-                    ? `Saved Effort “${effort}” is invalid because this model has no Effort control. Use the backend default.`
-                    : `Saved Effort “${effort}” is not confirmed for this model. Choose a supported level or use the backend default.`
-                  : effortProblem
-                    ? effortProblem
-                    : noEffortControl
-                      ? "This model has no Effort control."
-                      : "For the main model only. Explicit session effort takes precedence."}
-              </span>
+              </>
+            ) : null
+          ) : (
+            <div className="w-56">
+              <ConfiguredEffortSelect
+                value={effort}
+                levels={levels}
+                ariaLabel={`${backend} Default Effort`}
+                allowUnset
+                disabled={!!effortProblem}
+                onChange={(next) => void update({ efforts: { [backend]: next } }, "Default Effort saved.")}
+              />
             </div>
-          </div>
-          <div className="flex min-w-0 flex-col gap-3">
-            <ModelField
-              label="Summary Model"
-              backend={backend}
-              listing={listing}
-              loading={loading}
-              value={summaryModel}
-              placeholder="None — keep the first line"
-              onChange={setSummaryModel}
-            />
-            <p className="text-xs text-muted-foreground">
-              Names this backend’s Agent Sessions. Does not inherit Default
-              Effort.
-            </p>
-            {summaryModel ? (
-              <label className="flex items-center justify-between gap-4">
-                <span className="text-sm">
-                  Name new Agent Sessions automatically
-                </span>
-                <Switch checked={automatic} onCheckedChange={setAutomatic} />
-              </label>
+          )}
+        </SettingsRow>
+        {backend === "pi" || backend === "claude" ? (
+          <SettingsRow label="Default Permission Mode">
+            {permissionMode ? (
+              <ResetButton
+                label="Use backend default"
+                onClick={() => void update({ permissionModes: { [backend]: "" } }, "Default Permission Mode saved.")}
+              />
             ) : null}
-            <ModelField
-              label="Tour Model"
+            <PermissionModeSelect
               backend={backend}
-              listing={listing}
-              loading={loading}
-              value={tourModel}
-              placeholder="Use the Agent Session's model"
-              onChange={setTourModel}
+              value={permissionMode || (backend === "claude" ? "auto" : "always")}
+              label={`Default Permission Mode for ${name}`}
+              onChange={(next) => void update({ permissionModes: { [backend]: next } }, "Default Permission Mode saved.")}
             />
-            {tourModel ? (
-              <div className="flex flex-col gap-1">
-                <span className="text-sm font-medium">Tour Effort</span>
-                <ConfiguredEffortSelect
-                  value={tourEffort}
-                  levels={tourLevels}
-                  ariaLabel={`${backend} Tour Effort`}
-                  disabled={tourLevels.length === 0}
-                  onChange={setTourEffort}
-                />
-              </div>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-              {invalidTour ? "Choose a supported Tour Effort." : "Writes the tour in the Git pane."}
-            </p>
-          </div>
-        </div>
-        {(backend === "pi" || backend === "claude") && <div className="flex items-center gap-3">
-          <span className="text-sm font-medium">Default Permission Mode</span>
-          <PermissionModeSelect backend={backend} value={permissionMode || (backend === "claude" ? "auto" : "always")}
-            label={`Default Permission Mode for ${backendLabel(backend)}`} onChange={setPermissionMode} />
-          {permissionMode && <Button size="sm" variant="ghost" onClick={() => setPermissionMode("")}>Use backend default</Button>}
-        </div>}
-        <SaveRow
-          dirty={dirty}
-          saving={saving}
-          saveDisabled={invalidEffort || invalidTour}
-          onReset={reset}
-          onSave={() =>
-            void save(
-              {
-                providers: {
-                  defaults: { [backend]: model },
-                  efforts: { [backend]: effort },
-                  permissionModes: { [backend]: permissionMode },
-                  summaries: {
-                    [backend]: summaryModel
-                      ? { modelId: summaryModel, automatic }
-                      : null,
-                  },
-                  tours: {
-                    [backend]: tourModel
-                      ? { modelId: tourModel, effort: tourLevels.length > 0 && tourEffort ? tourEffort : "off" }
-                      : null,
-                  },
-                },
-              },
-              `${backend} models saved.`,
+          </SettingsRow>
+        ) : null}
+        <ModelField
+          label="Summary Model"
+          backend={backend}
+          listing={listing}
+          loading={loading}
+          value={summaryModel}
+          placeholder="None — keep the first line"
+          info="Names the Agent Sessions of this Backend. It does not use the Default Effort."
+          onChange={(next) =>
+            void update(
+              { summaries: { [backend]: next ? { modelId: next, automatic } : null } },
+              "Summary Model saved.",
             )
           }
         />
+        {summaryModel ? (
+          <SettingsRow label="Name new Agent Sessions automatically">
+            <Switch
+              aria-label={`Name new ${name} Agent Sessions automatically`}
+              checked={automatic}
+              onCheckedChange={(next) =>
+                void update(
+                  { summaries: { [backend]: { modelId: summaryModel, automatic: next } } },
+                  "Summary Model saved.",
+                )
+              }
+            />
+          </SettingsRow>
+        ) : null}
+        <ModelField
+          label="Tour Model"
+          backend={backend}
+          listing={listing}
+          loading={loading}
+          value={tourModel}
+          placeholder="Use the Agent Session's model"
+          info="Writes the tour in the Git pane."
+          onChange={chooseTourModel}
+        />
+        {tourModel ? (
+          <SettingsRow
+            label="Tour Effort"
+            hint={invalidTour ? "Choose a supported Tour Effort." : undefined}
+          >
+            <div className="w-56">
+              <ConfiguredEffortSelect
+                value={tourEffort}
+                levels={tourLevels}
+                ariaLabel={`${backend} Tour Effort`}
+                disabled={tourLevels.length === 0}
+                onChange={(next) => {
+                  if (next) saveTour(tourModel, next);
+                }}
+              />
+            </div>
+          </SettingsRow>
+        ) : null}
         {runtime && runtimeStatus ? (
           <BackendInstallation backend={runtime} status={runtimeStatus}
             current={config.backendRuntimes?.[runtime]?.path ?? ""} onChanged={onInstallationChanged} />
@@ -414,9 +397,8 @@ function BackendInstallation({ backend, status, current, onChanged }: {
   onChanged: () => Promise<void>;
 }) {
   const { refresh } = useHost();
-  const { save, saving } = useSaveSettings();
-  const [path, setPath] = useState(current);
-  useEffect(() => setPath(current), [current]);
+  const { save } = useSaveSettings();
+  const [pathKey, setPathKey] = useState(0);
   const { job } = status;
   const busy = job.state === "installing" || job.state === "updating";
   const wasBusy = useRef(busy);
@@ -434,37 +416,40 @@ function BackendInstallation({ backend, status, current, onChanged }: {
     if (!response.ok) toast.error(((await response.json()) as { error?: string }).error ?? `Could not ${action} ${name}.`);
     await refresh();
   }
+  const problem = job.state === "failed" ? job.reason : status.warning;
   return (
-    <div className="flex flex-col gap-3 border-t pt-4">
-      <h3 className="text-sm font-semibold">Installation</h3>
-      <SettingsFact label={name}>
-        {[SOURCES[status.source], status.version, status.path].filter(Boolean).join(" · ")}
-      </SettingsFact>
-      {status.source === "bundled" ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-xs text-muted-foreground">Using the copy bundled with Flow. New models can be missing.</p>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("install")}>Install {name}</Button>
-        </div>
-      ) : null}
-      {update ? (
-        <Button size="sm" variant="outline" className="self-start" disabled={busy} onClick={() => void start("update")}>Update to {update}</Button>
-      ) : null}
-      {busy ? <p className="text-xs text-muted-foreground" role="status">{job.state === "installing" ? "Installing…" : "Updating…"}</p> : null}
-      {job.state === "failed" ? <p className="text-xs text-destructive" role="alert">{job.reason}</p> : null}
-      {status.warning ? <p className="text-xs text-destructive" role="status">{status.warning}</p> : null}
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{name} path</span>
-        <Input className="font-mono" value={path} onChange={(event) => setPath(event.target.value)}
-          placeholder="Find on PATH" spellCheck={false} autoComplete="off" />
-      </label>
-      <SaveRow
-        dirty={path.trim() !== current}
-        saving={saving}
-        onReset={() => setPath(current)}
-        onSave={() => void save({ backendRuntimes: { [backend]: { path: path.trim() } } }, `${name} path saved.`)
-          .then((saved) => (saved ? onChanged() : undefined))}
-      />
-    </div>
+    <>
+      <SettingsRow
+        label={name}
+        hint={busy ? (job.state === "installing" ? "Installing…" : "Updating…")
+          : status.source === "bundled" ? "Using the copy bundled with Flow. New models can be missing." : undefined}
+      >
+        <span className="truncate font-mono text-xs text-muted-foreground">
+          {[SOURCES[status.source], status.version, status.path].filter(Boolean).join(" · ")}
+        </span>
+        {status.source === "bundled" ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("install")}>Install</Button>
+        ) : update ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void start("update")}>Update to {update}</Button>
+        ) : null}
+      </SettingsRow>
+      {problem ? <p className="px-3 py-2 text-xs text-destructive" role="alert">{problem}</p> : null}
+      <SettingsRow label={`${name} path`}>
+        <CommitInput
+          key={pathKey}
+          className="w-full font-mono sm:w-64"
+          aria-label={`${name} path`}
+          value={current}
+          onCommit={async (next) => {
+            if (await save({ backendRuntimes: { [backend]: { path: next } } }, `${name} path saved.`)) await onChanged();
+            else setPathKey((key) => key + 1);
+          }}
+          placeholder="Find on PATH"
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </SettingsRow>
+    </>
   );
 }
 
@@ -474,40 +459,34 @@ function AutoCompactionSettings({ backend, listing, current, currentModel }: {
   current: AutoCompaction | undefined;
   currentModel: string;
 }) {
-  const { save, saving } = useSaveSettings();
-  const [compactionModel, setCompactionModel] = useState(currentModel);
-  const [mode, setMode] = useState<"default" | AutoCompaction["mode"]>(current?.mode ?? "default");
-  const [percent, setPercent] = useState(current?.mode === "enabled" ? String(current.targetPercent) : "80");
-  const savedMode = current?.mode ?? "default";
-  const savedPercent = current?.mode === "enabled" ? String(current.targetPercent) : "80";
-  function reset() {
-    setMode(savedMode);
-    setPercent(savedPercent);
-    setCompactionModel(currentModel);
-  }
-  useEffect(reset, [savedMode, savedPercent, currentModel]);
-  const targetPercent = Number(percent);
-  const valid = mode !== "enabled" || (percent.trim() !== "" && Number.isInteger(targetPercent) && targetPercent >= 1 && targetPercent <= 99);
-  const dirty = mode !== savedMode || (mode === "enabled" && percent !== savedPercent) || (backend === "pi" && compactionModel !== currentModel);
+  const { save } = useSaveSettings();
+  const [invalidPercent, setInvalidPercent] = useState(false);
+  const mode = current?.mode ?? "default";
+  const percent = current?.mode === "enabled" ? current.targetPercent : 80;
+  const saveMode = (value: AutoCompaction | null): void => {
+    void save({ providers: { autoCompaction: { [backend]: value } } }, "Compaction settings saved.");
+  };
   return (
-    <div className="flex flex-col gap-3 border-t pt-4">
-      <h3 className="text-sm font-semibold">Compaction</h3>
-      <p className="text-xs text-muted-foreground">
-        These settings apply to new and Revived Backend Sessions. Saving does not change running Backend Sessions. Manual compaction stays available even when auto-compaction is disabled.
-      </p>
+    <div className="flex flex-col border-t">
+      <h3 className="flex items-center gap-1 px-3 pt-3 pb-1 text-sm font-semibold">
+        Compaction
+        <InfoButton label="Compaction">
+          Applies to new and Revived Backend Sessions. Running Backend Sessions do not change. Manual compaction stays available when auto-compaction is disabled.
+        </InfoButton>
+      </h3>
       {backend === "pi" ? (
-        <>
-          <ModelField label="Compaction Model" backend={backend} listing={listing} loading={false}
-            value={compactionModel} placeholder="Use current model" onChange={setCompactionModel} />
-          <p className="text-xs text-muted-foreground">Used to summarize manual and automatic compactions. Does not change the model for normal turns. Applies to new and Revived Backend Sessions.</p>
-        </>
+        <ModelField label="Compaction Model" backend={backend} listing={listing} loading={false}
+          value={currentModel} placeholder="Use current model"
+          info="Summarizes manual and automatic compactions. The model for normal turns does not change."
+          onChange={(next) => void save({ providers: { compactionModels: { [backend]: next } } }, "Compaction settings saved.")} />
       ) : null}
-      <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">Auto-compaction mode</span>
+      <SettingsRow label="Auto-compaction">
         <Select value={mode} onValueChange={(value) => {
-          if (value === "default" || value === "disabled" || value === "enabled") setMode(value);
+          if (value === "default") saveMode(null);
+          else if (value === "disabled") saveMode({ mode: value });
+          else if (value === "enabled") saveMode({ mode: value, targetPercent: percent });
         }}>
-          <SelectTrigger aria-label={`${backend} Auto-compaction mode`}>
+          <SelectTrigger className="w-56" size="sm" aria-label={`${backend} Auto-compaction mode`}>
             <SelectValue>{mode === "default" ? "Use backend default" : mode === "disabled" ? "Disabled" : "Enabled with target"}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -516,27 +495,35 @@ function AutoCompactionSettings({ backend, listing, current, currentModel }: {
             <SelectItem value="enabled">Enabled with target</SelectItem>
           </SelectContent>
         </Select>
-      </label>
+      </SettingsRow>
       {mode === "enabled" ? (
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Target percentage</span>
-          <Input aria-label={`${backend} Auto-compaction target percentage`} type="number" min={1} max={99} step={1} value={percent} onChange={(event) => setPercent(event.target.value)} />
-          {!valid ? <span className="text-xs text-destructive">Enter an integer from 1 to 99.</span> : null}
-        </label>
+        <SettingsRow
+          label="Target percentage"
+          hint={invalidPercent ? <span className="text-destructive">Enter an integer from 1 to 99.</span> : undefined}
+          info={<>
+            <span>The percentage is a target, not a guarantee.</span>
+            <span>{listing.autoCompaction === "startup"
+              ? "Claude can compact earlier. Backend limits still apply. A model change in a running Backend Session does not change its startup threshold."
+              : "Pi uses the context window of each model to set reserved tokens. This also changes the summary token budget. If the context window is unknown, Pi keeps its SDK defaults. A model change uses the Settings from when the Backend Session opened."}</span>
+          </>}
+        >
+          <CommitInput
+            className="w-24"
+            aria-label={`${backend} Auto-compaction target percentage`}
+            type="number"
+            min={1}
+            max={99}
+            step={1}
+            value={String(percent)}
+            onCommit={(next) => {
+              const targetPercent = Number(next);
+              const valid = next !== "" && Number.isInteger(targetPercent) && targetPercent >= 1 && targetPercent <= 99;
+              setInvalidPercent(!valid);
+              if (valid) saveMode({ mode: "enabled", targetPercent });
+            }}
+          />
+        </SettingsRow>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        The percentage is a target, not a guarantee. {listing.autoCompaction === "startup"
-          ? "Claude may compact earlier. Backend restrictions still apply. Model changes in a running Backend Session do not change its startup threshold."
-          : "Pi uses each model’s context window to set reserved tokens. This also changes the summary token budget. If the context window is unknown, Pi keeps its SDK defaults. Model changes use the Settings snapshot from when the Backend Session opened."}
-      </p>
-      <div className="flex items-center gap-2">
-        <Button size="sm" disabled={!dirty || !valid || saving} onClick={() => {
-          if (!valid) return;
-          const value: AutoCompaction | null = mode === "default" ? null : mode === "disabled" ? { mode } : { mode, targetPercent };
-          void save({ providers: { autoCompaction: { [backend]: value }, ...(backend === "pi" ? { compactionModels: { [backend]: compactionModel } } : {}) } }, "Compaction settings saved.");
-        }}>{saving ? "Saving…" : "Save"}</Button>
-        <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={reset}>Discard</Button>
-      </div>
     </div>
   );
 }
@@ -548,6 +535,7 @@ function ModelField({
   loading,
   value,
   placeholder,
+  info,
   onChange,
 }: {
   label: string;
@@ -556,6 +544,7 @@ function ModelField({
   loading: boolean;
   value: string;
   placeholder: string;
+  info?: ReactNode;
   onChange: (value: string) => void;
 }) {
   const [search, setSearch] = useState("");
@@ -572,20 +561,25 @@ function ModelField({
     : value
       ? `${value} (unavailable)`
       : placeholder;
+  const hint = loading
+    ? "Checking models…"
+    : backend === "pi" && models.length === 0 && !listing?.problem
+      ? "No authenticated models. Connect a Provider in pi, then check again."
+      : undefined;
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-sm font-medium">{label}</span>
+    <SettingsRow label={label} hint={hint} info={info}>
       {backend !== "pi" && !loading && models.length === 0 ? (
-        <Input
+        <CommitInput
+          className="w-56"
           aria-label={`${backend} ${label}`}
           value={value}
           placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
+          onCommit={onChange}
           spellCheck={false}
           autoComplete="off"
         />
       ) : (
-        <>
+        <div className="flex w-56 flex-col gap-1">
           {models.length > 10 ? (
             <Input
               aria-label={`Search ${backend} ${label}`}
@@ -623,20 +617,8 @@ function ModelField({
               ))}
             </SelectContent>
           </Select>
-        </>
+        </div>
       )}
-      {loading ? (
-        <p className="text-xs text-muted-foreground">Checking models…</p>
-      ) : null}
-      {listing?.problem ? (
-        <p className="text-xs text-muted-foreground">{listing.problem}</p>
-      ) : null}
-      {backend === "pi" && !loading && models.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          No authenticated models available. Connect a Provider in pi, then
-          check again.
-        </p>
-      ) : null}
-    </div>
+    </SettingsRow>
   );
 }

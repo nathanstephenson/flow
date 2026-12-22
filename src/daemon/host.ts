@@ -13,7 +13,7 @@ import { validateFilesystemScope } from "../isolation/filesystem.ts";
 import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, remoteUrl, submitReview, commentPullRequestLine, discardPendingReview, type Find } from "./pull-request.ts";
 import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods, pullRequestStack } from "./stack.ts";
 import type { StackInput, StackReview, StackReviewAction, StackStatus } from "../protocol/stack.ts";
-import { changes, changesText, commitContext, diff, fileDiff, rangeChanges } from "./changes.ts";
+import { changes, changesText, commitContext, diff, fileDiff, rangeChanges, withLineCounts } from "./changes.ts";
 import { gh } from "./github.ts";
 import { resolveRepository } from "./repository.ts";
 import type { PullRequestRef, PullRequestTarget } from "../protocol/pull-request.ts";
@@ -544,7 +544,7 @@ export class SessionHost {
       if (command.type === "git_diff") return await diff(scope, command.view, command.path, base);
       if (command.view === "branch") return await changes(scope, command.view, base);
       const read = await readStatus(scope);
-      return { files: read.files, commits: [], fingerprint: read.fingerprint, ...await commitContext(scope, read.local.branch, branch => this.gitStates.hasPullRequest(scope, branch)) };
+      return { files: await withLineCounts(scope, read.files, read.local.head ? "HEAD" : undefined), commits: [], fingerprint: read.fingerprint, ...await commitContext(scope, read.local.branch, branch => this.gitStates.hasPullRequest(scope, branch)) };
     });
   }
 

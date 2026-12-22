@@ -13,7 +13,7 @@ import { ConfigStore } from '../src/daemon/config-store.ts';
 import { WorkflowExecutionService } from '../src/daemon/workflow-executions.ts';
 import { serve } from '../src/daemon/server.ts';
 import type { WorkflowDefinition } from '../src/protocol/workflows.ts';
-import type { WorkflowExecutionView } from '../src/protocol/workflow-executions.ts';
+import type { WorkflowExecutionList, WorkflowExecutionView } from '../src/protocol/workflow-executions.ts';
 import { reduceAll } from '../src/client/reduce.ts';
 import { WorkflowStepError } from '../src/workflows/scheduler.ts';
 import { deriveResultSchema } from '../src/workflows/calls.ts';
@@ -854,6 +854,7 @@ it('runs an owned Agent beside chat, keeps requests private, rejects stale decis
     const callId = f.service.view(f.id, started.execution.id).permissions[0]!.callId;
     let view = await (await f.request(path)).json() as WorkflowExecutionView;
     assert.equal(view.enquiries[0]?.askId, askId); assert.equal(view.permissions[0]?.callId, callId);
+    assert.equal(((await (await f.request(f.base)).json()) as WorkflowExecutionList).executions[0]?.awaitingInput, true);
     assert.ok(!JSON.stringify(f.host.logFor(f.id).since(0)).includes('raw-ask'));
     assert.equal((await f.request(path + '/enquiry', 'POST', { subagentId: handle.options.id, askId, answers: [['A']] })).status, 404, 'workflow answers have no direct HTTP route');
     assert.equal((await f.request(path + '/permission', 'POST', { subagentId: handle.options.id, callId, decision: 'always' })).status, 404, 'workflow decisions have no direct HTTP route');
@@ -863,6 +864,7 @@ it('runs an owned Agent beside chat, keeps requests private, rejects stale decis
     assert.deepEqual(f.config.standingAuthorisations(), []);
     await f.service.answer(f.id, started.execution.id, { subagentId: handle.options.id, callId, decision: 'always' });
     assert.deepEqual(f.config.standingAuthorisations(), ['Bash']);
+    assert.equal(f.service.list(f.id).executions[0]?.awaitingInput, undefined);
     handle.emit({ type: 'spend', spend: { tokens: 12, cached: 2, costUSD: 0.01, models: [] } });
     handle.complete('result');
     await f.service.scheduler.wait(f.id, started.execution.id); await pause();

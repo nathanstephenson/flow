@@ -50,7 +50,7 @@ export function GitCommitForm({ sessionId, paths, fingerprint, branch, defaultBr
   }
 
   return (
-    <form aria-label="Commit" className="space-y-3 border-t pt-3" onSubmit={(event) => { event.preventDefault(); void commit(); }}>
+    <form aria-label="Commit" className="space-y-3" onSubmit={(event) => { event.preventDefault(); void commit(); }}>
       {newBranch || canRename ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">

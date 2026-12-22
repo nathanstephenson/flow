@@ -1,5 +1,5 @@
 import { ArrowUp, Bot, Loader2, Square, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 
 import { attachPasted } from "@/attachments.ts";
 import type { ComposerActions } from "@/composer-actions.ts";
@@ -36,6 +36,7 @@ import { answerCurrentEnquiry } from "@/presentation/enquiry-commit.ts";
 import type { ModelInfo, PermissionDecision, Skill, TodoItem } from "../../../src/protocol/events.ts";
 import { TurnStrip, type TurnStripControls } from "@/components/turn-strip.tsx";
 import { TurnOptionsButton, TurnSummary } from "@/components/composer-turn-options.tsx";
+import { ComposerPlus } from "@/components/composer-plus.tsx";
 import { useIsMobile } from "@/lib/use-mobile.ts";
 import { ComposerActivity } from "@/components/status-indicator.tsx";
 import { TodoListCard } from "@/components/todo-list.tsx";
@@ -103,6 +104,9 @@ export function Composer({
   skillsEnabled = true,
   abortDisabled = false,
   abortLabel,
+  footer,
+  extras,
+  extrasChanged = false,
 }: {
   handle?: React.RefObject<ComposerHandle | null>;
   /**
@@ -175,6 +179,10 @@ export function Composer({
   /** Cleanup may continue after capabilities were revoked. Keep Abort visible but inert then. */
   abortDisabled?: boolean;
   abortLabel?: string;
+  footer?: ReactNode;
+  /** Rows beside "Attach image" behind the "+" button. Without them "+" attaches directly. */
+  extras?: ReactNode;
+  extrasChanged?: boolean;
 }) {
   /*
    * Seeded from the stash and written back on unmount, which is what makes a Draft survive a glance
@@ -953,6 +961,9 @@ export function Composer({
         )}
 
         <div className="flex items-center gap-1">
+          {ended ? null : (
+            <ComposerPlus attachments={attachmentsEnabled} extras={extras} changed={extrasChanged} onFiles={(files) => void paste(files)} />
+          )}
           {/*
             * Enter sends and Shift+Enter is a newline, which is the editor's business now rather
             * than this component's. While a turn runs Enter is the *only* way to reach the Steering
@@ -1006,6 +1017,9 @@ export function Composer({
             <TurnOptionsButton chrome={chrome} actions={actions} controls={controls} onReturnFocus={() => input.current?.focus()} />
           </TurnSummary>
         ) : <TurnStrip chrome={chrome} actions={actions} {...controls} />}
+        {footer ? (
+          <div className="flex flex-wrap items-center gap-1 rounded-b-xl border-t border-border/40 bg-muted/40 px-2 py-1">{footer}</div>
+        ) : null}
       </div>
       </div>
     </div>

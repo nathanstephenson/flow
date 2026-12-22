@@ -5,8 +5,6 @@ import {
   closeTab,
   defaultLayout,
   fillWithShell,
-  fillWithGit,
-  fillWithWorkflows,
   fillWithSubagents,
   fillWithArtifacts,
   artifactsSide,
@@ -14,7 +12,9 @@ import {
   parseLayouts,
   pruneLayouts,
   reconcileLayout,
+  openSingle,
   rememberShell,
+  selectExecution,
   selectSubagent,
   showedPullRequest,
   setActive,
@@ -49,8 +49,8 @@ export type DockAction =
   /** Chosen from the picker. Fills the unchosen tab it was shown for, or adds one if there was none. */
   | { type: "open-shell"; side: DockSide; tabId?: string }
   /**
-   * Show the Git pane. A pill for this branch's pull request leaves out `side` and asks for the
-   * pull request: an existing Git tab in either Dock wins, as for the Subagents.
+   * Show the Git pane. An existing Git tab in either Dock wins, as for the Workflows. A pill for this
+   * branch's pull request leaves out `side` and asks for the pull request.
    */
   | { type: "open-git"; side?: DockSide; tabId?: string; pullRequest?: true }
   | { type: "pull-request-shown"; side: DockSide; tabId: string }
@@ -63,7 +63,8 @@ export type DockAction =
    *
    * `side` is optional, and omitting it is the usual case: whichever Dock already has an Agents tab
    * wins, so a reader who keeps the Subagents in the bottom Dock is not handed a second copy on the
-   * right. The picker passes a side because it is *in* a Dock, and that is the one being filled.
+   * right. The picker and the "+" menu pass a side and a tab because they are *in* a Dock, and that
+   * tab is the one filled.
    */
   | { type: "open-workflows"; side?: DockSide; tabId?: string }
   | { type: "open-subagents"; side?: DockSide; tabId?: string; subagentId?: string }
@@ -75,6 +76,8 @@ export type DockAction =
   | { type: "select-artifact"; side: DockSide; tabId: string; artifactId?: string; revision?: number }
   /** Drill into one Subagent, or back to the list when `subagentId` is absent. */
   | { type: "select-subagent"; side: DockSide; tabId: string; subagentId?: string }
+  /** Drill into one Workflow Execution, or back to the list when `executionId` is absent. */
+  | { type: "select-execution"; side: DockSide; tabId: string; executionId?: string }
   | { type: "close-tab"; side: DockSide; tabId: string }
   | { type: "activate"; side: DockSide; tabId: string }
   | { type: "resize"; side: DockSide; px: number; available?: number };
@@ -114,7 +117,7 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
   const dispatch = useCallback(
     (action: DockAction) => {
       if (sessionId === undefined) return;
-      if (action.type === "open-workflows" || action.type === "open-subagents") {
+      if (action.type === "open-workflows" || (action.type === "open-subagents" && action.tabId === undefined)) {
         setReveal({
           sessionId,
           kind: action.type === "open-workflows" ? "workflows" : "subagents",
@@ -124,28 +127,21 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
       if (action.type === "open-artifacts" && action.side === undefined) {
         setReveal({ sessionId, kind: "artifacts", nonce: ++revealNonce.current });
       }
-      if (action.type === "open-git" && action.side === undefined) {
+      if (action.type === "open-git") {
         setReveal({ sessionId, kind: "git", nonce: ++revealNonce.current });
       }
       update(sessionId, (layout) => {
         // Resolved from the layout rather than named by the caller, so it runs before the shared
         // derivation below — which assumes every other action says which Dock it means.
         if (action.type === "open-workflows") {
-          const side = (["right", "bottom"] as const).find(s => layout[s].tabs.some(t => t.content?.kind === "workflows")) ?? action.side ?? "right";
-          const target = layout[side];
-          const existing = target.tabs.find(t => t.content?.kind === "workflows");
-          const filled = fillWithWorkflows(target, existing?.id ?? action.tabId ?? newTabId());
-          return { ...layout, [side]: { ...filled, minimised: false } };
+          return openSingle(layout, { kind: "workflows" }, newTabId(), action.side, action.tabId);
         }
         if (action.type === "open-git") {
-          const side = action.side ?? (["right", "bottom"] as const).find(s => layout[s].tabs.some(t => t.content?.kind === "git")) ?? "right";
-          const target = layout[side];
-          const existing = target.tabs.find(t => t.content?.kind === "git");
-          const filled = fillWithGit(target, action.tabId ?? existing?.id ?? newTabId(), action.pullRequest);
-          return { ...layout, [side]: { ...filled, minimised: false } };
+          const content = action.pullRequest ? { kind: "git", pullRequest: true } as const : { kind: "git" } as const;
+          return openSingle(layout, content, newTabId(), action.side, action.tabId);
         }
         if (action.type === "open-artifacts") {
-          const side = artifactsSide(layout) ?? action.side ?? "right";
+          const side = (action.tabId === undefined ? artifactsSide(layout) : undefined) ?? action.side ?? "right";
           const target = layout[side];
           const existing = target.tabs.find((tab) => tab.content?.kind === "artifacts");
           const filled = fillWithArtifacts(target, action.tabId ?? existing?.id ?? newTabId(), action.artifactId, action.revision);
@@ -153,7 +149,7 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
         }
         if (action.type === "open-subagents") {
           // Wherever the Subagents already are, else the side asked for, else the right Dock.
-          const side = subagentsSide(layout) ?? action.side ?? "right";
+          const side = (action.tabId === undefined ? subagentsSide(layout) : undefined) ?? action.side ?? "right";
           const target = layout[side];
           // Reuse that Dock's Agents tab: a second would show the same Subagents, and the reader
           // asked to see them rather than to have another tab.
@@ -183,6 +179,8 @@ export function useDocks(sessionId: string | undefined, knownSessionIds: readonl
               ...layout,
               [action.side]: selectSubagent(dock, action.tabId, action.subagentId),
             };
+          case "select-execution":
+            return { ...layout, [action.side]: selectExecution(dock, action.tabId, action.executionId) };
           case "select-artifact":
             return { ...layout, [action.side]: selectArtifact(dock, action.tabId, action.artifactId, action.revision) };
           case "remember-shell":
