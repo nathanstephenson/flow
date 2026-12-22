@@ -47,7 +47,7 @@ export type BranchList = {
   truncated?: true;
 };
 
-export type GitFile = { path: string; status: string };
+export type GitFile = { path: string; status: string; added?: number; removed?: number };
 export type ChangesView = "uncommitted" | "branch";
 export type GitChanges = { files: GitFile[]; commits: string[]; base?: string; fingerprint?: string; branch?: string; defaultBranch?: string; canRename?: boolean };
 export type GitDiff = { text: string } | { binary: true } | { tooLarge: true };

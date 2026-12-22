@@ -1,7 +1,7 @@
 import type { ChangesView, GitDiff, GitState, PullRequestSummary } from "../../../src/protocol/git.ts";
 
 export type GitStep = "commit" | "push" | "pull_request";
-export const stepLabels: Record<GitStep, string> = { commit: "Commit", push: "Push", pull_request: "Create pull request" };
+export const stepLabels: Record<Exclude<GitStep, "commit">, string> = { push: "Push", pull_request: "Create pull request" };
 
 export function gitSteps(git: GitState | undefined): GitStep[] {
   if (!git) return [];
@@ -39,11 +39,6 @@ export function pullRequestIndicators(pr: Pick<PullRequestSummary, "number" | "s
   return { state, ...(checks ? { checks } : {}), text: `Pull Request #${pr.number}. ${state.label}. ${checks?.label ?? "No checks"}.` };
 }
 
-export function pullRequestLine(pr: PullRequestSummary): string {
-  const { state, checks } = pullRequestIndicators(pr);
-  return `PR #${pr.number} · ${state.label} · ${checks?.label ?? "No checks"}`;
-}
-
 export function diffNotice(diff: GitDiff, path: string): string {
   if (path.endsWith("/")) return "Directory. No text diff.";
   if ("binary" in diff) return "Binary file. No text diff.";
@@ -57,4 +52,19 @@ export function noChanges(view: ChangesView): string {
 
 export function failureText(failure: unknown): string {
   return (failure instanceof Error ? failure.message : String(failure)).replace(/^\d{3}(?: [^:]*)?: /, "");
+}
+
+export type FileStatusTone = "added" | "changed" | "deleted" | "other";
+const fileStatuses: Record<string, FileStatusTone> = { A: "added", M: "changed", R: "changed", D: "deleted" };
+
+export function fileStatus(status: string): { glyph: string; tone: FileStatusTone } {
+  if (status === "??") return { glyph: "A", tone: "added" };
+  const code = status.trim();
+  const tone = fileStatuses[code[0] ?? ""];
+  return tone ? { glyph: code[0]!, tone } : { glyph: code, tone: "other" };
+}
+
+export function splitPath(path: string): { folder: string; name: string } {
+  const slash = path.lastIndexOf("/", path.length - 2);
+  return { folder: path.slice(0, slash + 1), name: path.slice(slash + 1) };
 }

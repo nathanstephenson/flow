@@ -57,7 +57,31 @@ async function baseOf(scope: string, branch: string | undefined, pullRequestBase
 export async function changes(scope: string, view: ChangesView, pullRequestBase?: PullRequestBase, github: Gh = gh): Promise<GitChanges> {
   if (view !== "branch") return { files: await files(scope), commits: [] };
   const base = await branchBase(scope, pullRequestBase, github);
-  return { ...await rangeChanges(scope, base, "HEAD"), base: base.replace(/^refs\/(heads|remotes)\//, "") };
+  const range = await rangeChanges(scope, base, "HEAD");
+  return { ...range, files: await withLineCounts(scope, range.files, `${base}...HEAD`), base: base.replace(/^refs\/(heads|remotes)\//, "") };
+}
+
+export async function withLineCounts(scope: string, listed: GitFile[], from: string | undefined): Promise<GitFile[]> {
+  const numstat = await run(scope, ["diff", "--numstat", "-z", "--no-renames", from ?? EMPTY_TREE, "--"], GIT_READ_TIMEOUT_MS);
+  const counts = new Map<string, Pick<GitFile, "added" | "removed">>();
+  for (const record of numstat.ok ? numstat.value.split("\0") : []) {
+    const counted = /^(\d+)\t(\d+)\t(.*)$/s.exec(record);
+    if (counted) counts.set(counted[3]!, { added: Number(counted[1]), removed: Number(counted[2]) });
+  }
+  return Promise.all(listed.map(async file => {
+    const count = file.status === "??" ? await untrackedLines(scope, file.path) : counts.get(file.path);
+    return count ? { ...file, ...count } : file;
+  }));
+}
+
+async function untrackedLines(scope: string, path: string): Promise<Pick<GitFile, "added" | "removed"> | undefined> {
+  const full = resolve(scope, path);
+  const stat = await lstat(full).catch(() => undefined);
+  if (!stat?.isFile() || stat.size > SIDE_LIMIT) return undefined;
+  const content = await readFile(full).catch(() => undefined);
+  if (!content || content.includes(0)) return undefined;
+  const text = content.toString("utf8");
+  return { added: (text.match(/\n/g)?.length ?? 0) + (text === "" || text.endsWith("\n") ? 0 : 1), removed: 0 };
 }
 
 function added(path: string, content: string): string {

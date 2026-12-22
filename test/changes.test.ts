@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, repository, unbornRepository } from "./git-fixture.ts";
-import { changes, commitContext, diff, fileDiff, rangeChanges } from "../src/daemon/changes.ts";
+import { changes, commitContext, diff, fileDiff, rangeChanges, withLineCounts } from "../src/daemon/changes.ts";
 import { resolveRepository } from "../src/daemon/repository.ts";
 import type { Gh } from "../src/daemon/github.ts";
 
@@ -42,6 +42,26 @@ it("lists staged, unstaged and untracked files in the uncommitted view", async (
   assert.deepEqual(listed, { files: [{ status: " M", path: "README.md" }, { status: "M ", path: "staged.txt" }, { status: "??", path: "new.txt" }], commits: [] });
   const staged = await diff(repo, "uncommitted", "staged.txt");
   assert.ok("text" in staged && staged.text.includes("-one\n+two\n"));
+});
+
+it("counts added and removed lines, and leaves binary files without counts", async () => {
+  commit("edit.txt", "one\ntwo\nthree\n", "add edit");
+  commit("gone.txt", "a\nb\n", "add gone");
+  commit("image.bin", Buffer.from([0, 1, 2]), "add binary");
+  writeFileSync(join(repo, "edit.txt"), "one\n2\n");
+  git(repo, "add", "edit.txt");
+  unlinkSync(join(repo, "gone.txt"));
+  writeFileSync(join(repo, "image.bin"), Buffer.from([0, 3]));
+  writeFileSync(join(repo, "new.txt"), "x\ny");
+  writeFileSync(join(repo, "new.bin"), Buffer.from([7, 0]));
+  const { files } = await changes(repo, "uncommitted");
+  assert.deepEqual(await withLineCounts(repo, files, "HEAD"), [
+    { status: "M ", path: "edit.txt", added: 1, removed: 2 },
+    { status: " D", path: "gone.txt", added: 0, removed: 2 },
+    { status: " M", path: "image.bin" },
+    { status: "??", path: "new.bin" },
+    { status: "??", path: "new.txt", added: 2, removed: 0 },
+  ]);
 });
 
 it("renders an untracked file as an all-added diff", async () => {
@@ -102,7 +122,7 @@ it("lists the branch changes and commits from the merge-base with the Base Branc
   writeFileSync(join(repo, "uncommitted.txt"), "not listed\n");
   const listed = await changes(repo, "branch", undefined, github);
   const hash = git(repo, "rev-parse", "--short", "HEAD").trim();
-  assert.deepEqual(listed, { files: [{ status: "A", path: "feature.txt" }], commits: [`${hash} Add feature`], base: "origin/main" });
+  assert.deepEqual(listed, { files: [{ status: "A", path: "feature.txt", added: 1, removed: 0 }], commits: [`${hash} Add feature`], base: "origin/main" });
   const added = await diff(repo, "branch", "feature.txt", undefined, github);
   assert.ok("text" in added && added.text.includes("+feature\n"));
   await assert.rejects(diff(repo, "branch", "main.txt", undefined, github), /not in the list of changes/);
@@ -130,7 +150,7 @@ it("uses the stack parent from local gh stack metadata", async () => {
   git(repo, "switch", "--quiet", "-c", "child");
   commit("child.txt", "child\n", "Add child");
   writeFileSync(join(repo, ".git", "gh-stack"), JSON.stringify({ schemaVersion: 1, stacks: [{ trunk: { branch: "main" }, branches: [{ branch: "parent" }, { branch: "child" }] }] }));
-  assert.deepEqual(await changes(repo, "branch", undefined, github), { files: [{ status: "A", path: "child.txt" }], commits: [`${git(repo, "rev-parse", "--short", "HEAD").trim()} Add child`], base: "parent" });
+  assert.deepEqual(await changes(repo, "branch", undefined, github), { files: [{ status: "A", path: "child.txt", added: 1, removed: 0 }], commits: [`${git(repo, "rev-parse", "--short", "HEAD").trim()} Add child`], base: "parent" });
 });
 
 it("diffs a staged file in a repository with no commits", async () => {

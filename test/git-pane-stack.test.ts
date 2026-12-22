@@ -31,6 +31,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
       useRef: (initial: any) => { const slot = index++; if (!(slot in states)) states[slot] = { current: initial }; return states[slot]; },
     };
     if (name === "react/jsx-runtime") return require(name);
+    if (name === "react-dom") return { createPortal: (node: unknown) => node };
     if (name === "@/host.tsx") return { useHost: () => ({ connection: { command }, config: { projectList: [{ path: "/repo" }] } }) };
     if (name === "@/agent-sessions.tsx") return { useAgentSessions: () => ({ sessions: agentSessions, nudge() {} }) };
     if (name === "@/lib/utils.ts") return require("../web/src/lib/utils.ts");
@@ -60,7 +61,15 @@ function textContent(value: any): string {
   return value && typeof value === "object" ? textContent(value.props?.children) : "";
 }
 function findButton(element: Element, label: string): Element {
-  return find(element, "Button", node => textContent(node.props.children) === label);
+  return find(element, "Button", node => textContent(node.props.children) === label || node.props["aria-label"] === label);
+}
+function hintText(element: any, matches: (text: string) => boolean): string {
+  if (element?.type?.name === "Hint" && matches(element.props.text)) return element.props.text;
+  for (const child of [element?.props?.children].flat(Infinity)) {
+    if (!child || typeof child !== "object") continue;
+    try { return hintText(child, matches); } catch {}
+  }
+  throw new Error("Missing Hint");
 }
 function stackRows(tree: Element): Element[] {
   const walk = (node: any): any => !node || typeof node !== "object" ? undefined
@@ -75,10 +84,10 @@ it("shows Changes, Pull request, Stack in this order, each when it is available,
   const tabs = () => find(render(), "Tabs");
   const labels = () => findAll(render(), "TabsTrigger").map(node => textContent(node.props.children));
   const panel = (label: string) => find(render(), "TabsContent", node => node.props.value === label);
-  assert.equal(find(render(), "TabsList").props["aria-label"], "Git views");
-  assert.deepEqual(labels(), ["Changes"]);
+  assert.throws(() => find(render(), "TabsList"));
   for (const label of ["Changes", "Pull request", "Stack"]) assert.equal(panel(label).props.keepMounted, true);
   find(render(), "StackPane").props.onAvailable(true);
+  assert.equal(find(render(), "TabsList").props["aria-label"], "Git views");
   assert.deepEqual(labels(), ["Changes", "Stack"]);
   find(render(), "PullRequestPane").props.onAvailable(true);
   assert.deepEqual(labels(), ["Changes", "Pull request", "Stack"]);
@@ -106,14 +115,14 @@ it("returns to Changes and forgets the selection when the selected tab disappear
   }
 });
 
-it("offers only Commit and says so when the push remote is not a GitHub repository", () => {
+it("offers no sync step and says so when the push remote is not a GitHub repository", () => {
   gitState = { revision: "a", branch: "feature", head: "h", changed: 1, ahead: 1, behind: 0, upstream: true };
   const tree = component("git-pane", async () => undefined).render("GitPane", { sessionId: "session" });
-  assert.deepEqual(findAll(find(tree, "header"), "Button").map(node => textContent(node.props.children)), ["Refresh", "Commit"]);
-  find(tree, "p", node => textContent(node) === "No GitHub remote. Commit only.");
+  assert.deepEqual(findAll(find(tree, "header"), "Button").map(node => node.props["aria-label"] ?? textContent(node.props.children)), ["Refresh"]);
+  hintText(tree, text => text === "No GitHub remote. Commit only.");
   gitState = { ...gitState as object, github: true };
   const github = component("git-pane", async () => undefined).render("GitPane", { sessionId: "session" });
-  assert.equal(findAll(github, "p", node => textContent(node) === "No GitHub remote. Commit only.").length, 0);
+  assert.throws(() => hintText(github, text => text.includes("No GitHub remote")));
   gitState = undefined;
 });
 
@@ -154,7 +163,7 @@ it("refreshes PR data without remounting comment drafts from Changes", async () 
   render();
   await Promise.resolve();
   const before = find(render(), "PullRequestPane");
-  find(render(), "Button", node => node.props.children === "Refresh").props.onClick();
+  findButton(render(), "Refresh").props.onClick();
   const after = find(render(), "PullRequestPane");
   assert.equal(after.key, before.key);
   assert.equal(after.props.revision, before.props.revision + 1);
@@ -437,7 +446,7 @@ it("offers Push and not Pull when the branch has diverged", () => {
   const header = find(pane.render("GitPane", { sessionId: "session" }), "header");
   assert.throws(() => findButton(header, "Pull"));
   findButton(header, "Push");
-  assert.equal(textContent(find(header, "p", node => textContent(node).includes("diverged"))), "This branch and its upstream have diverged.");
+  assert.equal(hintText(header, text => text.includes("diverged")), "1 ahead, 2 behind. This branch and its upstream have diverged.");
   gitState = undefined;
 });
 
@@ -447,7 +456,7 @@ it("tells the user to rebase or merge in the Shell when a diverged branch has no
   const header = find(pane.render("GitPane", { sessionId: "session" }), "header");
   assert.throws(() => findButton(header, "Push"));
   assert.throws(() => findButton(header, "Pull"));
-  assert.equal(textContent(find(header, "p", node => textContent(node).includes("diverged"))), "This branch and its upstream have diverged. Rebase or merge in the Shell.");
+  assert.equal(hintText(header, text => text.includes("diverged")), "1 ahead, 2 behind. This branch and its upstream have diverged. Rebase or merge in the Shell.");
   gitState = undefined;
 });
 
@@ -1034,7 +1043,6 @@ function pushPane(replaced: string[]) {
 
 it("pushes at once when the push replaces no remote commits", async () => {
   const { calls, flush, render } = pushPane([]);
-  assert.equal(findButton(render(), "Push").props.variant, "default");
   findButton(render(), "Push").props.onClick();
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), { type: "push", sessionId: "session", head: "b".repeat(40) });
@@ -1056,15 +1064,11 @@ it("shows the commits a push replaces and pushes with replace only after confirm
   gitState = undefined;
 });
 
-it("shows the next step first and the other steps as secondary actions", () => {
+it("shows one sync step in the header and leaves Commit to the commit form", () => {
   gitState = { revision: "a", branch: "feature", head: "h", changed: 2, ahead: 1, behind: 0, upstream: true, github: true };
   const pane = component("git-pane", async () => undefined);
   const render = () => pane.render("GitPane", { sessionId: "session" });
-  assert.equal(findButton(render(), "Commit").props.variant, "default");
-  assert.equal(findButton(render(), "Push").props.variant, "outline");
-  find(render(), "GitChanges").props.onViewChange("branch");
-  findButton(render(), "Commit").props.onClick();
-  assert.equal(find(render(), "GitChanges").props.view, "uncommitted");
+  assert.deepEqual(findAll(find(render(), "header"), "Button").map(node => node.props["aria-label"] ?? textContent(node.props.children)), ["Push", "Refresh"]);
   gitState = { ...gitState as object, changed: 0, ahead: 0 };
   findButton(render(), "Create pull request").props.onClick();
   assert.equal(find(render(), "GitPullRequestForm").props.head, "h");
@@ -1301,7 +1305,7 @@ it("shows Git State and gives the PR pane the summary when the pull request summ
   render();
   const pr = find(render(), "PullRequestPane").props.revision;
   assert.equal(textContent(find(render(), "strong")), "feature");
-  assert.equal(textContent(find(render(), "span", node => textContent(node).includes("ahead"))), "2 ahead, 0 behind");
+  hintText(render(), text => text === "2 ahead, 0 behind.");
   gitState = { ...gitState as object, revision: "b" };
   render();
   assert.equal(find(render(), "PullRequestPane").props.revision, pr);
@@ -1309,8 +1313,8 @@ it("shows Git State and gives the PR pane the summary when the pull request summ
   render();
   assert.equal(find(render(), "PullRequestPane").props.revision, pr);
   assert.equal(find(render(), "PullRequestPane").props.summary, (gitState as { pr: unknown }).pr);
-  const link = find(render(), "a", node => textContent(node).includes("PR #9"));
-  assert.equal(textContent(link), "PR #9 · Open · Checks failing");
+  const link = find(render(), "a", node => textContent(node).includes("#9"));
+  assert.equal(find(link, "PullRequestIndicators").props.pr, (gitState as { pr: unknown }).pr);
   assert.equal(link.props.href, "https://github.com/test/repo/pull/9");
   gitState = undefined;
 });
@@ -1345,7 +1349,7 @@ function changesPane() {
   return { calls, pane, flush, plain, list: (files: typeof listed) => { listed = files; }, diffs: () => calls.filter(call => call.type === "git_diff") };
 }
 function changesProps(revision: string) {
-  const props: Record<string, unknown> = { sessionId: "session", revision, view: "uncommitted", onCommitted() {} };
+  const props: Record<string, unknown> = { sessionId: "session", revision, view: "uncommitted", footer: {}, onCommitted() {} };
   props.onViewChange = (view: string) => { props.view = view; };
   return props;
 }

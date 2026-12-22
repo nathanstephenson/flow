@@ -1877,7 +1877,7 @@ if (args[0] === "api") out({ data: { repository: { pullRequests: { nodes: exists
       await host.send(second, "work", "now");
       const { fingerprint, ...listed } = await host.execute({ type: "git_changes", sessionId: first, view: "uncommitted" }) as GitChanges;
       assert.match(fingerprint!, /^[0-9a-f]{64}$/);
-      assert.deepEqual(listed, { files: [{ status: "??", path: "new.txt" }], commits: [], branch: "main", canRename: false });
+      assert.deepEqual(listed, { files: [{ status: "??", path: "new.txt", added: 1, removed: 0 }], commits: [], branch: "main", canRename: false });
       assert.deepEqual(await host.execute({ type: "git_diff", sessionId: first, view: "uncommitted", path: "new.txt" }), { text: "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,1 @@\n+new\n" });
       await assert.rejects(host.execute({ type: "git_diff", sessionId: first, view: "uncommitted", path: "README.md" }), (error: Error) => error instanceof CommandRefused && /not in the list/.test(error.message));
     } finally { await cleanup(); }

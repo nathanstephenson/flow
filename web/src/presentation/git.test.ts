@@ -1,20 +1,17 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { branchLine, diffNotice, failureText, gitStateLine, gitSteps, noChanges, pullRequestIndicators, pullRequestLine, pullStep } from "./git.ts";
+import { branchLine, diffNotice, failureText, fileStatus, splitPath, gitStateLine, gitSteps, noChanges, pullRequestIndicators, pullStep } from "./git.ts";
 
 const local = { revision: "r", branch: "feature", head: "0123456789abcdef", changed: 0, ahead: 2, behind: 1, upstream: true, github: true as const };
 const { branch: _branch, ...detached } = local;
 const { head: _head, ...unborn } = local;
 const pr = { number: 12, url: "https://github.com/test/repo/pull/12", state: "OPEN" as const, isDraft: false, checks: "pending" as const, checksCompleted: 0, reviewDecision: null, unresolvedThreads: 0, updatedAt: "2025-01-01" };
 
-it("shows the branch, ahead, behind and the pull request state and checks", () => {
+it("shows the branch, ahead and behind", () => {
   assert.equal(branchLine(local), "feature");
   assert.equal(branchLine(detached), "detached at 0123456");
   assert.equal(gitStateLine(local), "2 ahead, 1 behind");
   assert.equal(gitStateLine({ ...local, upstream: false }), "No upstream branch");
-  assert.equal(pullRequestLine(pr), "PR #12 · Open · Checks pending");
-  assert.equal(pullRequestLine({ ...pr, isDraft: true, checks: "none" }), "PR #12 · Draft · No checks");
-  assert.equal(pullRequestLine({ ...pr, state: "MERGED" }), "PR #12 · Merged · Checks pending");
 });
 
 it("lists the Git steps that apply, the next step first", () => {
@@ -83,4 +80,20 @@ it("shows only the host's message of a failed command", () => {
   assert.equal(failureText(new Error("Could not reach the Session Host.")), "Could not reach the Session Host.");
   assert.equal(failureText("409 Conflict: Refused: try again."), "Refused: try again.");
   assert.equal(failureText(new Error("409: This Scope has uncommitted changes.")), "This Scope has uncommitted changes.");
+});
+
+it("shows a file status as one coloured letter", () => {
+  assert.deepEqual(fileStatus("??"), { glyph: "A", tone: "added" });
+  assert.deepEqual(fileStatus("A"), { glyph: "A", tone: "added" });
+  assert.deepEqual(fileStatus(" M"), { glyph: "M", tone: "changed" });
+  assert.deepEqual(fileStatus("MM"), { glyph: "M", tone: "changed" });
+  assert.deepEqual(fileStatus("R"), { glyph: "R", tone: "changed" });
+  assert.deepEqual(fileStatus(" D"), { glyph: "D", tone: "deleted" });
+  assert.deepEqual(fileStatus("UU"), { glyph: "UU", tone: "other" });
+});
+
+it("splits a path into its folder and file name", () => {
+  assert.deepEqual(splitPath("src/web/a.ts"), { folder: "src/web/", name: "a.ts" });
+  assert.deepEqual(splitPath("a.ts"), { folder: "", name: "a.ts" });
+  assert.deepEqual(splitPath("src/dir/"), { folder: "src/", name: "dir/" });
 });
