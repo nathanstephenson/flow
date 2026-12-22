@@ -37,7 +37,7 @@ export function TurnOptionsButton({ chrome, actions, controls, onReturnFocus }: 
 }
 
 export function TurnSummary({ chrome, children }: { chrome: Chrome; children: ReactNode }) {
-  const model = chrome.model?.label ?? chrome.model?.id ?? "model";
+  const model = chrome.model?.label ?? chrome.model?.id ?? "";
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-border/40 px-3 py-1 text-xs text-muted-foreground">
       <span className="min-w-0 truncate" title={model}>{model}</span>

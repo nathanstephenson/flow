@@ -47,7 +47,7 @@ export function TurnStrip({ chrome, actions, permissions = true, branches = true
     <ModelPicker models={chrome.capabilities.models} model={chrome.model}
       disabled={ended || disabled} quiet onSelect={actions.setModel} />
   ) : null;
-  const effort = effortCapability(chrome.capabilities, chrome.model).status !== "none" ? (
+  const effort = chrome.capabilities && effortCapability(chrome.capabilities, chrome.model).status !== "none" ? (
     <EffortPicker capabilities={chrome.capabilities} model={chrome.model} effort={chrome.effort}
       disabled={ended || disabled} onSelect={actions.setEffort} />
   ) : null;
