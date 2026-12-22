@@ -56,7 +56,11 @@ const bundle = await build({
           window.renderRail({ closedParents: next });
         },
         unfoldedParents: new Set(),
-        onUnfold(id) { window.renderRail({ unfoldedParents: new Set([...props.unfoldedParents, id]) }); },
+        onSettledOpenChange(id, open) {
+          const next = new Set(props.unfoldedParents);
+          if (open) next.add(id); else next.delete(id);
+          window.renderRail({ unfoldedParents: next });
+        },
         onMoveUnder() {}, onRemoveFromParent() {}, onNewChild() {},
         onFocus() {}, onSettle() {}, onNew() {}, onOpenSettings() {},
       };
@@ -211,7 +215,7 @@ describe("Agent Session rail DOM focus and material", () => {
     }));
     const row = id => page.locator('[data-sidebar="menu-item"]', { has: page.getByText(id, { exact: true }) });
     const titles = () => page.locator('[data-sidebar="menu-item"]').evaluateAll(items => items.map(item => item.innerText.split('\n')[0]));
-    assert.deepEqual(await titles(), ['p', 'c', 'g', '+1 settled', 'solo']);
+    assert.deepEqual(await titles(), ['p', 'c', 'g', '1 settled', 'solo']);
     const [parentBox, childBox] = await Promise.all([row('p').boundingBox(), row('c').locator('[data-sidebar="menu-button"]').boundingBox()]);
     assert.ok(childBox.x > parentBox.x, 'the Child is indented');
     assert.equal(await row('c').locator('.agent-session-pin').count(), 0, 'a Child has no Pin');
@@ -219,14 +223,20 @@ describe("Agent Session rail DOM focus and material", () => {
     await row('c').getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: 'Remove from parent' }).waitFor();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: '+1 settled' }).click();
-    assert.deepEqual(await titles(), ['p', 'c', 'g', 's', 'solo']);
+    const settled = page.getByRole('button', { name: '1 settled' });
+    assert.equal(await settled.getAttribute('aria-expanded'), 'false');
+    await settled.click();
+    assert.equal(await settled.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await titles(), ['p', 'c', 'g', '1 settled', 's', 'solo']);
+    await settled.click();
+    assert.deepEqual(await titles(), ['p', 'c', 'g', '1 settled', 'solo']);
+    await settled.click();
     await cursor().focus();
     await page.keyboard.press('ArrowLeft');
     assert.deepEqual(await titles(), ['p', 'solo']);
     assert.equal(await cursor().getAttribute('aria-expanded'), 'false');
     await page.keyboard.press('ArrowRight');
-    assert.deepEqual(await titles(), ['p', 'c', 'g', 's', 'solo']);
+    assert.deepEqual(await titles(), ['p', 'c', 'g', '1 settled', 's', 'solo']);
     await page.keyboard.press('ArrowRight');
     await focusedIs(row('p').locator('.agent-session-pin'));
     await page.keyboard.press('ArrowRight');

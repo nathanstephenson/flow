@@ -83,7 +83,7 @@ export type AgentSessionNavProps = {
   closedParents: ReadonlySet<string>;
   onParentOpenChange: (sessionId: string, open: boolean) => void;
   unfoldedParents: ReadonlySet<string>;
-  onUnfold: (sessionId: string) => void;
+  onSettledOpenChange: (sessionId: string, open: boolean) => void;
   onMoveUnder: (sessionId: string) => void;
   onRemoveFromParent: (sessionId: string) => void;
   onNewChild: (sessionId: string) => void;
@@ -270,10 +270,12 @@ function AgentSessionMenu({ rows, now, label, ...props }: MenuProps) {
           >
             <button
               type="button"
-              className="w-full rounded-lg px-2.5 py-0.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              onClick={() => props.onUnfold(row.settledUnder)}
+              aria-expanded={row.open}
+              className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-0.5 text-left text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              onClick={() => props.onSettledOpenChange(row.settledUnder, !row.open)}
             >
-              +{row.count} settled
+              <ChevronRight aria-hidden className={cn("size-3.5 transition-transform", row.open && "rotate-90")} />
+              {row.count} settled
             </button>
           </SidebarMenuItem>
         ),
