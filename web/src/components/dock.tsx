@@ -13,6 +13,7 @@ import { ArtifactsPane } from "@/components/artifacts-pane.tsx";
 import { useOpenArtifact } from "@/components/artifact-open.tsx";
 import { ShellPane, type ShellStatus } from "@/components/shell-pane.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
 const WorkflowsPane = lazy(() => import("./workflows-pane.tsx"));
@@ -127,18 +128,24 @@ export function Dock({
                       tab.id === dock.activeId ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50",
                     )}
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={tab.id === dock.activeId}
-                      onClick={() => dispatch({ type: "activate", side, tabId: tab.id })}
-                      className="min-w-0 flex-1 self-stretch truncate rounded-lg py-1 text-left outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:ring-inset"
-                    >
-                      {tabLabel(dock, tab.id)}
-                      {status?.state === "gone" ? (
-                        <span className="ml-1.5 text-muted-foreground">{status.why}</span>
-                      ) : null}
-                    </button>
+                    <Tooltip disabled={status?.state !== "gone"}>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab.id === dock.activeId}
+                            aria-label={status?.state === "gone" ? `${tabLabel(dock, tab.id)} (${status.why})` : undefined}
+                            onClick={() => dispatch({ type: "activate", side, tabId: tab.id })}
+                            className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch rounded-lg py-1 text-left outline-none focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:ring-inset"
+                          />
+                        }
+                      >
+                        <span className="truncate">{tabLabel(dock, tab.id)}</span>
+                        {status === undefined || status.state === "connecting" ? null : <ShellDot status={status} />}
+                      </TooltipTrigger>
+                      <TooltipContent>{status?.state === "gone" ? status.why : null}</TooltipContent>
+                    </Tooltip>
                     <Button
                       variant="ghost"
                       size="icon-xs"
@@ -365,5 +372,21 @@ function ContentPicker({
         Artifacts
       </Button>
     </div>
+  );
+}
+
+function ShellDot({ status }: { status: Exclude<ShellStatus, { state: "connecting" }> }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        status.state === "live"
+          ? "bg-status-active"
+          : status.why === "exited"
+            ? "ring-1 ring-muted-foreground/50"
+            : "bg-destructive",
+      )}
+    />
   );
 }

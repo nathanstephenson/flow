@@ -1,10 +1,11 @@
-import { ChevronLeft } from "lucide-react";
+import { Bot, ChevronLeft } from "lucide-react";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import type { Entry } from "@client/reduce.ts";
 import { useActivityKeys, useAgentSession, useChrome, useEntry, useTranscriptHistory, useTranscriptKeys } from "@/agent-session-view.tsx";
 import { TranscriptEntry } from "@/components/transcript-entry.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { PaneEmpty } from "@/components/pane-empty.tsx";
 import { useNow } from "@/lib/use-now.ts";
 import { SubagentOpenProvider } from "@/components/subagent-open.tsx";
 import { ordered, runningCalls, subagentKeys, subtitle as subtitleOf, timing } from "@/presentation/subagent-list.ts";
@@ -66,11 +67,7 @@ function SubagentList({
   const now = useNow();
 
   if (rows.length === 0) {
-    return (
-      <p className="flex min-h-0 items-center justify-center p-4 text-center text-sm text-muted-foreground">
-        No agents yet. They appear here when the model hands work to one.
-      </p>
-    );
+    return <PaneEmpty icon={Bot}>No agents</PaneEmpty>;
   }
 
   return (
@@ -130,7 +127,7 @@ function SubagentRow({
         <span className="flex w-full items-center gap-2">
           <StatusDot status={entry.status} />
           <span className="min-w-0 truncate text-sm text-foreground">{title}</span>
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+          <span className={cn("ml-auto shrink-0 text-xs", waiting ? "text-status-awaiting" : "text-muted-foreground")}>
             {waiting ? `waiting on ${entry.waitingOn}` : live ? "running" : entry.status}
           </span>
         </span>
@@ -173,14 +170,18 @@ function useRunningCalls(view: AgentSessionView, keys: readonly string[], subage
  * same "shape carries the state, not only colour" rule the tool dots and session dots follow.
  */
 function StatusDot({ status }: { status: Extract<Entry, { kind: "subagent" }>["status"] }) {
-  const live = status === "running" || status === "waiting";
   return (
     <span
       aria-hidden
       className={cn(
         "size-2 shrink-0 rounded-full",
-        status === "error" ? "bg-destructive" : live ? "bg-primary" : "ring-1 ring-muted-foreground/50",
-        status === "running" ? "animate-pulse" : "",
+        status === "running"
+          ? "animate-pulse bg-status-active"
+          : status === "waiting"
+            ? "bg-status-awaiting"
+            : status === "error"
+              ? "bg-destructive"
+              : "ring-1 ring-muted-foreground/50",
       )}
     />
   );
