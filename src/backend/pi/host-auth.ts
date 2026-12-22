@@ -1,11 +1,11 @@
 import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { Api, AuthResult, CredentialStore, Model, OAuthCredential } from "@earendil-works/pi-ai";
+import type { AuthResult, CredentialStore, OAuthCredential } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { waitForAbort } from "../worker/rpc.ts";
 import type { PiModelAuth, PiProviderAuth } from "./model-auth.ts";
-import { projectPi099RadiusCatalog, projectPiStoredRadiusCatalog, registerPiNativeProvider } from "./model-catalog.ts";
+import { registerPiNativeProvider } from "./model-catalog.ts";
 import { parsePiModelConfig } from "./model-config.ts";
 import { PiCanonicalJson } from "./canonical-json.ts";
 
@@ -63,10 +63,8 @@ function metadata(raw: RawCredentials, gateways = new Map<string, string>()): Pi
     if (!object(credential)) return [];
     if (oauth(credential)) {
       const ids = credential.availableModelIds;
-      const cachedModels = projectPi099RadiusCatalog(providerId, credential.gatewayConfig);
       return [{ providerId, check: { type: "oauth" as const, source: "OAuth" },
         ...(Array.isArray(ids) && ids.every((id) => typeof id === "string") ? { availableModelIds: [...ids] } : {}),
-        ...(cachedModels ? { cachedModels } : {}),
       }];
     }
     if (credential.type === "api_key" && (credential.key === undefined || typeof credential.key === "string")
@@ -84,26 +82,7 @@ function metadata(raw: RawCredentials, gateways = new Map<string, string>()): Pi
   return entries;
 }
 
-class CanonicalCatalogs extends PiCanonicalJson {
-  constructor(path: string) { super(path, "models-store.json"); }
-
-  async importLegacy(providerId: string, models: readonly Model<Api>[], signal?: AbortSignal): Promise<void> {
-    await this.locked((raw, assertLock) => {
-      if (Object.hasOwn(raw, providerId)) {
-        if (!object(raw[providerId]) || !Array.isArray(raw[providerId].models)) throw new Error("Invalid Pi models-store.json: expected a catalog");
-        return;
-      }
-      assertLock();
-      this.writeRaw({ ...raw, [providerId]: { models, checkedAt: Date.now() } });
-      assertLock();
-    }, signal, true);
-  }
-}
-
 class CanonicalCredentials extends PiCanonicalJson implements CredentialStore {
-  private readonly catalogs: CanonicalCatalogs;
-  constructor(authPath: string, catalogs: CanonicalCatalogs) { super(authPath, "auth.json"); this.catalogs = catalogs; }
-
   async read(providerId: string, options?: { signal?: AbortSignal }): Promise<OAuthCredential | undefined> {
     const raw = await this.raw(options?.signal);
     const credential = Object.hasOwn(raw, providerId) ? raw[providerId] : undefined;
@@ -118,9 +97,6 @@ class CanonicalCredentials extends PiCanonicalJson implements CredentialStore {
     return this.locked(async (raw, assertLock) => {
       const current = Object.hasOwn(raw, providerId) ? raw[providerId] : undefined;
       if (!oauth(current)) return undefined;
-      const legacy = projectPi099RadiusCatalog(providerId, current.gatewayConfig);
-      if (legacy) await this.catalogs.importLegacy(providerId, legacy, options?.signal);
-      assertLock();
       const next = await fn(structuredClone(current));
       assertLock();
       options?.signal?.throwIfAborted();
@@ -142,8 +118,7 @@ class CanonicalCredentials extends PiCanonicalJson implements CredentialStore {
 export function createPiModelAuth(options: { authPath?: string } = {}): PiModelAuth {
   const path = options.authPath ?? join(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi/agent'), 'auth.json');
   const authPath = resolve(/^~[\\/\\\\]/.test(path) ? join(homedir(), path.slice(2)) : path);
-  const catalogs = new CanonicalCatalogs(join(dirname(authPath), "models-store.json"));
-  const store = new CanonicalCredentials(authPath, catalogs);
+  const store = new CanonicalCredentials(authPath);
   const modelsPath = join(dirname(authPath), "models.json");
   const registeredGateways = new Map<string, string>();
   let runtime: Promise<ModelRuntime> | undefined;
@@ -171,17 +146,7 @@ export function createPiModelAuth(options: { authPath?: string } = {}): PiModelA
       return admit(async () => {
         const raw = await store.raw(signal);
         signal?.throwIfAborted();
-        const entries = metadata(raw, radiusGateways(modelsPath));
-        const radius = entries.filter(entry => entry.check && (entry.providerId === "radius" || entry.radiusGateway !== undefined || entry.cachedModels !== undefined));
-        if (radius.length) {
-          const stored = await catalogs.raw(signal);
-          signal?.throwIfAborted();
-          for (const entry of radius) {
-            const models = projectPiStoredRadiusCatalog(entry.providerId, stored[entry.providerId]);
-            if (models) entry.cachedModels = models;
-          }
-        }
-        return entries;
+        return metadata(raw, radiusGateways(modelsPath));
       });
     },
     resolve(providerId, signal) {
