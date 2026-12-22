@@ -3,9 +3,11 @@ import type { DiffExcerpt, GitDiff, GitFile } from "../../../src/protocol/git.ts
 import { hunksUnchanged, numberedDiff } from "@client/diff.ts";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
 import { NumberedDiff } from "@/components/numbered-diff.tsx";
-import { diffNotice, failureText } from "@/presentation/git.ts";
+import { diffNotice, failureText, fileStatus, splitPath, type FileStatusTone } from "@/presentation/git.ts";
 
 type Diffs = Record<string, GitDiff | { error: string }>;
+
+const toneClasses: Record<FileStatusTone, string> = { added: "text-diff-added", changed: "text-status-active", deleted: "text-destructive", other: "text-muted-foreground" };
 
 type Props = {
   files: GitFile[];
@@ -69,9 +71,8 @@ export function ChangedFiles({ files, readDiff, leading, target }: Props) {
           <div className="flex min-w-0 items-center gap-2">
             {leading?.(file)}
             <div className="min-w-0 flex-1">
-              <AccordionTrigger className="min-w-0 gap-3 rounded-none py-1.5 text-left font-mono text-xs font-normal">
-                <span className="w-5 shrink-0 whitespace-pre text-muted-foreground">{file.status}</span>
-                <span className="min-w-0 break-all">{file.path}</span>
+              <AccordionTrigger className="min-w-0 gap-2 rounded-none py-1.5 text-left font-mono text-xs font-normal">
+                <FileRow file={file} />
               </AccordionTrigger>
             </div>
           </div>
@@ -83,6 +84,16 @@ export function ChangedFiles({ files, readDiff, leading, target }: Props) {
     </Accordion>
     </div>
   );
+}
+
+function FileRow({ file }: { file: GitFile }) {
+  const status = fileStatus(file.status);
+  const { folder, name } = splitPath(file.path);
+  return <>
+    <span title={file.status} className={`w-4 shrink-0 font-semibold ${toneClasses[status.tone]}`}>{status.glyph}</span>
+    <span className="flex min-w-0 flex-1" title={file.path}><span className="min-w-0 truncate text-muted-foreground">{folder}</span><span className="max-w-full shrink-0 truncate">{name}</span></span>
+    {file.added === undefined ? null : <span className="shrink-0 tabular-nums"><span className="text-diff-added">+{file.added}</span> <span className="text-destructive">−{file.removed}</span></span>}
+  </>;
 }
 
 function FileDiff({ path, diff }: { path: string; diff: GitDiff | { error: string } | undefined }) {

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
+import { ArrowDown, ArrowUp, GitBranch, RefreshCw } from "lucide-react";
 import type { ChangesView, DiffExcerpt, PushState } from "../../../src/protocol/git.ts";
 import type { StackStatus } from "../../../src/protocol/stack.ts";
 import { useHost } from "@/host.tsx";
@@ -7,9 +8,11 @@ import { StackPane } from "@/components/stack-pane.tsx";
 import { GitChanges } from "@/components/git-changes.tsx";
 import { GitPullRequestForm } from "@/components/git-pull-request-form.tsx";
 import { PullRequestPane } from "@/components/pull-request-pane.tsx";
+import { PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import type { AppendResult } from "@/components/composer.tsx";
 import { safePullRequestUrl } from "@/presentation/pull-request.ts";
-import { branchLine, failureText, gitStateLine, gitSteps, pullRequestLine, pullStep, stepLabels, type GitStep } from "@/presentation/git.ts";
+import { branchLine, failureText, gitStateLine, gitSteps, pullStep, stepLabels } from "@/presentation/git.ts";
 import { useGitState } from "@/git-state.ts";
 import { gitPaneMemory, type GitTab as Tab } from "@/git-pane-memory.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
@@ -64,8 +67,9 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
     }
     onDiffShown?.();
   }, [diffTarget, onDiffShown, hasPullRequest]);
-  const steps = gitSteps(git);
   const pullOffer = pullStep(git);
+  const sync = gitSteps(git).find(value => value !== "commit") ?? (pullOffer === "pull" ? "pull" : undefined);
+  const [footer, setFooter] = useState<HTMLElement | null>(null);
 
   function reread(...keys: (keyof Reads)[]) {
     setReads(current => ({ ...current, ...Object.fromEntries(keys.map(key => [key, current[key] + 1])) }));
@@ -86,14 +90,10 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
     return { text: `Pushed ${state.branch}.` };
   }
 
-  function open(value: GitStep) {
+  function open(value: "push" | "pull_request") {
     setError("");
     setNotice(undefined);
-    if (value === "commit") {
-      setStep(undefined);
-      setTab("Changes");
-      setView("uncommitted");
-    } else if (value === "pull_request") setStep({ kind: "pull_request", head: git!.head! });
+    if (value === "pull_request") setStep({ kind: "pull_request", head: git!.head! });
     else void run(async () => {
       const state = await connection.command<PushState>({ type: "push_state", sessionId });
       if (state.replaced.length === 0) return push(state);
@@ -122,29 +122,33 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
       onValueChange={(value) => {
         if (!busy && tabs.includes(value)) setTab(value);
       }}
-      className="min-h-0 min-w-0 space-y-4 overflow-auto px-4 pb-4 text-sm"
+      className="flex min-h-0 min-w-0 flex-1 flex-col text-sm"
     >
+      <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pb-4">
       <header aria-label="Git state" className="space-y-2 pt-2">
         <div className="flex min-w-0 items-center gap-2">
-          <strong className="min-w-0 flex-1 truncate">{git ? branchLine(git) : "Git"}</strong>
-          <Button size="xs" variant="ghost" disabled={busy} onClick={refresh}>Refresh</Button>
+          <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <Hint text={[git && !git.github ? "No GitHub remote. Commit only." : "", git && !git.upstream ? gitStateLine(git) : ""].filter(Boolean).join(" ")}>
+            <strong className="min-w-0 flex-1 truncate">{git ? branchLine(git) : "Git"}</strong>
+          </Hint>
+          {git?.upstream && (git.ahead > 0 || git.behind > 0) ? (
+            <Hint text={`${gitStateLine(git)}.${typeof pullOffer === "object" ? ` ${pullOffer.diverged}` : ""}`}>
+              <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                {git.ahead > 0 ? <><ArrowUp aria-hidden className="size-3" />{git.ahead}</> : null}
+                {git.behind > 0 ? <><ArrowDown aria-hidden className="size-3" />{git.behind}</> : null}
+              </span>
+            </Hint>
+          ) : null}
+          {git?.pr ? (
+            <a className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:underline" href={safePullRequestUrl(git.pr.url)} target="_blank" rel="noreferrer">
+              #{git.pr.number}<PullRequestIndicators pr={git.pr} />
+            </a>
+          ) : null}
+          {sync ? <Button size="xs" disabled={busy} onClick={() => sync === "pull" ? pull() : open(sync)}>{sync === "pull" ? "Pull" : stepLabels[sync]}</Button> : null}
+          <Hint text="Refresh">
+            <Button size="icon-xs" variant="ghost" aria-label="Refresh" disabled={busy} onClick={refresh}><RefreshCw /></Button>
+          </Hint>
         </div>
-        {git ? (
-          <p className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground">
-            <span>{gitStateLine(git)}</span>
-            {git.pr ? <a className="underline" href={safePullRequestUrl(git.pr.url)} target="_blank" rel="noreferrer">{pullRequestLine(git.pr)}</a> : null}
-          </p>
-        ) : null}
-        {typeof pullOffer === "object" ? <p className="text-xs text-muted-foreground">{pullOffer.diverged}</p> : null}
-        {git && !git.github ? <p className="text-xs text-muted-foreground">No GitHub remote. Commit only.</p> : null}
-        {steps.length > 0 || pullOffer === "pull" ? (
-          <div className="flex flex-wrap gap-2">
-            {steps.map((value, index) => (
-              <Button key={value} size="sm" variant={index === 0 ? "default" : "outline"} disabled={busy} onClick={() => open(value)}>{stepLabels[value]}</Button>
-            ))}
-            {pullOffer === "pull" ? <Button size="sm" variant="outline" disabled={busy} onClick={pull}>Pull</Button> : null}
-          </div>
-        ) : null}
         {error ? <p role="alert">{error}</p> : null}
         {notice ? <p role="status" className="break-all">{notice.text}{notice.url ? <> <a className="underline" href={safePullRequestUrl(notice.url)} target="_blank" rel="noreferrer">{notice.url}</a></> : null}</p> : null}
       </header>
@@ -167,19 +171,21 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
           onCreated={(url) => { setStep(undefined); setNotice({ text: "Pull request created:", url }); }}
         />
       ) : null}
-      <div>
+      {tabs.length > 1 ? (
         <TabsList aria-label="Git views" className="flex w-full min-w-0">
           {tabs.map(value => (
             <TabsTrigger key={value} value={value} className="min-w-0 flex-1 shrink px-2" disabled={busy}>{value}</TabsTrigger>
           ))}
         </TabsList>
-      </div>
+      ) : null}
       <TabsContent value="Changes" keepMounted className="space-y-4">
         <GitChanges
           sessionId={sessionId}
           revision={`${git?.revision}:${reads.changes}`}
           view={hasPullRequest ? "uncommitted" : view ?? "uncommitted"}
           branch={!hasPullRequest}
+          changed={git?.changed}
+          footer={selected === "Changes" ? footer : null}
           onViewChange={setView}
           diffTarget={diffTarget?.view === "branch" && hasPullRequest ? undefined : diffTarget}
           onCommitted={(commit) => setNotice({ text: `Committed ${commit.slice(0, 7)}.` })}
@@ -192,6 +198,18 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
         <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} initial={rememberedPullRequest} onRead={value => { memory.pullRequest = value; }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft} diffTarget={prExcerpt}
           stack={{ read: () => connection.command<StackStatus>({ type: "stack_status", sessionId }).then(status => status.view) }} />
       </TabsContent>
+      </div>
+      <div ref={setFooter} className="shrink-0 border-t px-4 py-3 empty:hidden" />
     </Tabs>
+  );
+}
+
+function Hint({ text, children }: { text: string; children: ReactElement }) {
+  if (!text) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
   );
 }
