@@ -508,7 +508,7 @@ function AttachedPane({
 
         <Dock
           side="bottom"
-          dock={bottom}
+          layout={docks.layout}
           sessionId={sessionId}
           shells={shells}
           git={!summary?.readOnly}
@@ -527,7 +527,7 @@ function AttachedPane({
         />
         <Dock
           side="right"
-          dock={right}
+          layout={docks.layout}
           sessionId={sessionId}
           shells={shells}
           git={!summary?.readOnly}
