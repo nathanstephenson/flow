@@ -1,4 +1,4 @@
-import { Folder, GitMerge, Info } from "lucide-react";
+import { Download, Folder, GitMerge, Info, Server, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, useLayoutEffect } from "react";
 
 import type { IncomingAttachment } from "../../../src/protocol/attachments.ts";
@@ -27,7 +27,7 @@ import { groupProjects, type ProjectGroup } from "@/presentation/projects.ts";
 import { workflowIssue } from "@/presentation/workflows.ts";
 import { retainWorkflowLaunch } from "@/workflow-launch.ts";
 import { Composer } from "@/components/composer.tsx";
-import { ImportConversations } from "@/components/import-conversations.tsx";
+import { ImportConversations, importSourceLabel, useImportableConversations } from "@/components/import-conversations.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { initialValue, ValueEditor } from "@/components/workflow-editors.tsx";
 import { workflowApi, useWorkflowResource } from "@/components/workflow-api.ts";
@@ -35,8 +35,6 @@ import { BranchPicker, TurnStrip } from "@/components/turn-strip.tsx";
 import { parentTargets, TargetItem, type Target } from "@/components/move-under-dialog.tsx";
 import type { Chrome } from "@/store/contract.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
@@ -363,6 +361,35 @@ export function NewAgentSessionPage({
     if (projectPath !== undefined) drafts.setScope(projectPath);
   }, [drafts, projectPath]);
 
+  const imports = useImportableConversations(backend, backend === "" ? undefined : scope);
+  const [importing, setImporting] = useState(false);
+  const mcpChanged = (config.mcp ?? []).some((connection) => (mcpChoices[connection.id] ?? connection.enabledByDefault) !== connection.enabledByDefault);
+  const importable = imports.conversations === null || !!imports.conversations?.length;
+  const extras = targets.length === 0 && (config.mcp ?? []).length === 0 && !importable ? undefined : (
+    <>
+      {targets.length === 0 ? null : (
+        <div className="flex items-center justify-between gap-3 pl-3.5 pr-1 text-sm">
+          <span className="flex items-center gap-1.5"><Users aria-hidden className="size-4" />Parent</span>
+          <ParentPicker targets={targets} parent={parent} onPick={setParentId} />
+        </div>
+      )}
+      {(config.mcp ?? []).map((connection) => (
+        <label key={connection.id} className="flex items-center justify-between gap-3 py-1 pl-3.5 pr-2.5 text-sm">
+          <span className="flex min-w-0 items-center gap-1.5"><Server aria-hidden className="size-4 shrink-0" /><span className="truncate">{connection.name}</span></span>
+          <Switch
+            checked={mcpChoices[connection.id] ?? connection.enabledByDefault}
+            onCheckedChange={(checked) => setMcpChoices((choices) => ({ ...choices, [connection.id]: checked }))}
+          />
+        </label>
+      ))}
+      {!importable ? null : (
+        <Button type="button" variant="ghost" size="sm" className="justify-start" onClick={() => setImporting(true)}>
+          <Download aria-hidden />
+          Import from {importSourceLabel(backend)}…
+        </Button>
+      )}
+    </>
+  );
   const groups = groupProjects(projectRoot === undefined ? projects : [READ_ONLY_ROOT, ...projects]);
   const where = (fieldRef?: RefObject<HTMLLabelElement | null>) => (
     <>
@@ -418,12 +445,6 @@ export function NewAgentSessionPage({
           }}
           className="contents"
         >
-          {targets.length === 0 || (projects.length === 0 && projectRoot === undefined) ? null : (
-            <div className="flex items-center justify-center gap-2">
-              <ParentPicker targets={targets} parent={parent} onPick={setParentId} />
-            </div>
-          )}
-
           <TabsList aria-label="New Agent Session mode" className="mx-auto">
             {(["chat", "workflow"] as const).map((mode) => (
               <TabsTrigger key={mode} value={mode} className="px-3">
@@ -473,12 +494,22 @@ export function NewAgentSessionPage({
                     placeholder="Describe a task"
                     controls={{ branches: false, modelChoices }}
                     footer={where(projectField)}
+                    extras={extras}
+                    extrasChanged={parent !== undefined || mcpChanged}
                     drafts={drafts}
                     authorisingSummary={undefined}
                   />
-                  {/* Beside the composer rather than a tab of its own: an import is another way to start a chat. */}
-                  {backend === "" ? null : (
-                    <ImportConversations backend={backend} scope={scope} projectName={project?.name} onImported={(id) => onCreated(id)} />
+                  {imports.conversations === undefined ? null : (
+                    <ImportConversations
+                      backend={backend}
+                      scope={scope}
+                      projectName={project?.name}
+                      conversations={imports.conversations}
+                      onRetry={imports.retry}
+                      open={importing}
+                      onOpenChange={setImporting}
+                      onImported={(id) => onCreated(id)}
+                    />
                   )}
                 </TabsContent>
                 <TabsContent value="workflow" keepMounted hidden={false} className="col-start-1 row-start-1 grid content-start gap-3 data-hidden:invisible">
@@ -542,28 +573,6 @@ export function NewAgentSessionPage({
                   </div>
                 </TabsContent>
               </div>
-
-              {(config.mcp ?? []).length > 0 && (
-                <Accordion>
-                  <AccordionItem value="mcp">
-                    <AccordionTrigger>
-                      MCP connections
-                      <Badge variant="secondary" aria-label={`${mcpConnectionIds.length} enabled`}>{mcpConnectionIds.length}</Badge>
-                    </AccordionTrigger>
-                    <AccordionContent className="flex flex-col gap-3">
-                      {config.mcp!.map((connection) => (
-                        <label key={connection.id} className="flex items-center justify-between gap-3 text-sm">
-                          {connection.name}
-                          <Switch
-                            checked={mcpChoices[connection.id] ?? connection.enabledByDefault}
-                            onCheckedChange={(checked) => setMcpChoices((choices) => ({ ...choices, [connection.id]: checked }))}
-                          />
-                        </label>
-                      ))}
-                    </AccordionContent>
-                  </AccordionItem>
-                </Accordion>
-              )}
 
               {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
             </>
