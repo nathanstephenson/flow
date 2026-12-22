@@ -8,11 +8,13 @@ import { scopeKindLabel } from "@client/scope-kind.ts";
 import { projectName } from "@client/project-name.ts";
 import { canSettle, railGroupLabel, working } from "@client/status.ts";
 import { collapsible, type CollapsibleRailSection, type RailSection } from "@/presentation/rail-sections.ts";
+import { failingPullRequests } from "@/presentation/rail-badges.ts";
 import { railTrees, type RailTree, type RailTreeRow } from "@/presentation/session-tree.ts";
 import { activityStatusText } from "@/presentation/activity.ts";
 import { BackendIcon } from "@/components/backend-icon.tsx";
 import { PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
 import { StatusDot, statusIndicatorColor } from "@/components/status-indicator.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -206,7 +208,7 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
         ) : null}
       </SidebarContent>
 
-      <RailFooter onSchedules={props.onSchedules ? () => { props.onSchedules!(); closeMobile(); } : undefined} onSpend={props.onSpend ? () => { props.onSpend!(); closeMobile(); } : undefined} onPullRequests={props.onPullRequests ? () => { props.onPullRequests!(); closeMobile(); } : undefined} onOpenSettings={navigationProps.onOpenSettings} />
+      <RailFooter failing={failingPullRequests(props.sessions)} onSchedules={props.onSchedules ? () => { props.onSchedules!(); closeMobile(); } : undefined} onSpend={props.onSpend ? () => { props.onSpend!(); closeMobile(); } : undefined} onPullRequests={props.onPullRequests ? () => { props.onPullRequests!(); closeMobile(); } : undefined} onOpenSettings={navigationProps.onOpenSettings} />
     </>
   );
 }
@@ -594,7 +596,7 @@ function RailHeader({ onFind, onNew }: { onFind: () => void; onNew: () => void }
  * exists — find-in-page moved to Cmd-F — and the Settings' Keyboard page lists every binding there
  * is. A footer that teaches an arbitrary two, wrongly, is worse than one that teaches none.
  */
-function RailFooter({ onOpenSettings, onSchedules, onSpend, onPullRequests }: { onOpenSettings: () => void; onSchedules?: (() => void) | undefined; onSpend?: (() => void) | undefined; onPullRequests?: (() => void) | undefined }) {
+function RailFooter({ failing, onOpenSettings, onSchedules, onSpend, onPullRequests }: { failing: number; onOpenSettings: () => void; onSchedules?: (() => void) | undefined; onSpend?: (() => void) | undefined; onPullRequests?: (() => void) | undefined }) {
   return (
     <SidebarFooter className="flex-row items-center gap-2 border-t border-sidebar-border py-1.5">
       <Tooltip>
@@ -634,11 +636,14 @@ function RailFooter({ onOpenSettings, onSchedules, onSpend, onPullRequests }: { 
       )}
       {onPullRequests && (
         <Tooltip>
-          <TooltipTrigger render={<Button size="icon" variant="ghost" className="size-6 shrink-0" onClick={onPullRequests} />}>
+          <TooltipTrigger render={<Button size="icon" variant="ghost" className="relative size-6 shrink-0" onClick={onPullRequests} />}>
             <GitPullRequest aria-hidden />
-            <span className="sr-only">Pull Requests</span>
+            <span className="sr-only">Pull Requests{failing ? `, ${failing} failing checks` : ""}</span>
+            {failing ? (
+              <Badge aria-hidden variant="destructive" className="absolute -top-1.5 -right-2 h-4 px-1 tabular-nums">{failing}</Badge>
+            ) : null}
           </TooltipTrigger>
-          <TooltipContent>Pull Requests</TooltipContent>
+          <TooltipContent>{failing ? `Pull Requests · ${failing} failing checks` : "Pull Requests"}</TooltipContent>
         </Tooltip>
       )}
 
