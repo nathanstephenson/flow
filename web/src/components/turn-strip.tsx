@@ -107,7 +107,7 @@ function TurnOption({ label, children }: { label: string; children: ReactNode })
  * moving it here is real and worth naming: **a Worktree is no longer distinguishable at a glance**,
  * only on hover and by its branch happening to be named `flow/…`.
  */
-function BranchPicker({ chrome, actions, disabled, hint = true }: { chrome: Chrome; actions: ComposerActions; disabled: boolean; hint?: boolean }) {
+export function BranchPicker({ chrome, actions, disabled, hint = true }: { chrome: Chrome; actions: ComposerActions; disabled: boolean; hint?: boolean }) {
   const branches = useBranches(chrome.scope);
   const [failure, setFailure] = useState<string | undefined>(undefined);
 

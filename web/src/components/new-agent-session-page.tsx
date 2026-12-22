@@ -1,4 +1,4 @@
-import { Info } from "lucide-react";
+import { Folder, GitMerge, Info } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, useLayoutEffect } from "react";
 
 import type { IncomingAttachment } from "../../../src/protocol/attachments.ts";
@@ -30,7 +30,7 @@ import { ImportConversations } from "@/components/import-conversations.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { initialValue, ValueEditor } from "@/components/workflow-editors.tsx";
 import { workflowApi, useWorkflowResource } from "@/components/workflow-api.ts";
-import { TurnStrip } from "@/components/turn-strip.tsx";
+import { BranchPicker, TurnStrip } from "@/components/turn-strip.tsx";
 import { parentTargets, TargetItem, type Target } from "@/components/move-under-dialog.tsx";
 import type { Chrome } from "@/store/contract.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -355,6 +355,38 @@ export function NewAgentSessionPage({
   }, [drafts, projectPath]);
 
   const groups = groupProjects(projectRoot === undefined ? projects : [READ_ONLY_ROOT, ...projects]);
+  const where = (fieldRef?: RefObject<HTMLLabelElement | null>) => (
+    <>
+      <ProjectPicker
+        fieldRef={fieldRef}
+        groups={groups}
+        projects={projects}
+        project={readOnly ? READ_ONLY_ROOT : project}
+        onPick={(picked) => {
+          setProjectPath(picked.path);
+          setCutFrom(undefined);
+          setInWorktree(false);
+        }}
+      />
+      {chrome.branch ? <BranchPicker chrome={chrome} actions={actions} disabled={false} /> : null}
+      {repository && config.git !== false && !alwaysWorktree ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button variant="ghost" size="sm" className={cn(QUIET_TRIGGER, "px-1.5", inWorktree && "bg-accent text-foreground hover:bg-accent")} aria-pressed={inWorktree} />}
+            onClick={() => setInWorktree(!inWorktree)}
+          >
+            <GitMerge aria-hidden className="size-3.5" />
+            Worktree
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm">
+            {inWorktree
+              ? `Own checkout, cut from ${base || "the current branch"}. Removed when this Agent Session is reaped, if nothing is uncommitted.`
+              : `Off: shares ${project?.name ?? "the Project"}'s checkout, so a branch change moves it for everyone there.`}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+    </>
+  );
 
   return (
     <div
@@ -398,24 +430,13 @@ export function NewAgentSessionPage({
                   ))}
                 </SelectContent>
               </Select>
-              <ProjectPicker
-                fieldRef={projectField}
-                groups={groups}
-                projects={projects}
-                project={readOnly ? READ_ONLY_ROOT : project}
-                onPick={(picked) => {
-                  setProjectPath(picked.path);
-                  setCutFrom(undefined);
-                  setInWorktree(false);
-                }}
-              />
               {targets.length === 0 ? null : <ParentPicker targets={targets} parent={parent} onPick={setParentId} />}
             </div>
           )}
 
-          <TabsList aria-label="New Agent Session mode" className="flex w-full">
+          <TabsList aria-label="New Agent Session mode" className="mx-auto">
             {(["chat", "workflow"] as const).map((mode) => (
-              <TabsTrigger key={mode} value={mode} className="h-8 min-w-0 flex-1">
+              <TabsTrigger key={mode} value={mode} className="px-3">
                 {mode === "chat" ? "Chat" : "Workflow"}
               </TabsTrigger>
             ))}
@@ -460,6 +481,8 @@ export function NewAgentSessionPage({
                     floating={false}
                     unavailable={problem?.label ?? (scope === undefined ? "Choose a Project to start" : undefined)}
                     placeholder="Describe a task"
+                    controls={{ branches: false }}
+                    footer={where(projectField)}
                     drafts={drafts}
                     authorisingSummary={undefined}
                   />
@@ -524,7 +547,8 @@ export function NewAgentSessionPage({
                     </>
                   )}
                   <div className="overflow-hidden rounded-xl border bg-background">
-                    <TurnStrip chrome={chrome} actions={actions} permissions={false} />
+                    <TurnStrip chrome={chrome} actions={actions} permissions={false} branches={false} />
+                    <div className="flex flex-wrap items-center gap-1 border-t border-border/40 bg-muted/40 px-2 py-1">{where()}</div>
                   </div>
                 </TabsContent>
               </div>
@@ -551,26 +575,6 @@ export function NewAgentSessionPage({
                 </Accordion>
               )}
 
-              {repository && config.git !== false && !alwaysWorktree ? (
-                <div className="flex flex-col gap-1">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={inWorktree}
-                      onChange={(event) => setInWorktree(event.target.checked)}
-                    />
-                    <span className="text-sm font-medium">Start in a new worktree</span>
-                  </label>
-                  <span className="text-xs text-muted-foreground">
-                    {inWorktree ? (
-                      <>The branch above is what it will be cut from; a name is chosen for you. The worktree is kept by the Session Host and removed when this Agent Session is reaped, but only if nothing is uncommitted.</>
-                    ) : (
-                      <>This Agent Session shares {project?.name ?? "the Project"}&rsquo;s checkout, so choosing a branch above moves it — for anything else already working there too. A worktree gives this one its own.</>
-                    )}
-                  </span>
-                </div>
-              ) : null}
               {failure ? <p className="text-xs text-destructive">{failure}</p> : null}
             </>
           )}
@@ -609,6 +613,7 @@ export function ProjectPicker({
         }}
       >
         <ComboboxTrigger aria-label="Project" render={<Button variant="ghost" size="sm" className={cn(QUIET_TRIGGER, "w-auto")} />}>
+          <Folder aria-hidden className="size-3.5" />
           <ComboboxValue>
             {(picked: Project | null) => picked === null
               ? <span className="text-muted-foreground">Choose a Project</span>
