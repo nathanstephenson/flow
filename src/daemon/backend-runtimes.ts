@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { isSea } from "node:sea";
 import type { BackendRuntimeName, BackendRuntimeSettings, BackendRuntimeStatus } from "../protocol/settings.ts";
 import { findExecutable } from "../workflows/runtime-settings.ts";
@@ -43,7 +43,12 @@ function binaryVersion(path: string): { realpath: string; version?: string } | u
   return { realpath, ...(version ? { version } : {}) };
 }
 
-const atLeast = (version: string | undefined, floor: string) => version !== undefined && compareVersions(version, floor) >= 0;
+const ownBins = new Set((createRequire(import.meta.url).resolve.paths("") ?? []).map(root => join(root, ".bin")));
+
+/** `npm start` puts Flow's own `node_modules/.bin` on PATH, and the bundled copy there is not an installed one. */
+const withoutOwnBin = (path: string) => path.split(delimiter).filter(entry => !ownBins.has(entry)).join(delimiter);
+
+const atLeast =(version: string | undefined, floor: string) => version !== undefined && compareVersions(version, floor) >= 0;
 
 /**
  * Claude: FLOW_CLAUDE_PATH, then the setting, then PATH. Pi: the setting, then PATH. Else the bundled copy.
@@ -52,7 +57,7 @@ const atLeast = (version: string | undefined, floor: string) => version !== unde
 export function resolveBackendRuntime(name: BackendRuntimeName, settings: BackendRuntimeSettings, env: NodeJS.ProcessEnv = process.env): BackendRuntime {
   const override = name === "claude" ? env.FLOW_CLAUDE_PATH : undefined;
   const setting = settings[name]?.path;
-  const found = override || setting ? undefined : findExecutable(name, env.PATH ?? "");
+  const found = override || setting ? undefined : findExecutable(name, withoutOwnBin(env.PATH ?? ""));
   const runtime: BackendRuntime = override ? { path: override, source: "env" }
     : setting ? { path: setting, source: "setting" }
     : found ? { path: found, source: "path" }
@@ -138,7 +143,7 @@ export class BackendRuntimeService {
       const npm = npmExecutable();
       await run(npm, ["install", "--global", packages[name]]);
       const installed = join((await run(npm, ["prefix", "--global"])).trim(), "bin", name);
-      const found = findExecutable(name, process.env.PATH ?? "");
+      const found = findExecutable(name, withoutOwnBin(process.env.PATH ?? ""));
       if (!found || realpathSync(found) !== realpathSync(installed)) this.options.save({ [name]: { path: installed } });
     });
   }

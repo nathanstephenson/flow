@@ -67,6 +67,12 @@ describe("backend runtime resolution", () => {
     assert.equal(resolveBackendRuntime("claude", {}, { PATH: join(root, "path") }).key, `${path}@${newer}`);
   });
 
+  it("treats Flow's own node_modules/.bin on PATH as the bundled copy, as npm start puts it there", () => {
+    const ownBin = join(process.cwd(), "node_modules/.bin");
+    assert.equal(realpathSync(join(ownBin, "pi")).includes("node_modules/@earendil-works/pi-coding-agent"), true);
+    assert.deepEqual(resolveBackendRuntime("pi", {}, { PATH: ownBin }), { source: "bundled" });
+  });
+
   it("ignores FLOW_CLAUDE_PATH for Pi and prefers the setting, then pi on PATH, then the bundled copy", () => {
     const setting = piInstall(join(root, "setting"), `${piMajor}.99.0`);
     const onPath = piInstall(join(root, "path"), bundledPi);
