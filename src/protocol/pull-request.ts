@@ -35,6 +35,7 @@ export type PullRequestDetails = PullRequestRef & {
   isDraft: boolean;
   reviewDecision: string | null;
   updatedAt: string;
+  closedAt: string | null;
   author: string;
   headRefName: string;
   headRepository?: string;
