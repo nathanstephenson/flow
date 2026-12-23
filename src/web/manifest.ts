@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { extname, join, posix, sep } from "node:path";
+import { gzipSync } from "node:zlib";
 
 import type { AssetManifest } from "./assets.ts";
 
@@ -50,11 +51,13 @@ export function manifestOf(dist: string): AssetManifest {
   for (const relPath of walk(dist).sort()) {
     const [type, isText] = CONTENT_TYPES[extname(relPath)] ?? ["application/octet-stream", false];
     const bytes = readFileSync(join(dist, relPath.split("/").join(sep)));
+    const gzip = isText || type === "application/wasm" ? gzipSync(bytes) : undefined;
     manifest[`/${relPath}`] = {
       type: isText ? `${type}; charset=utf-8` : type,
       encoding: isText ? "utf8" : "base64",
       immutable: CONTENT_HASHED.test(posix.basename(relPath)),
       body: isText ? bytes.toString("utf8") : bytes.toString("base64"),
+      ...(gzip && gzip.byteLength < bytes.byteLength ? { gzip: gzip.toString("base64") } : {}),
     };
   }
 

@@ -1,14 +1,26 @@
 import assert from "node:assert/strict";
+import { request } from "node:http";
 import { describe, it, before, after } from "node:test";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 import { FakeBackend } from "../src/backend/fake/index.ts";
 import { SessionHost } from "../src/daemon/host.ts";
 import { serve, type RunningServer } from "../src/daemon/server.ts";
+import type { AssetManifest } from "../src/web/assets.ts";
 import { FIXTURE_ASSETS, FIXTURE_ICON_PATHS } from "./assets-fixture.ts";
 
 const TOKEN = "web-test-token";
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const ICON_CACHE = "public, max-age=3600, must-revalidate";
+
+const LARGE_SCRIPT = "/assets/large-Ab12Cd34.js";
+const SCRIPT = "export {};\n".repeat(200);
+const ICON = `<svg>${"<path/>".repeat(200)}</svg>`;
+const ASSETS: AssetManifest = {
+  ...FIXTURE_ASSETS,
+  [LARGE_SCRIPT]: { type: "text/javascript; charset=utf-8", encoding: "utf8", immutable: true, body: SCRIPT, gzip: gzipSync(SCRIPT).toString("base64") },
+  "/favicon.svg": { ...FIXTURE_ASSETS["/favicon.svg"]!, body: ICON, gzip: gzipSync(ICON).toString("base64") },
+};
 
 /**
  * How the Session Host serves a web client, given one.
@@ -24,7 +36,7 @@ describe("web assets", () => {
   before(async () => {
     const host = new SessionHost();
     host.registerBackend(new FakeBackend());
-    running = await serve({ host, token: TOKEN, scope: "/tmp/scope", assets: FIXTURE_ASSETS });
+    running = await serve({ host, token: TOKEN, scope: "/tmp/scope", assets: ASSETS });
   });
 
   after(async () => {
@@ -42,7 +54,7 @@ describe("web assets", () => {
     const html = await entryDocument.text();
     for (const path of FIXTURE_ICON_PATHS) assert.match(html, new RegExp(`href="${path.replace(".", "\\.")}"`), path);
 
-    for (const [path, asset] of Object.entries(FIXTURE_ASSETS)) {
+    for (const [path, asset] of Object.entries(ASSETS)) {
       if (!asset) continue;
       const response = await get(path);
       assert.equal(response.status, 200, path);
@@ -59,7 +71,7 @@ describe("web assets", () => {
 
   it("serves only the explicit icon allowlist publicly for GET and bodyless HEAD", async () => {
     for (const path of FIXTURE_ICON_PATHS) {
-      const asset = FIXTURE_ASSETS[path]!;
+      const asset = ASSETS[path]!;
       const response = await fetch(`${running.url}${path}`);
       const bytes = await response.arrayBuffer();
       assert.equal(response.status, 200, path);
@@ -71,7 +83,7 @@ describe("web assets", () => {
       const head = await fetch(`${running.url}${path}`, { method: "HEAD" });
       assert.equal(head.status, 200, path);
       assert.equal(head.headers.get("content-type"), asset.type, path);
-      assert.equal(Number(head.headers.get("content-length")), bytes.byteLength, path);
+      if (!asset.gzip) assert.equal(Number(head.headers.get("content-length")), bytes.byteLength, path);
       assert.equal((await head.arrayBuffer()).byteLength, 0, path);
     }
 
@@ -83,6 +95,50 @@ describe("web assets", () => {
       method: "POST",
       headers: { cookie: `flow=${TOKEN}` },
     })).status, 404);
+  });
+
+  const raw = (path: string, acceptEncoding?: string, method = "GET") =>
+    new Promise<{ headers: Record<string, unknown>; body: Buffer }>((resolve, reject) => {
+      const headers = { cookie: `flow=${TOKEN}`, ...(acceptEncoding === undefined ? {} : { "accept-encoding": acceptEncoding }) };
+      request(`${running.url}${path}`, { method, headers }, (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("end", () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }));
+      }).on("error", reject).end();
+    });
+
+  it("serves gzip to a client that accepts it, and the plain bytes to any other", async () => {
+    for (const accept of ["gzip", "br, GZIP;q=0.5", "deflate , gzip ; q=1"]) {
+      const { headers, body } = await raw(LARGE_SCRIPT, accept);
+      assert.equal(headers["content-encoding"], "gzip", accept);
+      assert.equal(headers["content-length"], String(body.byteLength), accept);
+      assert.equal(headers["vary"], "Accept-Encoding", accept);
+      assert.equal(headers["cache-control"], IMMUTABLE, accept);
+      assert.equal(gunzipSync(body).toString(), SCRIPT, accept);
+    }
+    for (const accept of [undefined, "", "br", "gzip;q=0", "gzip; q=0.000", "x-gzip"]) {
+      const { headers, body } = await raw(LARGE_SCRIPT, accept);
+      assert.equal(headers["content-encoding"], undefined, accept);
+      assert.equal(headers["content-length"], String(body.byteLength), accept);
+      assert.equal(headers["vary"], "Accept-Encoding", accept);
+      assert.equal(headers["cache-control"], IMMUTABLE, accept);
+      assert.equal(body.toString(), SCRIPT, accept);
+    }
+    const png = await raw("/favicon-32x32.png", "gzip");
+    assert.equal(png.headers["content-encoding"], undefined);
+    assert.equal(png.headers["vary"], undefined);
+  });
+
+  it("answers HEAD with the headers GET would send in either encoding", async () => {
+    for (const accept of ["gzip", undefined]) {
+      const get = await raw("/favicon.svg", accept);
+      const head = await raw("/favicon.svg", accept, "HEAD");
+      assert.equal(head.body.byteLength, 0);
+      for (const name of ["content-encoding", "content-length", "vary", "cache-control", "content-type"]) {
+        assert.equal(head.headers[name], get.headers[name], `${name} for ${accept}`);
+      }
+      assert.equal(get.headers["content-length"], String(get.body.byteLength));
+    }
   });
 
   it("requires authentication for the UI itself, not just the API", async () => {

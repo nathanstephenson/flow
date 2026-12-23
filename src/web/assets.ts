@@ -13,6 +13,8 @@ export type EmbeddedAsset = {
   /** utf8 text verbatim, or base64 for anything that is not text. */
   body: string;
   encoding: "utf8" | "base64";
+  /** The same bytes gzipped, as base64. Absent where gzip would not make them smaller. */
+  gzip?: string;
   /** Content-hashed filenames may be cached forever; the shell may not. */
   immutable: boolean;
 };
