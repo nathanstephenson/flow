@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { SessionSummary } from "../../../src/protocol/commands.ts";
-import { railTrees, sessionPath, type RailTreeRow } from "./session-tree.ts";
+import { childDots, railTrees, sessionPath, type RailTreeRow } from "./session-tree.ts";
 
 function session(id: string, status: SessionSummary["status"], parentId?: string, attention?: SessionSummary["attention"]): SessionSummary {
   return {
@@ -95,5 +95,24 @@ describe("the path to an Agent Session", () => {
 
   it("is empty for an Agent Session that is not listed", () => {
     assert.deepEqual(sessionPath([session("a", "idle")], "b"), []);
+  });
+});
+
+describe("the Child dots on a Parent's row", () => {
+  it("leaves out Children with no Backend Session", () => {
+    const children = [session("d", "dormant"), session("s", "settled"), session("e", "ended")];
+    assert.deepEqual(childDots(children), { shown: [], hidden: 0 });
+  });
+
+  it("puts Awaiting first, then Running, then Idle", () => {
+    const children = [session("i", "idle"), { ...session("w", "idle"), activeSubagents: 1 }, session("r", "running"), session("a", "awaiting")];
+    assert.deepEqual(childDots(children).shown.map(({ id }) => id), ["a", "w", "r", "i"]);
+  });
+
+  it("shows five and counts the rest", () => {
+    const children = [...Array.from({ length: 7 }, (_, index) => session(`i${index}`, "idle")), session("a", "awaiting"), session("s", "settled")];
+    const { shown, hidden } = childDots(children);
+    assert.deepEqual(shown.map(({ id }) => id), ["a", "i0", "i1", "i2", "i3"]);
+    assert.equal(hidden, 3);
   });
 });
