@@ -1,7 +1,7 @@
 import type { DiffHunk, DiffLine, PullRequestSummary, TourView } from "../../../src/protocol/git.ts";
 import { numberedDiff } from "../../../src/client/diff.ts";
 import type { SessionSummary } from "../../../src/protocol/commands.ts";
-import type { DiffSide, MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestRef, PullRequestThread } from "../../../src/protocol/pull-request.ts";
+import type { DiffSide, MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestListItem, PullRequestRef, PullRequestThread } from "../../../src/protocol/pull-request.ts";
 import { stackMergeBlock, type StackView } from "../../../src/protocol/stack.ts";
 
 export const methodLabels: Record<MergeMethod, string> = { MERGE: "Merge commit", SQUASH: "Squash and merge", REBASE: "Rebase and merge" };
@@ -83,6 +83,22 @@ export function pullRequestNumber(text: string): number | undefined {
   const match = /^\s*#?(\d+)\s*$/.exec(text) ?? /^\s*https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)(?:[/?#].*)?\s*$/.exec(text);
   const number = Number(match?.[1]);
   return number > 0 ? number : undefined;
+}
+
+export type ReviewGroup = "Needs my review" | "Changes requested" | "Approved" | "Waiting for review" | "Other";
+const reviewGroupOrder: ReviewGroup[] = ["Needs my review", "Changes requested", "Approved", "Waiting for review", "Other"];
+
+function reviewGroup(item: PullRequestListItem): ReviewGroup {
+  if (item.reviewRequested) return "Needs my review";
+  if (!item.mine) return "Other";
+  if (item.reviewDecision) return item.reviewDecision === "APPROVED" ? "Approved" : "Changes requested";
+  return item.reviewers.length ? "Waiting for review" : "Other";
+}
+
+/** Pull Requests by who acts next, without empty groups. Undefined when none of them has Review activity. */
+export function reviewGroups(items: PullRequestListItem[]): { name: ReviewGroup; items: PullRequestListItem[] }[] | undefined {
+  const groups = reviewGroupOrder.map(name => ({ name, items: items.filter(item => reviewGroup(item) === name) })).filter(group => group.items.length);
+  return groups.some(group => group.name !== "Other") ? groups : undefined;
 }
 
 /** The Agent Session of a Pull Request that was active last. */

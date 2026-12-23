@@ -559,14 +559,14 @@ test("a Project target reads a pull request by number, without the branch, and r
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
-const listNode = (number: number, extra: object = {}) => ({ id: `PR_${number}`, number, title: `T${number}`, state: "OPEN", isDraft: false, updatedAt: "2025-01-01", author: { login: "user" }, baseRefName: "main", additions: 3, deletions: 1, reviewDecision: null, reviewRequests: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] }, ...extra });
+const listNode = (number: number, extra: object = {}) => ({ id: `PR_${number}`, number, title: `T${number}`, state: "OPEN", isDraft: false, updatedAt: "2025-01-01", author: { login: "user" }, baseRefName: "main", additions: 3, deletions: 1, reviewDecision: null, reviewRequests: { nodes: [] }, latestOpinionatedReviews: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] }, ...extra });
 const requested = (login: string) => ({ reviewRequests: { nodes: [{ requestedReviewer: { login } }, { requestedReviewer: {} }] } });
 
-test("lists open pull requests of the base repository, review requests first", async () => {
+test("lists open pull requests of the base repository, with who is asked for a Review", async () => {
   const path = await scope();
   try {
     const list = await listPullRequests(path, mock({ list: [listNode(1), listNode(2, requested("me")), listNode(3, requested("other"))] }).github);
-    assert.deepEqual(list.map(item => [item.number, item.reviewRequested, item.repo]), [[2, true, "base/repo"], [1, false, "base/repo"], [3, false, "base/repo"]]);
+    assert.deepEqual(list.map(item => [item.number, item.reviewRequested, item.reviewers, item.repo]), [[1, false, [], "base/repo"], [2, true, ["me", "a team"], "base/repo"], [3, false, ["other", "a team"], "base/repo"]]);
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
@@ -577,6 +577,22 @@ test("lists checks, the author, and the Base Branch only when it is not the defa
     const list = await listPullRequests(path, mock({ list: [listNode(1), listNode(2, { ...failing, author: { login: "me" }, baseRefName: "feature" })] }).github);
     assert.deepEqual(list.map(item => [item.checks, item.mine, item.baseBranch]), [["none", false, undefined], ["failing", true, "feature"]]);
     assert.ok(list.every(item => !("commits" in item) && !("reviewRequests" in item) && !("baseRefName" in item)));
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+test("takes the review decision from the latest verdicts, without a reviewer who is asked again", async () => {
+  const path = await scope();
+  try {
+    const verdicts = (...entries: [string, string][]) => ({ latestOpinionatedReviews: { nodes: entries.map(([login, state]) => ({ state, author: { login } })) } });
+    const list = await listPullRequests(path, mock({ list: [
+      listNode(1, verdicts(["a", "APPROVED"])),
+      listNode(2, verdicts(["a", "APPROVED"], ["b", "CHANGES_REQUESTED"])),
+      listNode(3, { reviewDecision: "REVIEW_REQUIRED", ...verdicts(["a", "APPROVED"]) }),
+      listNode(4, { reviewDecision: "CHANGES_REQUESTED", ...verdicts(["other", "CHANGES_REQUESTED"]), ...requested("other") }),
+      listNode(5, { reviewDecision: "APPROVED" }),
+      listNode(6, verdicts(["a", "DISMISSED"])),
+    ] }).github);
+    assert.deepEqual(list.map(item => item.reviewDecision), ["APPROVED", "CHANGES_REQUESTED", null, null, "APPROVED", null]);
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 

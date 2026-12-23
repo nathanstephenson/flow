@@ -93,25 +93,38 @@ export async function projectPullRequest(scope: string, number: number, github: 
   return found ? (await details(scope, found, github))?.pr ?? null : null;
 }
 
-type ListNode = Pick<PullRequestListItem, "id" | "number" | "title" | "state" | "isDraft" | "updatedAt" | "reviewDecision" | "additions" | "deletions"> & {
+type ListNode = Pick<PullRequestListItem, "id" | "number" | "title" | "state" | "isDraft" | "updatedAt" | "additions" | "deletions"> & {
   author: { login: string } | null;
   baseRefName: string;
+  reviewDecision: string | null;
   reviewRequests: { nodes: { requestedReviewer: { login?: string } | null }[] };
+  latestOpinionatedReviews: { nodes: { state: string; author: { login: string } | null }[] };
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
   repository?: { nameWithOwner: string };
 };
-const listFields = "id number title state isDraft updatedAt author{login} baseRefName additions deletions reviewDecision reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
+const listFields = "id number title state isDraft updatedAt author{login} baseRefName additions deletions reviewDecision reviewRequests(first:100){nodes{requestedReviewer{... on Actor{login}}}} latestOpinionatedReviews(first:20){nodes{state author{login}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
+
+/** GitHub reports no decision when the repository does not require Reviews, so the latest verdicts decide then. */
+function reviewDecision({ reviewDecision, latestOpinionatedReviews }: ListNode, reviewers: string[]): PullRequestListItem["reviewDecision"] {
+  const states = latestOpinionatedReviews.nodes.filter(review => !review.author || !reviewers.includes(review.author.login)).map(review => review.state);
+  if (states.includes("CHANGES_REQUESTED")) return "CHANGES_REQUESTED";
+  return reviewDecision === "APPROVED" || (!reviewDecision && states.includes("APPROVED")) ? "APPROVED" : null;
+}
 
 /** Open or closed Pull Requests of the base repository, or with `query`, all of them whose title matches. */
 export async function listPullRequests(scope: string, github: Gh = gh, { query, state = "open" }: { query?: string; state?: PullRequestListState } = {}): Promise<PullRequestListItem[]> {
   const { repo, defaultBranch } = (await resolveRepository(scope, undefined, github)).base;
   const [owner, name] = repo.split("/");
-  const item = (viewer: string) => ({ author, baseRefName, reviewRequests, commits, repository: _, ...node }: ListNode): PullRequestListItem => ({
-    ...node, repo, author: author?.login ?? "[deleted]", mine: author?.login === viewer,
-    checks: checks(commits.nodes[0]?.commit.statusCheckRollup),
-    reviewRequested: reviewRequests.nodes.some(request => request.requestedReviewer?.login === viewer),
-    ...(baseRefName === defaultBranch ? {} : { baseBranch: baseRefName }),
-  });
+  const item = (viewer: string) => (node: ListNode): PullRequestListItem => {
+    const { author, baseRefName, reviewRequests, latestOpinionatedReviews: _reviews, commits, repository: _repository, ...fields } = node;
+    const reviewers = reviewRequests.nodes.map(request => request.requestedReviewer?.login ?? "a team");
+    return {
+      ...fields, repo, author: author?.login ?? "[deleted]", mine: author?.login === viewer,
+      checks: checks(commits.nodes[0]?.commit.statusCheckRollup),
+      reviewDecision: reviewDecision(node, reviewers), reviewRequested: reviewers.includes(viewer), reviewers,
+      ...(baseRefName === defaultBranch ? {} : { baseBranch: baseRefName }),
+    };
+  };
   if (query) {
     const data = await api<{ viewer: { login: string }; search: { nodes: (ListNode | Record<string, never>)[] } }>(scope, github,
       `query($q:String!){viewer{login} search(type:ISSUE,first:50,query:$q){nodes{... on PullRequest{${listFields} repository{nameWithOwner}}}}}`,
@@ -121,7 +134,7 @@ export async function listPullRequests(scope: string, github: Gh = gh, { query, 
   const data = await api<{ viewer: { login: string }; repository: { pullRequests: { nodes: ListNode[] } } }>(scope, github,
     `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:${state === "open" ? "OPEN,first:100" : "[CLOSED,MERGED],first:50"},orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${listFields}}}}}`,
     { owner: owner!, name: name! });
-  return data.repository.pullRequests.nodes.map(item(data.viewer.login)).sort((a, b) => Number(b.reviewRequested) - Number(a.reviewRequested));
+  return data.repository.pullRequests.nodes.map(item(data.viewer.login));
 }
 
 async function git(scope: string, args: string[]): Promise<string> {
