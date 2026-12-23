@@ -33,3 +33,14 @@ export function todoCount(items: readonly TodoItem[]): string {
 export function todoPrecis(items: readonly TodoItem[]): string {
   return items.length === 0 ? "Cleared todos" : `Updated todos · ${todoCount(items)}`;
 }
+
+/**
+ * The items a report added or moved, against the report before it. Each report replaces the whole
+ * list, so a row that repeated it would show the same list again and again.
+ */
+export function todoChanges(previous: readonly TodoItem[] | undefined, items: readonly TodoItem[]): readonly TodoItem[] {
+  if (previous === undefined) return items;
+  const before = new Map(previous.map((item) => [item.content, item.status]));
+  const changed = items.filter((item) => before.get(item.content) !== item.status);
+  return changed.length === 0 ? items : changed;
+}

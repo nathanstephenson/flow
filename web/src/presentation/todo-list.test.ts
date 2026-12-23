@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import type { TodoItem } from "../../../src/protocol/events.ts";
-import { todoCount, todoPrecis, todoProgress } from "./todo-list.ts";
+import { todoChanges, todoCount, todoPrecis, todoProgress } from "./todo-list.ts";
 import { toolKind } from "./tool-display.ts";
 
 const items: TodoItem[] = [
@@ -41,5 +41,23 @@ describe("Todo List presentation", () => {
     for (const name of ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList"]) assert.equal(toolKind(name), "todo", name);
     assert.equal(toolKind("TaskGet"), "other");
     assert.equal(toolKind("Task"), "agent");
+  });
+});
+
+describe("what one Todo List report changed", () => {
+  const a = (status: TodoItem["status"]): TodoItem => ({ content: "a", status });
+  const b = (status: TodoItem["status"]): TodoItem => ({ content: "b", status });
+
+  it("is the whole list when there was no list before", () => {
+    assert.deepEqual(todoChanges(undefined, [a("pending"), b("pending")]), [a("pending"), b("pending")]);
+  });
+
+  it("is only the items that are new or changed status", () => {
+    assert.deepEqual(todoChanges([a("in_progress"), b("pending")], [a("completed"), b("pending")]), [a("completed")]);
+    assert.deepEqual(todoChanges([a("pending")], [a("pending"), b("pending")]), [b("pending")]);
+  });
+
+  it("is the whole list when nothing changed, so the row is never empty", () => {
+    assert.deepEqual(todoChanges([a("pending")], [a("pending")]), [a("pending")]);
   });
 });

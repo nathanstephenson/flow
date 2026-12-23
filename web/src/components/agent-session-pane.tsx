@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { projectName } from "@client/project-name.ts";
 import { sessionLabel } from "@client/session-label.ts";
 import { toolPrecis } from "@client/tool-summary.ts";
+import { toolHead } from "@/presentation/tool-display.ts";
 import { useAgentSession, useChrome, useTranscriptKeys } from "@/agent-session-view.tsx";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useSessionActions } from "@/composer-actions.ts";
@@ -128,7 +129,7 @@ function authorisingSummary(view: AgentSessionView, chrome: Chrome): string | un
   const callId = chrome.authorising?.callId;
   if (callId === undefined) return undefined;
   const call = view.getEntry(`tool:${callId}`);
-  return call?.kind === "tool" ? toolPrecis(call) : undefined;
+  return call?.kind === "tool" ? toolHead(call) ?? toolPrecis(call) : undefined;
 }
 
 function AttachedPane({

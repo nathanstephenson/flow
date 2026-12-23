@@ -1,8 +1,9 @@
-import { Bot, ChevronRight, Expand, FileText, LoaderCircle, MessageCircleQuestionMark } from "lucide-react";
+import { Bot, Check, ChevronRight, Copy, Expand, FileText, LoaderCircle, MessageCircleQuestionMark } from "lucide-react";
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { parseMarkdown } from "@client/markdown.ts";
 import type { Entry } from "@client/reduce.ts";
+import type { TodoItem } from "../../../src/protocol/events.ts";
 import { authorisationLabel } from "@client/permission.ts";
 import { toolPrecis } from "@client/tool-summary.ts";
 import { sessionLabel } from "@client/session-label.ts";
@@ -20,13 +21,15 @@ import { Markdown } from "@/components/markdown.tsx";
 import { TextWithReferences } from "@/components/draft-reference-card.tsx";
 import { cn } from "@/lib/utils.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
+import { Clamp } from "@/components/clamp.tsx";
 import { ToolName } from "@/components/tool-name.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import { InToolChain } from "@/components/tool-chain.tsx";
 import { toolOutcome } from "@/presentation/tool-display.ts";
 import { sentMessage, type SentMessage } from "@/presentation/sent-message.ts";
-import { todoPrecis } from "@/presentation/todo-list.ts";
+import { todoChanges, todoPrecis } from "@/presentation/todo-list.ts";
 import { TodoChecklist } from "@/components/todo-list.tsx";
 import { messageTime } from "@/presentation/message-time.ts";
 import { MessageActionButtons, useOpenDiff, useOpenSession } from "@/components/message-actions.tsx";
@@ -52,6 +55,8 @@ export type TranscriptEntryProps = {
   sessionId: string;
   /** The Background Call a tool call launched, drawn on the tool row. A store Entry, so `memo` holds. */
   background?: Of<"background_call"> | undefined;
+  /** The Todo List the report before this one left, for a todo row. A store array, so `memo` holds. */
+  previousTodos?: readonly TodoItem[] | undefined;
 };
 
 export const TranscriptEntry = memo(function TranscriptEntry(props: TranscriptEntryProps) {
@@ -59,7 +64,7 @@ export const TranscriptEntry = memo(function TranscriptEntry(props: TranscriptEn
   return props.entry.rewound ? <div className="opacity-50">{entryView(props)}</div> : entryView(props);
 });
 
-function entryView({ entry, query, sessionId, background }: TranscriptEntryProps) {
+function entryView({ entry, query, sessionId, background, previousTodos }: TranscriptEntryProps) {
   switch (entry.kind) {
     case "user":
       return <UserEntryView entry={entry} query={query} sessionId={sessionId} />;
@@ -75,7 +80,7 @@ function entryView({ entry, query, sessionId, background }: TranscriptEntryProps
         ? <ShownImageEntryView entry={entry} shown={entry.shown} query={query} sessionId={sessionId} />
         : message
         ? <SentMessageEntryView message={message} query={query} />
-        : <ToolCallEntryView entry={entry} query={query} background={background} />;
+        : <ToolCallEntryView entry={entry} query={query} background={background} previousTodos={previousTodos} />;
     }
     case "subagent":
       return <SubagentEntryView entry={entry} query={query} />;
@@ -110,26 +115,26 @@ function UserEntryView({ entry, query, sessionId }: { entry: Of<"user">; query: 
     // The `before` band spans the transcript's width, so hovering anywhere at this message's height
     // shows its actions. The scroll container clips it.
     <div className="group/message relative flex flex-col items-end py-3 before:absolute before:inset-y-0 before:-right-[100vw] before:-left-[100vw] before:content-['']">
+      {human ? null : (
+        <p className="m-0 mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+          <Bot aria-hidden className="size-3.5 shrink-0" />
+          {entry.fromSessionId === undefined ? "From the parent agent" : <>From <SessionLink sessionId={entry.fromSessionId} query={query} /></>}
+        </p>
+      )}
       <div
         className={cn(
           "relative min-w-0 max-w-[90%] rounded-2xl rounded-br-sm px-4 py-3 sm:max-w-[80%]",
           human ? "bg-muted" : "border border-border bg-muted/40 text-muted-foreground",
         )}
       >
-        {entry.fromSessionId === undefined ? null : (
-          <p className="m-0 mb-2 text-xs text-muted-foreground">
-            From <SessionLink sessionId={entry.fromSessionId} query={query} />
-          </p>
-        )}
-        {entry.producer === undefined ? null : (
-          <p className="m-0 mb-2 text-xs text-muted-foreground">From the parent agent</p>
-        )}
         {entry.attachments?.length ? <Attachments ids={entry.attachments} sessionId={sessionId} /> : null}
-        {human ? (
-          <div className="space-y-3">
-            <TextWithReferences text={entry.text} query={query} compact={false} />
-          </div>
-        ) : <Markdown blocks={parseMarkdown(entry.text)} query={query} />}
+        <Clamp collapsed="max-h-[10lh]" more="Show more">
+          {human ? (
+            <div className="space-y-3">
+              <TextWithReferences text={entry.text} query={query} compact={false} />
+            </div>
+          ) : <Markdown blocks={parseMarkdown(entry.text)} query={query} />}
+        </Clamp>
         {entry.note === undefined ? null : (
           <p className="-mx-4 -mb-3 mt-3 rounded-b-2xl rounded-br-sm border-t border-border bg-background/60 px-4 py-2 text-xs text-muted-foreground">
             {entry.note.replace(/^\[Flow\] /, "")}
@@ -283,12 +288,35 @@ function AssistantEntryView({ entry, query }: { entry: Of<"assistant">; query: s
   const { openDiff, branch } = useOpenDiff();
   const markdown = <Markdown blocks={blocks} query={query} trailing={entry.final ? undefined : <StreamingCaret />} />;
   return (
-    <div className="relative">
+    <div className="group/message relative">
       <Row>
         {entry.excerpts ? <TourExcerptsProvider value={{ excerpts: entry.excerpts, openDiff, branch }}>{markdown}</TourExcerptsProvider> : markdown}
       </Row>
-      {entry.endedAt ? <MessageTime at={entry.endedAt} side="left" /> : null}
+      {entry.endedAt ? (
+        <MessageTime at={entry.endedAt} side="left">
+          <span className="inline-flex [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100 focus-within:opacity-100">
+            <CopyButton text={entry.text} />
+          </span>
+        </MessageTime>
+      ) : null}
     </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const label = copied ? "Copied" : "Copy message";
+  const copy = () => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} onClick={copy}>{copied ? <Check aria-hidden /> : <Copy aria-hidden />}</Button>} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -385,10 +413,12 @@ function ToolCallEntryView({
   entry,
   query,
   background,
+  previousTodos,
 }: {
   entry: Of<"tool">;
   query: string;
   background: Of<"background_call"> | undefined;
+  previousTodos: readonly TodoItem[] | undefined;
 }) {
   const [toggled, setToggled] = useState<boolean | undefined>(undefined);
   const inChain = useContext(InToolChain);
@@ -465,7 +495,7 @@ function ToolCallEntryView({
         {entry.todos ? (
           entry.todos.length === 0
             ? <p className="text-xs text-muted-foreground">The Todo List was cleared.</p>
-            : <TodoChecklist items={entry.todos} query={query} />
+            : <TodoChecklist items={todoChanges(previousTodos, entry.todos)} query={query} />
         ) : (
           <>
             <EditDiffView entry={entry} query={query} />
