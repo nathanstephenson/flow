@@ -235,6 +235,8 @@ export interface AgentBackend {
   readonly name: string;
   /** Mounts needed for later attachment to a non-evictable Shared Sandbox. */
   scheduledSandboxMounts?(scope: string): { writable: string[]; readable: string[] };
+  /** Mounts a new Shared Sandbox needs, so that this backend can start in it later. */
+  sharedSandboxMounts?(scope: string): { writable: string[]; readable: string[] };
   create(options: BackendCreateOptions): Promise<BackendSession>;
   shutdown?(): Promise<void>;
   /** Move this backend's records in `stateDir` from Scope `from` to Scope `to`, with no Backend Session running. */

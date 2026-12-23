@@ -81,6 +81,15 @@ export class WorkerBackend implements AgentBackend {
     const support = this.options.sandbox?.();
     return { readable, writable: support?.supported && support.provider.claudeAuthDir ? [support.provider.claudeAuthDir] : [] };
   }
+  sharedSandboxMounts(scope: string): { writable: string[]; readable: string[] } {
+    const { writable, readable } = this.scheduledSandboxMounts(scope);
+    const support = this.options.sandbox?.();
+    const runtime = this.runtimeEnv();
+    const claude = support?.supported && !support.provider.claudePath ? support.provider.hostClaudePath ?? runtime.FLOW_CLAUDE_PATH : undefined;
+    if (claude) try { readable.push(hostClaude(claude).directory); } catch { /* create reports it */ }
+    if (runtime.FLOW_PI_PACKAGE) readable.push(runtime.FLOW_PI_PACKAGE);
+    return { writable, readable };
+  }
   private async opened(proxy: WorkerSession, signal: AbortSignal | undefined, isolation: FilesystemIsolationMode, begin: number,
     sandbox?: { sharing: "shared" | "own"; remove: number; create: number }): Promise<void> {
     const opening = performance.now();

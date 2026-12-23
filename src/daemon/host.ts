@@ -778,7 +778,7 @@ export class SessionHost {
     this.updateSourceBranch = options.updateSourceBranch;
     this.projectRoot = options.projectRoot;
     this.projectPaths = options.projectPaths;
-    this.shared = options.store ? new SharedSandbox(options.store.root, options.projectRoot ?? (() => undefined)) : undefined;
+    this.shared = options.store ? new SharedSandbox(options.store.root, options.projectRoot ?? (() => undefined), (scope) => this.sharedSandboxMounts(scope)) : undefined;
     this.mcpConnections = options.mcpConnections;
     this.mcpAuth = options.mcpAuth;
     this.resolveSecret = options.resolveSecret;
@@ -3214,6 +3214,17 @@ export class SessionHost {
   /** The Shared Sandbox, when the Settings choose one VM for all sandbox sessions. */
   scheduledSandboxMounts(scope: string): { writable: string[]; readable: string[] } {
     const mounts = [...this.backends.values()].flatMap(backend => backend.scheduledSandboxMounts?.(scope) ?? []);
+    return { writable: mounts.flatMap(item => item.writable), readable: mounts.flatMap(item => item.readable) };
+  }
+
+  private sharedSandboxMounts(scope: string): { writable: string[]; readable: string[] } {
+    const mounts = [...this.backends.values()].flatMap(backend => {
+      try { return backend.sharedSandboxMounts?.(scope) ?? []; }
+      catch (error) {
+        console.error(`Shared sandbox mounts for ${backend.name} are unavailable: ${errorMessage(error)}`);
+        return [];
+      }
+    });
     return { writable: mounts.flatMap(item => item.writable), readable: mounts.flatMap(item => item.readable) };
   }
 

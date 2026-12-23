@@ -54,6 +54,18 @@ mount that the VM does not have, and all holds are evictable, Flow asks each hol
 then waits for the releases and creates the VM again. If one hold is not evictable, Flow refuses the
 session, as before.
 
+The idle Summary Model spare (ADR 0020) also takes an evictable hold. If it gives a name when Flow
+asks for the release, Flow waits until the naming is complete.
+
+## Backend mounts amendment
+
+Claude and Pi need different read-only mounts. When a VM had only the mounts of the session that
+created it, the two Backend Adapters replaced the VM of each other, or Flow refused the second one.
+Flow now creates the VM with the mounts that all registered Backend Adapters need, which includes the
+installed Claude and Pi directories (ADR 0056). Each mount keeps its access. Flow skips a path that
+does not exist, and skips a Backend Adapter whose mounts it cannot find. Thus a read-only resource of
+one Backend Adapter is also read-only for the other, even in the Project Root.
+
 ## Scheduled ownership amendment
 
 [ADR 0041](0041-scheduled-work-has-occurrence-ownership-and-lazy-agent-sessions.md) adds
