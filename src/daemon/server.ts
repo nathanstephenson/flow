@@ -25,6 +25,7 @@ import type { SecretStore } from './secret-store.ts';
 import type { ConfigStore } from "./config-store.ts";
 import type { LoggedEvent } from "../protocol/events.ts";
 import type { PresentationSnapshot, PresentationUpdate } from "../protocol/presentation.ts";
+import { omitPayloads } from "./omit-payloads.ts";
 import type { Project } from "../protocol/projects.ts";
 import { discoverProjects, includedProjects, searchDirectories } from "./projects.ts";
 import type { ShellClientFrame, ShellServerFrame } from "../protocol/shells.ts";
@@ -641,11 +642,11 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     return;
   }
 
-  const presentationMatch = /^\/api\/sessions\/([^/]+)\/presentation(\/events)?$/.exec(url.pathname);
+  const presentationMatch = /^\/api\/sessions\/([^/]+)\/presentation(?:\/(events|tool|search))?$/.exec(url.pathname);
   if (request.method === "GET" && presentationMatch) {
     servePresentation(
       response, options.host, presentationMatch[1]!, url.searchParams,
-      presentationMatch[2] !== undefined,
+      presentationMatch[2],
       authentication.kind === "browser" ? options.oidc : undefined,
       authentication.kind === "browser" ? authentication.sessionId : undefined,
     );
@@ -1098,7 +1099,7 @@ function servePresentation(
   host: SessionHost,
   sessionId: string,
   params: URLSearchParams,
-  stream: boolean,
+  part: string | undefined,
   oidc?: OidcGate,
   browserSessionId?: string,
 ): void {
@@ -1112,12 +1113,28 @@ function servePresentation(
 
   // Reduced pages are mutable as old rows receive patches; never cache authenticated history.
   response.setHeader("cache-control", "no-store");
+  // A client that does not ask for this cannot fetch what is left out, so it gets everything.
+  const omit = params.get("payloads") === "omit";
   let snapshot: PresentationSnapshot;
   try {
+    if (part === "tool") {
+      const tool = log.presentationTool(params.get("call") ?? "");
+      send(response, tool ? 200 : 404, tool ?? { error: "No such tool call" });
+      return;
+    }
     const limit = presentationInteger(params, "limit") ?? 400;
-    const ordinal = presentationInteger(params, stream ? "start" : "before");
-    if (!stream) {
-      send(response, 200, log.presentationPage(ordinal, limit));
+    if (part === "search") {
+      send(response, 200, omitPayloads(log.searchPresentation(params.get("q") ?? "", {
+        from: presentationInteger(params, "from"),
+        before: presentationInteger(params, "before"),
+        loaded: presentationInteger(params, "loaded"),
+      }, limit)));
+      return;
+    }
+    const ordinal = presentationInteger(params, part === "events" ? "start" : "before");
+    if (part !== "events") {
+      const page = log.presentationPage(ordinal, limit);
+      send(response, 200, omit ? omitPayloads(page) : page);
       return;
     }
     snapshot = log.presentationSnapshot(ordinal, limit);
@@ -1133,7 +1150,7 @@ function servePresentation(
     connection: "keep-alive",
   });
   const write = (frame: PresentationSnapshot | PresentationUpdate): void => {
-    response.write(`id: ${frame.seq}\ndata: ${JSON.stringify(frame)}\n\n`);
+    response.write(`id: ${frame.seq}\ndata: ${JSON.stringify(omit ? omitPayloads(frame) : frame)}\n\n`);
   };
   write(snapshot);
   const unsubscribe = log.subscribePresentation(write);

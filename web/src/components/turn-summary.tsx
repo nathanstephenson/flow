@@ -3,7 +3,7 @@ import { useCallback, useMemo, useSyncExternalStore, type ReactNode } from "reac
 
 import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import type { AgentSessionView } from "@/store/contract.ts";
-import { chainSummary } from "@/presentation/tool-display.ts";
+import { chainSummary } from "@client/tool-display.ts";
 import { attemptDuration } from "@/presentation/workflow-execution.ts";
 
 /**

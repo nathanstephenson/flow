@@ -31,12 +31,13 @@ try {
     ];
     const keys = entries.map((_, index) => `fixture-${index}`);
     const history = { earlier: 0, loading: false, loadingOlder: false, error: undefined };
+    const matches = { keys: [], start: 0, earlier: 0, searching: false, loadingEarlier: false, error: undefined };
     const chrome = { link: 'live' };
     const view = {
       sessionId: 'layout-fixture', getKeys: () => keys, getActivityKeys: () => keys,
       getLastSeq: () => 0, getHistory: () => history, getChrome: () => chrome, subscribeChrome: () => () => {}, loadOlder: async () => {},
       getEntry: (key) => entries[keys.indexOf(key)], subscribeBeforeTranscript: () => () => {}, subscribeTranscript: () => () => {},
-      canObserveThrough: () => false,
+      canObserveThrough: () => false, setQuery: () => {}, getMatches: () => matches,
     };
     document.getElementById('root').style.display = 'none';
     const fixture = document.createElement('section');

@@ -1,7 +1,8 @@
 import type { AttentionRaised, Command, SessionSummary } from "../protocol/commands.ts";
 import type { BranchList } from "../protocol/git.ts";
 import type { LoggedEvent } from "../protocol/events.ts";
-import type { PresentationPage, PresentationSnapshot, PresentationUpdate } from "../protocol/presentation.ts";
+import type { Entry } from "./reduce.ts";
+import type { PresentationPage, PresentationSearch, PresentationSearchRange, PresentationSnapshot, PresentationUpdate } from "../protocol/presentation.ts";
 
 /**
  * A client's view of the Session Host. Every front-end reaches the daemon through this shape, so
@@ -23,6 +24,10 @@ export type Connection = {
   subscribe(options: SubscribeOptions): () => void;
   /** Reduced entries, backward from an exclusive ordinal; never historical activity replay. */
   readPresentation(sessionId: string, before: number, signal?: AbortSignal): Promise<PresentationPage>;
+  /** One tool call in full, where the transcript carried it with `omitted` set. */
+  readToolCall(sessionId: string, callId: string, signal?: AbortSignal): Promise<Extract<Entry, { kind: "tool" }>>;
+  /** The latest matches in the range. The query arrives already lowercased. */
+  searchPresentation(sessionId: string, query: string, range: PresentationSearchRange, signal?: AbortSignal): Promise<PresentationSearch>;
   /** Current state and a tail snapshot first, then reduced changes. Reconnect refreshes loaded rows. */
   subscribePresentation(options: PresentationSubscribeOptions): () => void;
   /** New Attention raises from now on, with no replay. Returns an unsubscribe. */
@@ -90,6 +95,14 @@ export function connect(options: { url: string; token?: string | undefined; auth
   const credentials = options.token ? {} : { credentials: "same-origin" as const };
   let listed: { etag: string; sessions: SessionSummary[] } | undefined;
 
+  async function readPart<T>(sessionId: string, part: string, signal: AbortSignal | undefined): Promise<T> {
+    const response = await fetch(`${options.url}/api/sessions/${encodeURIComponent(sessionId)}/presentation${part}`, {
+      headers, ...credentials, ...(signal ? { signal } : {}),
+    });
+    await requireOk(response, options.token, options.authenticationRequired);
+    return await response.json() as T;
+  }
+
   return {
     async command<T>(command: Command): Promise<T> {
       const response = await fetch(`${options.url}/api/command`, {
@@ -123,12 +136,16 @@ export function connect(options: { url: string; token?: string | undefined; auth
       return (await response.json()) as BranchList;
     },
 
-    async readPresentation(sessionId, before, signal) {
-      const response = await fetch(`${options.url}/api/sessions/${encodeURIComponent(sessionId)}/presentation?before=${before}&limit=400`, {
-        headers, ...credentials, ...(signal ? { signal } : {}),
-      });
-      await requireOk(response, options.token, options.authenticationRequired);
-      return await response.json() as PresentationPage;
+    readPresentation: (sessionId, before, signal) =>
+      readPart<PresentationPage>(sessionId, `?before=${before}&limit=400&payloads=omit`, signal),
+
+    readToolCall: (sessionId, callId, signal) =>
+      readPart(sessionId, `/tool?call=${encodeURIComponent(callId)}`, signal),
+
+    searchPresentation(sessionId, query, range, signal) {
+      const params = new URLSearchParams({ q: query });
+      for (const [key, value] of Object.entries(range)) if (value !== undefined) params.set(key, String(value));
+      return readPart<PresentationSearch>(sessionId, `/search?${params}`, signal);
     },
 
     subscribePresentation({ sessionId, start, onSnapshot, onUpdate, onError, onLink, silenceMs }) {
@@ -149,7 +166,7 @@ export function connect(options: { url: string; token?: string | undefined; auth
           const openedAt = Date.now();
           try {
             const from = start();
-            const response = await fetch(`${events}?limit=400${from === undefined ? "" : `&start=${from}`}`, {
+            const response = await fetch(`${events}?limit=400&payloads=omit${from === undefined ? "" : `&start=${from}`}`, {
               headers, ...credentials, signal: controller.signal,
             });
             if (!response.ok || !response.body) {

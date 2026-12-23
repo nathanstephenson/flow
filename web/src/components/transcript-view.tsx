@@ -1,20 +1,19 @@
 import { ArrowDown, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { createHaystackCache } from "@client/search.ts";
 import { toolChains, type Segment } from "@client/tool-chains.ts";
 import { turnFolds } from "@client/turn-folds.ts";
 import { isPinned } from "@/presentation/stick-to-bottom.ts";
 import type { AgentSessionView } from "@/store/contract.ts";
 import type { TodoItem } from "../../../src/protocol/events.ts";
-import { useChrome, useEntry, useTranscriptHistory, useTranscriptKeys } from "@/agent-session-view.tsx";
+import { useChrome, useEntry, useTranscriptHistory, useTranscriptKeys, useTranscriptMatches } from "@/agent-session-view.tsx";
 import { TranscriptEntry } from "@/components/transcript-entry.tsx";
 import { ToolChain } from "@/components/tool-chain.tsx";
 import { TurnSummary } from "@/components/turn-summary.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ownKeys } from "@/presentation/subagent-rows.ts";
 import { backgroundKeyOf, foldBackgroundCalls } from "@/presentation/background-rows.ts";
-import { namedReceipts, sentMessage } from "@/presentation/sent-message.ts";
+import { namedReceipts, sentMessage } from "@client/sent-message.ts";
 
 /**
  * The Presentation Transcript, as a document.
@@ -27,7 +26,8 @@ import { namedReceipts, sentMessage } from "@/presentation/sent-message.ts";
  * row re-rendering. Growing, variable-height content is the worst case for every virtualiser anyway.
  *
  * The Session Host supplies a bounded tail first, with older pages available at the visible boundary
- * below. Nothing is dropped once loaded; search explicitly fills in the missing earlier pages.
+ * below. Nothing is dropped once loaded. The Session Host searches the whole record, and only the
+ * matches are loaded.
  */
 
 export function TranscriptView({
@@ -49,7 +49,12 @@ export function TranscriptView({
   const keys = useTranscriptKeys(view);
   const history = useTranscriptHistory(view);
   const { link } = useChrome(view);
-  const matching = useFilteredKeys(view, keys, query);
+  const matches = useTranscriptMatches(view, query);
+  const matching = query === "" ? keys : matches.keys;
+  const start = query === "" ? history.earlier : matches.start;
+  const { earlier, loadingOlder, noun } = query === ""
+    ? { ...history, noun: "transcript entries" }
+    : { earlier: matches.earlier, loadingOlder: matches.loadingEarlier, noun: "matches" };
 
   // A Subagent's own rows belong to the Agents tab, not here (ADR 0015). This filters *keys*, never
   // `entries` — filtering the entry list would break the length heuristic the store relies on. What
@@ -220,29 +225,30 @@ export function TranscriptView({
     setAtBottom(true);
   }, [query, view, followBottom]);
 
-  const renderedHistory = useRef({ view, earlier: history.earlier });
-  useLayoutEffect(() => { renderedHistory.current = { view, earlier: history.earlier }; }, [view, keys, history.earlier]);
-  useEffect(() => view.subscribeBeforeTranscript((earlier = view.getHistory().earlier) => {
+  const rendered = useRef({ view, start });
+  useLayoutEffect(() => { rendered.current = { view, start }; }, [view, matching, start]);
+  useEffect(() => view.subscribeBeforeTranscript((next = query === "" ? view.getHistory().earlier : view.getMatches().start) => {
     // Any surface can extend the shared suffix. Capture before exposing it to React, then
     // recapture at notification time if still uncommitted and the reader has kept moving.
     const element = scroller.current;
-    if (pinned.current || !element || renderedHistory.current.view !== view ||
-      earlier >= renderedHistory.current.earlier) return;
+    if (pinned.current || !element || rendered.current.view !== view ||
+      next >= rendered.current.start) return;
     const top = element.getBoundingClientRect().top;
     const previous = restored.current;
     const samePosition = previous?.top === element.scrollTop && previous.viewportTop === top &&
       previous.anchor.isConnected && previous.anchor.getBoundingClientRect().bottom > top;
     const anchor = samePosition ? previous.anchor : [...(content.current?.children ?? [])].find(child => child.tagName === "DIV" && child.getBoundingClientRect().bottom > top);
     // Keep the intended offset until the reader moves, rather than accumulating fractional-scroll
-    // rounding on each page of an automatic search backfill.
+    // rounding on each page.
     const offset = samePosition ? previous.offset : anchor?.getBoundingClientRect().top ?? 0;
     restore.current = { height: element.scrollHeight, top: element.scrollTop, anchor, offset };
-  }), [view]);
+  }), [view, query]);
   const loadOlder = useCallback(() => {
     pinned.current = false;
     setAtBottom(false);
-    void view.loadOlder();
-  }, [view]);
+    if (query === "") void view.loadOlder();
+    else view.loadEarlierMatches();
+  }, [view, query]);
 
   useLayoutEffect(() => {
     const element = scroller.current;
@@ -255,15 +261,7 @@ export function TranscriptView({
     lastScrollTop.current = element.scrollTop;
     restored.current = saved.anchor?.isConnected ? { top: element.scrollTop, anchor: saved.anchor, offset: saved.offset, viewportTop: element.getBoundingClientRect().top } : undefined;
     restore.current = undefined;
-  }, [keys]);
-
-  useEffect(() => {
-    // One page per successful transition: a failed read remains stopped, but an explicit retry
-    // that clears the error and advances the boundary resumes the same whole-record search.
-    if (!query || history.loading || history.loadingOlder || history.error ||
-      history.earlier === 0 || link !== "live") return;
-    void view.loadOlder();
-  }, [query, view, history.loading, history.loadingOlder, history.error, history.earlier, link]);
+  }, [matching, start]);
 
   const toBottom = useCallback(() => {
     restored.current = undefined;
@@ -287,20 +285,25 @@ export function TranscriptView({
         className="transcript-scroller @container/transcript h-full overflow-x-hidden px-3 pt-[calc(var(--header-overlap,0px)+0.5rem)] pb-[calc(var(--composer-inset,0px)+1.5rem)]"
       >
         <div ref={content} className="pane-measure">
-          {history.earlier > 0 ? (
+          {earlier > 0 ? (
             <Button
               variant="ghost"
               size="xs"
               onClick={loadOlder}
-              disabled={history.loadingOlder || link !== "live"}
+              disabled={loadingOlder || link !== "live"}
               className="mb-2 h-auto w-full whitespace-normal py-1 text-muted-foreground"
             >
-              {history.loadingOlder ? <Loader2 className="size-3 animate-spin" aria-hidden /> : null}
-              {history.loadingOlder ? "Loading earlier transcript entries…" : `${history.earlier.toLocaleString()} earlier transcript entries · load earlier`}
+              {loadingOlder ? <Loader2 className="size-3 animate-spin" aria-hidden /> : null}
+              {loadingOlder ? `Loading earlier ${noun}…` : `${earlier.toLocaleString()} earlier ${noun} · load earlier`}
             </Button>
           ) : null}
           {history.error ? <p role="alert" className="px-1 py-2 text-xs text-destructive">Could not load transcript entries: {history.error}</p> : null}
-          {query && history.earlier > 0 ? <p role="status" className="px-1 py-2 text-xs text-muted-foreground">{history.error ? "Search covers loaded entries only; earlier entries could not be loaded." : "Searching earlier transcript entries…"}</p> : null}
+          {query && matches.error ? (
+            <p role="alert" className="px-1 py-2 text-xs text-destructive">
+              Search covers loaded entries only: {matches.error} <Button variant="ghost" size="xs" className="text-foreground" onClick={() => view.retrySearch()}>Retry</Button>
+            </p>
+          ) : null}
+          {query && matches.searching && history.earlier > 0 ? <p role="status" className="px-1 py-2 text-xs text-muted-foreground">Searching earlier transcript entries…</p> : null}
           {parts.map((part) =>
             part.kind === "item" ? (
               <SegmentRows key={segmentKey(part.item)} view={view} segment={part.item} query={query} />
@@ -320,7 +323,7 @@ export function TranscriptView({
 
           {rows.length === 0 ? (
             <p className="px-1 py-4 text-sm text-muted-foreground">
-              {history.loading ? "Loading latest transcript entries…" : history.error && keys.length === 0 ? "Transcript unavailable." : history.earlier > 0 ? "No matching entries in the loaded tail." : keys.length === 0 ? "Nothing here yet." : "No Entry matches."}
+              {history.loading ? "Loading latest transcript entries…" : history.error && keys.length === 0 ? "Transcript unavailable." : keys.length === 0 && query === "" ? "Nothing here yet." : matches.searching ? "Searching…" : "No Entry matches."}
             </p>
           ) : null}
 
@@ -437,53 +440,6 @@ function NewEntriesPill({ onClick }: { onClick: () => void }) {
       <ArrowDown className="size-4" />
     </button>
   );
-}
-
-/**
- * The visible key list.
- *
- * Filtering lives here rather than in the store: the store's job is the reduced, append-only state,
- * and a per-viewer presentation filter is not that — a query is typed and cleared without anything
- * having happened to the Presentation Transcript.
- *
- * With no query this is the store's own array, so TranscriptView re-renders only when an entry is
- * added. With a query it recomputes on every coalesced tick, which is the cost of a filter that
- * stays correct mid-stream: a growing snapshot that *newly* matches starts matching on the tick it
- * does, which a `useMemo` keyed on the key list would miss because the key list did not change.
- */
-function useFilteredKeys(view: AgentSessionView, keys: readonly string[], query: string): readonly string[] {
-  const cache = useMemo(() => createHaystackCache(), []);
-  const [filtered, setFiltered] = useState<readonly string[]>(keys);
-
-  useEffect(() => {
-    if (query === "") return;
-
-    const recompute = (): void => {
-      const next = view.getKeys().filter((key) => {
-        const entry = view.getEntry(key);
-        return entry !== undefined && cache.matches(entry, query);
-      });
-      // Same list, same array: an unchanged filter must not re-render the transcript.
-      setFiltered((previous) =>
-        previous.length === next.length && previous.every((key, index) => key === next[index]) ? previous : next,
-      );
-    };
-
-    recompute();
-    return view.subscribeTranscript(recompute);
-  }, [view, query, cache]);
-
-  // A backward page changes keys before the notification's filtered state is committed. Derive
-  // that new set in this render so scroll restoration measures the actual prepended DOM, not the
-  // previous filter. Ordinary text ticks still bail out in recompute when their match set is equal.
-  return useMemo(() => {
-    if (query === "") return keys;
-    const next = keys.filter(key => {
-      const entry = view.getEntry(key);
-      return entry !== undefined && cache.matches(entry, query);
-    });
-    return filtered.length === next.length && filtered.every((key, index) => key === next[index]) ? filtered : next;
-  }, [view, keys, query, cache, filtered]);
 }
 
 /** The tool rows carrying Shown Images, Artifacts or sent messages: they are drawn as content, so a Tool Chain must not fold them. */

@@ -138,58 +138,59 @@ try {
       "paging from another surface must preserve the main reader");
     assert.equal(await page.getByRole("button", { name: "Jump to latest", exact: true }).count(), 1);
 
-    // A failed search stays stopped. Successful manual retry must then resume the remaining
-    // pages of this same query, including filtered-row anchor restoration.
+    // A failed search stays stopped. An explicit retry then finds the latest matches, and older
+    // ones extend the filtered rows without moving the reader. No page of the record is loaded.
+    const pages = () => requests.filter(request => request.includes("/presentation?before=")).length;
+    const searches = () => requests.filter(request => request.includes("/presentation/search?")).length;
+    const pagesBefore = pages();
+    const loadedFrom = await page.evaluate(() => window.tailFixture.view.getHistory().earlier);
     let failOnce = true;
     let releaseSearch;
     const searchGate = new Promise(resolve => { releaseSearch = resolve; });
-    await page.route(/\/presentation\?before=/, async route => {
+    await page.route(/\/presentation\/search\?/, async route => {
       if (failOnce) {
         failOnce = false;
-        await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Temporary page failure" }) });
-      } else { await searchGate; await route.continue(); }
+        await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Temporary search failure" }) });
+      } else {
+        if (/before=/.test(route.request().url())) await searchGate;
+        await route.continue();
+      }
     });
+    const matches = () => page.evaluate(() => { const { keys, ...rest } = window.tailFixture.view.getMatches(); return { ...rest, first: keys[0], count: keys.length }; });
     try {
       await page.evaluate(() => window.tailFixture.search("response"));
-      await page.waitForFunction(() => window.tailFixture.view.getHistory().error?.includes("Temporary page failure"));
-      const failedCount = requests.filter(request => request.includes("/presentation?before=")).length;
+      await page.locator("#tail-fixture .transcript-scroller").getByRole("alert").getByText("Temporary search failure").waitFor();
+      const failedCount = searches();
       await page.waitForTimeout(150);
-      assert.equal(requests.filter(request => request.includes("/presentation?before=")).length, failedCount,
-        "failed search must not retry itself");
-      const retry = page.waitForRequest(request => /\/presentation\?before=/.test(request.url()));
-      await page.locator("#tail-fixture").getByRole("button", { name: /earlier transcript entries · load earlier/ }).click();
-      await retry;
-      await page.waitForFunction(() => window.tailFixture.view.getHistory().loadingOlder);
-      await page.locator("#tail-fixture .transcript-scroller").getByRole("button", { name: "Loading earlier transcript entries…", exact: true }).waitFor();
+      assert.equal(searches(), failedCount, "failed search must not retry itself");
+      await page.locator("#tail-fixture").getByRole("button", { name: "Retry", exact: true }).click();
+      const more = page.locator("#tail-fixture").getByRole("button", { name: /earlier matches · load earlier/ });
+      await more.waitFor();
       await page.locator("#tail-fixture .transcript-scroller").getByRole("alert").waitFor({ state: "hidden" });
+      const latest = await matches();
+      assert.equal(latest.count, 400);
       await scroller.evaluate(element => { element.scrollTop = 0; });
-      await page.locator("#tail-fixture").getByRole("button", { name: "Jump to latest", exact: true }).waitFor();
-      const queryText = await page.evaluate(() => window.tailFixture.view.getEntry(window.tailFixture.view.getKeys()[0]).text);
+      await more.click();
+      await page.locator("#tail-fixture .transcript-scroller").getByRole("button", { name: "Loading earlier matches…", exact: true }).waitFor();
+      const queryText = await page.evaluate(key => window.tailFixture.view.getEntry(key).text, latest.first);
       const queryAnchor = page.locator("#tail-fixture").getByText(queryText, { exact: true });
       const queryTop = await queryAnchor.evaluate(element => element.getBoundingClientRect().top);
       releaseSearch();
-      await page.waitForFunction(() => window.tailFixture.view.getHistory().earlier === 0);
+      await page.waitForFunction(start => window.tailFixture.view.getMatches().start < start, latest.start);
       await page.waitForTimeout(100);
       const queryDelta = await queryAnchor.evaluate(element => element.getBoundingClientRect().top) - queryTop;
-      assert.ok(Math.abs(queryDelta) < 2, `search backfill must preserve a reader's visible row (delta ${queryDelta})`);
-      assert.ok(requests.filter(request => request.includes("/presentation?before=")).length > failedCount + 1,
-        "successful retry must resume additional search pages without another query change");
-      assert.equal(await page.evaluate(() => window.tailFixture.view.getHistory().error), undefined);
+      assert.ok(Math.abs(queryDelta) < 2, `earlier matches must preserve a reader's visible row (delta ${queryDelta})`);
+      assert.equal((await matches()).count, 800);
     } finally { releaseSearch(); }
 
-    // Search includes the now-loaded earliest row, rather than silently reporting tail-only matches.
+    // The host searches the whole record, rather than silently reporting tail-only matches.
     await page.evaluate(() => window.tailFixture.search("oldest_search_match"));
-    try {
-      await page.waitForFunction(() => window.tailFixture.view.getHistory().earlier === 0);
-      await page.locator("#tail-fixture").getByText("OLDEST_SEARCH_MATCH", { exact: true }).waitFor();
-    } catch (error) {
-      console.error(await page.evaluate(() => ({ history: window.tailFixture.view.getHistory(), link: window.tailFixture.view.getChrome().link, keys: window.tailFixture.view.getKeys().length, text: document.getElementById("tail-fixture").textContent })));
-      throw error;
-    }
-    assert.ok(requests.filter(request => request.includes("/presentation?before=")).length > 1);
+    await page.locator("#tail-fixture").getByText("OLDEST_SEARCH_MATCH", { exact: true }).waitFor();
+    assert.equal(pages(), pagesBefore, "search must not load pages");
+    assert.equal(await page.evaluate(() => window.tailFixture.view.getHistory().earlier), loadedFrom);
     await page.evaluate(() => window.tailFixture.search(""));
     await bottom();
-    console.log(`${theme}: real tail-first opening, current activity, shared paging, search retry/resume and anchors passed`);
+    console.log(`${theme}: real tail-first opening, current activity, shared paging, search retry, earlier matches and anchors passed`);
     await page.evaluate(() => window.tailFixture.stop());
     await page.close();
     // Reset latest text for the next independent browser client.

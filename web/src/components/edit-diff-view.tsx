@@ -8,7 +8,7 @@ import { DiffText, diffLineClass } from "@/components/diff-text.tsx";
 import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import { cn } from "@/lib/utils.ts";
 import { Clamp } from "@/components/clamp.tsx";
-import { toolHead } from "@/presentation/tool-display.ts";
+import { toolHead } from "@client/tool-display.ts";
 
 /**
  * A file-editing tool call, shown as the change it makes: one block per file change — the call's

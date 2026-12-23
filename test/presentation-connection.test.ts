@@ -59,7 +59,7 @@ describe("Connection reduced Presentation Transcript", () => {
     await delay(30);
     assert.deepEqual(links, ["connecting"], "HTTP 200 is not yet current activity");
     assert.equal(snapshots.length, 0);
-    assert.equal(host.requests[0]?.url, "/api/sessions/s1/presentation/events?limit=400");
+    assert.equal(host.requests[0]?.url, "/api/sessions/s1/presentation/events?limit=400&payloads=omit");
     assert.equal(host.requests[0]?.authorization, "Bearer secret");
 
     host.responses[0]!.write(frame(SNAPSHOT));
@@ -139,8 +139,8 @@ describe("Connection reduced Presentation Transcript", () => {
     host.responses[0]!.end();
     await waitFor(() => snapshots.length === 2);
     assert.deepEqual(host.requests.map((request) => request.url), [
-      "/api/sessions/s1/presentation/events?limit=400",
-      "/api/sessions/s1/presentation/events?limit=400&start=0",
+      "/api/sessions/s1/presentation/events?limit=400&payloads=omit",
+      "/api/sessions/s1/presentation/events?limit=400&payloads=omit&start=0",
     ]);
     assert.deepEqual(snapshots[1], refreshed);
     assert.deepEqual(links, ["connecting", "live", "retrying", "connecting", "live"]);
@@ -207,7 +207,7 @@ describe("Connection reduced Presentation Transcript", () => {
     await waitFor(() => snapshots.length >= 2);
     stop();
     assert.deepEqual(links.slice(0, 5), ["connecting", "live", "retrying", "connecting", "live"]);
-    assert.equal(host.requests[1]?.url, "/api/sessions/s1/presentation/events?limit=400&start=0");
+    assert.equal(host.requests[1]?.url, "/api/sessions/s1/presentation/events?limit=400&payloads=omit&start=0");
     assert.deepEqual(errors, []);
   });
 
@@ -322,7 +322,7 @@ describe("Connection reduced Presentation Transcript", () => {
     const page = await connect({ url: host.url, token: "page-secret" }).readPresentation(id, 1);
     assert.deepEqual(page, PAGE);
     assert.deepEqual(host.requests, [{
-      method: "GET", url: `/api/sessions/${encodeURIComponent(id)}/presentation?before=1&limit=400`,
+      method: "GET", url: `/api/sessions/${encodeURIComponent(id)}/presentation?before=1&limit=400&payloads=omit`,
       authorization: "Bearer page-secret",
     }]);
   });
@@ -349,7 +349,7 @@ describe("Connection reduced Presentation Transcript", () => {
     await waitFor(() => received);
     assert.deepEqual(credentials, ["same-origin", "same-origin"]);
     assert.deepEqual(host.requests.map((request) => request.authorization), [undefined, undefined]);
-    assert.equal(host.requests[1]?.url, `/api/sessions/${encodeURIComponent("folder/id ?% café")}/presentation/events?limit=400&start=0`);
+    assert.equal(host.requests[1]?.url, `/api/sessions/${encodeURIComponent("folder/id ?% café")}/presentation/events?limit=400&payloads=omit&start=0`);
   });
 
   it("cancels a backward page while its response body is pending", async (t) => {

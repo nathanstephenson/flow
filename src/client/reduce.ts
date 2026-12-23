@@ -133,6 +133,12 @@ export type Entry = ({ rewound?: true }) & (
        * document itself is fetched by id when the reader opens it; the comments are not here at all.
        */
       artifact?: { artifactId: string; revision: number; title: string };
+      /**
+       * Never set by `reduce`. The Session Host sets it on an Entry it sends without its large
+       * payload, with what a closed row needs from that payload (ADR 0029). `hash` identifies the
+       * whole Entry, so a client knows when a payload it fetched is out of date.
+       */
+      omitted?: { hash: string; outcome?: string };
     }
   /**
    * One Subagent (ADR 0015). `id` is the spawning tool call's id, so this Entry and the `tool`

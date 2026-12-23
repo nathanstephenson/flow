@@ -9,7 +9,7 @@ import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import type { AgentSessionView } from "@/store/contract.ts";
 import { backgroundKeyOf } from "@/presentation/background-rows.ts";
 import { todoPrecis } from "@/presentation/todo-list.ts";
-import { chainSummary } from "@/presentation/tool-display.ts";
+import { chainSummary } from "@client/tool-display.ts";
 
 /** True inside a Tool Chain, where a failed card does not open itself: the chain header names it. */
 export const InToolChain = createContext(false);

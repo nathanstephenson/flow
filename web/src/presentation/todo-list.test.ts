@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import type { TodoItem } from "../../../src/protocol/events.ts";
 import { todoChanges, todoCount, todoPrecis, todoProgress } from "./todo-list.ts";
-import { toolKind } from "./tool-display.ts";
+import { toolKind } from "../../../src/client/tool-display.ts";
 
 const items: TodoItem[] = [
   { content: "Read the code", status: "completed" },

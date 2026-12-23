@@ -1,6 +1,6 @@
-import type { Entry } from "../../../src/client/reduce.ts";
-import type { ToolCallContent, ToolCallKind } from "../../../src/protocol/events.ts";
-import { toolDiffs } from "../../../src/client/diff.ts";
+import type { Entry } from "./reduce.ts";
+import type { ToolCallContent, ToolCallKind } from "../protocol/events.ts";
+import { toolDiffs } from "./diff.ts";
 
 export type ToolKind =
   | "shell"
@@ -99,6 +99,7 @@ function plural(n: number, word: string): string {
 
 /** What a finished call came to, in a few words for the end of its row. Undefined when unsure. */
 export function toolOutcome(entry: Extract<Entry, { kind: "tool" }>): string | undefined {
+  if (entry.omitted) return entry.omitted.outcome;
   if (entry.status === "error") return "failed";
   if (entry.status !== "complete") return undefined;
   const diffs = toolDiffs(entry);
