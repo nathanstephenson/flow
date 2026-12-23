@@ -1,5 +1,5 @@
 import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Pin, PinOff, Plus, Settings } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { SessionStatus, SessionSummary } from "../../../src/protocol/commands.ts";
 import { relativeTime } from "@client/relative-time.ts";
@@ -374,6 +374,7 @@ function AgentSessionRow({
           showPin ? "min-h-20" : canSettle(status) && "min-h-15",
         )}
       >
+        {selected ? <SelectedSmoke /> : null}
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
             {isParent ? (
@@ -716,5 +717,22 @@ export function Kbd({ children }: { children: ReactNode }) {
     <kbd className="rounded-sm border bg-muted px-1 font-mono text-xs text-muted-foreground">
       {children}
     </kbd>
+  );
+}
+
+function SelectedSmoke() {
+  const warp = useId();
+  return (
+    <span aria-hidden className="agent-session-smoke" style={{ filter: `url("#${warp}")` }}>
+      <svg width="0" height="0" className="absolute">
+        <filter id={warp} x="-20%" y="-50%" width="140%" height="200%" colorInterpolationFilters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.015 0.06" numOctaves={2} seed={3} result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale={32} xChannelSelector="R" yChannelSelector="G" />
+          <feGaussianBlur stdDeviation={2} />
+        </filter>
+      </svg>
+      <span />
+      <span />
+    </span>
   );
 }
