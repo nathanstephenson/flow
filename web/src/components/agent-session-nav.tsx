@@ -332,6 +332,7 @@ function AgentSessionRow({
   const statusAccent = status === "running" || status === "awaiting" || (status === "idle" && isWorking);
   const isParent = childSessions.length > 0;
   const showPin = canSettle(status) && depth === 0;
+  const { isMobile } = useSidebar();
 
   return (
     /* Upstream's own shape, kept: a `relative` item with the action positioned over the row rather
@@ -350,6 +351,7 @@ function AgentSessionRow({
         data-cursor={cursored ? "true" : undefined}
         data-status-accent={statusAccent ? "true" : undefined}
         style={{ "--agent-session-status": statusIndicatorColor(status, isWorking) } as CSSProperties}
+        tooltip={summary.attention ? { children: summary.attention.reason, hidden: isMobile } : undefined}
         tabIndex={tabIndex}
         onClick={() => onFocus(summary.id)}
         onKeyDown={(event) => {
@@ -392,52 +394,29 @@ function AgentSessionRow({
             <span className={cn("min-w-0 flex-1 truncate text-sm", summary.attention && "font-semibold")}>
               {sessionLabel(summary)}
             </span>
-          </span>
-          {summary.outputPreview ? (
-            <span className="block truncate text-xs text-muted-foreground">{summary.outputPreview}</span>
-          ) : null}
-          <ScopeLine summary={summary} />
-          {summary.attention ? (
-            <span className="flex items-center gap-1.5 text-xs font-medium">
-              <span aria-hidden>{summary.attention.group === "needs-input" ? "!" : "●"}</span>
-              <span>{summary.attention.reason}</span>
-              <span className="ml-auto shrink-0 text-muted-foreground">
-                {relativeTime(summary.attention.at, now)}
-              </span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {relativeTime(summary.attention?.at ?? summary.restingAt, now)}
             </span>
-          ) : null}
-          {/*
-           * Backend at one end, age at the other, and no status word between them: the edge hue
-           * carries visual activity while the accessible status below retains its full meaning.
-           *
-           * The Backend is a mark rather than its name, and the width that buys goes to the Project
-           * — which is the thing a reader scanning a rail of Agent Sessions across several
-           * repositories is actually looking for, and which until now only the pane header said.
-           * With the branch on the line above, the two together are the whole of where an Agent
-           * Session is working.
-           *
-           * The edge is decorative and the Backend glyph is `aria-hidden`, so their words —
-           * including that Subagents are working — survive here for anyone not looking at colour.
-           */}
+          </span>
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="sr-only agent-session-status-text">{activityStatusText({ ...summary, status })}</span>
+            {summary.attention ? <span className="sr-only">{summary.attention.reason}</span> : null}
             <BackendIcon backend={summary.backend} />
             <span className="sr-only">{summary.backend}</span>
-            <span className="truncate">{projectName(summary.scope, summary.worktree, summary.readOnly)}</span>
+            <span className="max-w-1/2 shrink-0 truncate">{projectName(summary.scope, summary.worktree, summary.readOnly)}</span>
+            <ScopeParts summary={summary} />
             {isParent ? (
-              <span className="flex shrink-0 items-center gap-0.5">
+              <span className="ml-auto flex shrink-0 items-center gap-0.5">
                 {childSessions.map((child) => (
                   <StatusDot key={child.id} status={child.status} working={working(child)} className="size-1.5" />
                 ))}
                 {open ? null : <span className="ml-0.5 tabular-nums">{childSessions.length}</span>}
               </span>
             ) : null}
-            {/* Attention rows show the qualifying event's age above. Ordinary rows keep Resting,
-                the same timestamp that orders their group. */}
-            {!summary.attention ? (
-              <span className="ml-auto shrink-0">{relativeTime(summary.restingAt, now)}</span>
-            ) : null}
           </span>
+          {summary.attention && summary.outputPreview ? (
+            <span className="block truncate text-xs text-muted-foreground">{summary.outputPreview}</span>
+          ) : null}
         </span>
       </SidebarMenuButton>
 
@@ -508,22 +487,20 @@ function AgentSessionRow({
  * Mono, because a branch name is an identifier and this is the same reading as the Project name in
  * the pane header.
  */
-function ScopeLine({ summary }: { summary: SessionSummary }) {
+function ScopeParts({ summary }: { summary: SessionSummary }) {
   if (summary.readOnly) {
     return (
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <>
         <Lock aria-hidden className="size-3! shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{scopeKindLabel(summary)}</span>
-      </span>
+        <span className="sr-only">{scopeKindLabel(summary)}</span>
+      </>
     );
   }
   if (!summary.branch) return null;
   const Glyph = summary.worktree ? FolderGit2 : GitBranch;
 
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      {/* `size-3!` beats the button's own `[&_svg]:size-4`, which is sized for its action rather
-          than for a line of text-xs. */}
+    <>
       <Glyph aria-hidden className="size-3! shrink-0" />
       <span className="sr-only">
         {scopeKindLabel(summary)}
@@ -531,7 +508,7 @@ function ScopeLine({ summary }: { summary: SessionSummary }) {
       </span>
       <span className="min-w-0 flex-1 truncate font-mono">{summary.branch.name}</span>
       {summary.git?.pr ? <PullRequestIndicators pr={summary.git.pr} /> : null}
-    </span>
+    </>
   );
 }
 
