@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StackBranches } from "@/components/pull-request-stack.tsx";
 import { StackConfirm } from "@/components/stack-confirm.tsx";
 import { failureText } from "@/presentation/git.ts";
+import { stackMerged, stackNotSettled } from "@/presentation/pull-request.ts";
 
 type Form = { current: string; trunk?: string; branches: string[] };
 type Branch = StackView["branches"][number];
@@ -91,8 +92,12 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
       } else {
         setReview(undefined);
         const output = await connection.command<string>({ type: "change_stack", sessionId, input: { action, ...input } });
-        if (settle) void connection.command({ type: "settle", sessionId });
         setOutput(action === "checkout" ? `Switched to ${input.branches![0]}.` : output);
+        if (settle) {
+          const { view } = await connection.command<StackStatus>({ type: "stack_status", sessionId });
+          if (stackMerged(view)) await connection.command({ type: "settle", sessionId });
+          else setOutput(stackNotSettled);
+        }
         if (action === "sync") setSyncFailed(false);
         if (action === "add") { setAdding(false); setNames(""); }
         if (action === "checkout") onSwitched?.(branches.find(branch => branch.name === input.branches![0])!);

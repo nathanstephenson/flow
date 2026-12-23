@@ -375,14 +375,18 @@ it("reviews Merge stack and confirms it with the review token and the chosen met
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(call => call.type === "change_stack").input)), { action: "merge", token: "reviewed", method: "REBASE" });
 });
 
-for (const surface of ["Stack tab", "Stack card"]) for (const fails of [false, true]) it(`${surface}: Merge and settle ${fails ? "does not settle after a failed merge" : "settles the Agent Session after the merge"}`, async () => {
+for (const surface of ["Stack tab", "Stack card"]) for (const outcome of ["merged", "queued", "failed"]) it(`${surface}: Merge and settle ${outcome === "merged" ? "settles the Agent Session after the whole stack is merged" : `does not settle when the merge is ${outcome}`}`, async () => {
   const calls: any[] = [];
   const { view } = managedStack([{ name: "feature", pr: { number: 3 } }]);
+  let current = view;
   const answer = async (input: any) => {
     calls.push(input);
     if (input.type === "prepare_stack") return { token: "reviewed", action: "merge", view, mergeMethods: ["SQUASH"] };
-    if (input.type === "change_stack" && fails) throw new Error("no");
-    return input.type === "stack_status" ? { available: true, conflicts: [], rebasing: false, view } : "Merged";
+    if (input.type === "change_stack") {
+      if (outcome === "failed") throw new Error("no");
+      current = { ...view, branches: view.branches.map(branch => ({ ...branch, isMerged: outcome === "merged", isQueued: outcome === "queued" })) };
+    }
+    return input.type === "stack_status" ? { available: true, conflicts: [], rebasing: false, view: current } : "";
   };
   const { render } = surface === "Stack tab" ? await stackPane(answer) : stackCard({ view, sessionId: "session" }, answer);
   findButton(render(), "Merge stack").props.onClick();
@@ -391,8 +395,9 @@ for (const surface of ["Stack tab", "Stack card"]) for (const fails of [false, t
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.filter(call => call.type === "change_stack" || call.type === "settle"))), [
     { type: "change_stack", sessionId: "session", input: { action: "merge", token: "reviewed", method: "SQUASH" } },
-    ...(fails ? [] : [{ type: "settle", sessionId: "session" }]),
+    ...(outcome === "merged" ? [{ type: "settle", sessionId: "session" }] : []),
   ]);
+  assert.equal(/was not settled/.test(textContent(render())), outcome === "queued");
 });
 
 it("disables Merge stack and says why when a pull request is a draft", async () => {

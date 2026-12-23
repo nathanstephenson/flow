@@ -32,7 +32,7 @@ export function StackConfirm({ review, disabled, onCancel, onConfirm }: Props) {
           <AlertDialogDescription>{{
             submit: "Push stack branches and create or update PRs and their bases. New PRs are drafts with automatic titles. Existing draft states stay unchanged.",
             sync: "Fetch, rebase, and push stack branches. This changes local and remote branches. Conflicts restore all branches; resolve them with Rebase before a separately confirmed retry.",
-            merge: "Merge all PRs of this stack on GitHub in one operation. If one PR cannot merge, none merge. Local commits that are not pushed are not merged. Merge and settle also settles the Agent Session.",
+            merge: "Merge all PRs of this stack on GitHub in one operation. If one PR cannot merge, none merge. Local commits that are not pushed are not merged. Merge and settle also settles the Agent Session after the whole stack is merged.",
           }[shown.action]}</AlertDialogDescription>
         </AlertDialogHeader>
         <div className="min-w-0 space-y-3 text-xs">
@@ -47,9 +47,9 @@ export function StackConfirm({ review, disabled, onCancel, onConfirm }: Props) {
             </Select>
           </div> : null}
         </div>
-        <AlertDialogFooter>
+        <AlertDialogFooter className="flex-col">
           {merge ? <AlertDialogAction disabled={unavailable} onClick={() => confirm(true)}>Merge and settle</AlertDialogAction> : null}
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel className="order-last">Cancel</AlertDialogCancel>
           <AlertDialogAction disabled={unavailable} onClick={() => confirm(false)}>{merge ? method ? methodLabels[method] : "Merge" : shown.action === "submit" ? "Submit" : "Sync"}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

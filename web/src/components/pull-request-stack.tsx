@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { GitBranch, Layers } from "lucide-react";
-import type { StackReview, StackView } from "../../../src/protocol/stack.ts";
+import type { StackReview, StackStatus, StackView } from "../../../src/protocol/stack.ts";
 import type { MergeMethod } from "../../../src/protocol/pull-request.ts";
 import { useHost } from "@/host.tsx";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { PullRequestIcon } from "@/components/pull-request-indicators.tsx";
 import { StackConfirm } from "@/components/stack-confirm.tsx";
 import { failureText, pullRequestIndicators } from "@/presentation/git.ts";
-import { stackMergeable } from "@/presentation/pull-request.ts";
+import { stackMergeable, stackMerged, stackNotSettled } from "@/presentation/pull-request.ts";
 
 type Props = {
   view: StackView;
@@ -45,9 +45,13 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
   const change = (input: { action: "checkout"; branches: string[] } | { action: "merge"; token: string; method: MergeMethod }, settle = false) => command(async () => {
     setReview(undefined);
     await connection.command({ type: "change_stack", sessionId: sessionId!, input });
-    if (settle) void connection.command({ type: "settle", sessionId: sessionId! });
     setOutput(input.action === "checkout" ? `Switched to ${input.branches[0]}.` : "Stack merged.");
     onChange?.();
+    if (settle) {
+      const { view } = await connection.command<StackStatus>({ type: "stack_status", sessionId: sessionId! });
+      if (stackMerged(view)) await connection.command({ type: "settle", sessionId: sessionId! });
+      else setOutput(stackNotSettled);
+    }
   });
   const prepareMerge = () => command(async () => {
     const prepared = await connection.command<StackReview>({ type: "prepare_stack", sessionId: sessionId!, action: "merge" });
