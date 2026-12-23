@@ -1,4 +1,4 @@
-import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Plus, Settings } from "lucide-react";
+import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Plus, Search, Settings } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { SessionStatus, SessionSummary } from "../../../src/protocol/commands.ts";
@@ -26,6 +26,7 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
+  SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -90,6 +91,7 @@ export type AgentSessionNavProps = {
   onFocus: (sessionId: string) => void;
   onSettle: (sessionId: string) => void;
   onNew: () => void;
+  onFind: () => void;
   onOpenSettings: () => void;
   onSchedules?: () => void;
   onSpend?: () => void;
@@ -155,6 +157,7 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
 
   return (
     <>
+      <RailHeader onFind={props.onFind} onNew={navigationProps.onNew} />
       {/*
        * Left/Right are the rail's own: they reach the row's own action without leaving the row, and
        * they are the only keys this component handles — everything vertical is resolved centrally
@@ -203,7 +206,7 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
         ) : null}
       </SidebarContent>
 
-      <RailFooter onSchedules={props.onSchedules ? () => { props.onSchedules!(); closeMobile(); } : undefined} onSpend={props.onSpend ? () => { props.onSpend!(); closeMobile(); } : undefined} onPullRequests={props.onPullRequests ? () => { props.onPullRequests!(); closeMobile(); } : undefined} onNew={navigationProps.onNew} onOpenSettings={navigationProps.onOpenSettings} />
+      <RailFooter onSchedules={props.onSchedules ? () => { props.onSchedules!(); closeMobile(); } : undefined} onSpend={props.onSpend ? () => { props.onSpend!(); closeMobile(); } : undefined} onPullRequests={props.onPullRequests ? () => { props.onPullRequests!(); closeMobile(); } : undefined} onOpenSettings={navigationProps.onOpenSettings} />
     </>
   );
 }
@@ -562,15 +565,38 @@ function CollapsibleGroup({
   );
 }
 
+function RailHeader({ onFind, onNew }: { onFind: () => void; onNew: () => void }) {
+  return (
+    <SidebarHeader className="flex-row items-center gap-1 pb-0">
+      <Tooltip>
+        <TooltipTrigger
+          render={<Button variant="outline" size="sm" className="flex-1 justify-start text-muted-foreground" onClick={onFind} />}
+        >
+          <Search aria-hidden />
+          Find
+        </TooltipTrigger>
+        <TooltipContent>Find Agent Session (⌘/Ctrl K)</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger render={<Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onNew} />}>
+          <Plus aria-hidden />
+          <span className="sr-only">New Agent Session</span>
+        </TooltipTrigger>
+        <TooltipContent>New Agent Session</TooltipContent>
+      </Tooltip>
+    </SidebarHeader>
+  );
+}
+
 /**
- * The footer: the Settings at the bottom-left, where every app a reader has met puts them, and a
- * new Agent Session at the far end.
+ * The footer: the Settings at the bottom-left, where every app a reader has met puts them, and the
+ * other views beside them.
  *
  * No keyboard hints. They advertised two keys out of the whole table, one of which (`/`) no longer
  * exists — find-in-page moved to Cmd-F — and the Settings' Keyboard page lists every binding there
  * is. A footer that teaches an arbitrary two, wrongly, is worse than one that teaches none.
  */
-function RailFooter({ onNew, onOpenSettings, onSchedules, onSpend, onPullRequests }: { onNew: () => void; onOpenSettings: () => void; onSchedules?: (() => void) | undefined; onSpend?: (() => void) | undefined; onPullRequests?: (() => void) | undefined }) {
+function RailFooter({ onOpenSettings, onSchedules, onSpend, onPullRequests }: { onOpenSettings: () => void; onSchedules?: (() => void) | undefined; onSpend?: (() => void) | undefined; onPullRequests?: (() => void) | undefined }) {
   return (
     <SidebarFooter className="flex-row items-center gap-2 border-t border-sidebar-border py-1.5">
       <Tooltip>
@@ -618,17 +644,6 @@ function RailFooter({ onNew, onOpenSettings, onSchedules, onSpend, onPullRequest
         </Tooltip>
       )}
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button size="icon" variant="ghost" className="-mr-1 ml-auto size-6 shrink-0" onClick={() => onNew()} />
-          }
-        >
-          <Plus aria-hidden />
-          <span className="sr-only">New Agent Session</span>
-        </TooltipTrigger>
-        <TooltipContent>New Agent Session</TooltipContent>
-      </Tooltip>
     </SidebarFooter>
   );
 }

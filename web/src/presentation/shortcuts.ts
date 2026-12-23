@@ -51,6 +51,12 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { binding: "sidebar-first", keys: ["Home"], description: "First Agent Session in the rail" },
       { binding: "sidebar-last", keys: ["End"], description: "Last Agent Session in the rail" },
       {
+        binding: "find-session",
+        keys: ["k"],
+        chord: true,
+        description: "Find an Agent Session by title, Project or branch",
+      },
+      {
         binding: "focus-pane",
         keys: ["Enter"],
         description: "Open the Agent Session at the cursor and move focus to its Composer",

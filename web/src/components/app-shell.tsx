@@ -21,6 +21,7 @@ import { sessionTree } from "@/presentation/session-tree.ts";
 import { useRoute } from "@/route.ts";
 import { useAttentionNotifications } from "@/notifications.ts";
 import { AgentSessionPane } from "@/components/agent-session-pane.tsx";
+import { FindSessionDialog } from "@/components/find-session-dialog.tsx";
 import { AgentSessionNav } from "@/components/agent-session-nav.tsx";
 import { KeyboardLayer, type KeyboardHandlers } from "@/components/keyboard-layer.tsx";
 import { NewAgentSessionPage } from "@/components/new-agent-session-page.tsx";
@@ -99,6 +100,7 @@ export function AppShell() {
    * Session would otherwise reappear over another one's transcript and take the focus with it.
    */
   const [searchOpen, setSearchOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const rail = useRailWidth();
   const railSections = useRailSections();
   const { pinned, setPinned } = usePinnedSessions();
@@ -311,6 +313,7 @@ export function AppShell() {
         if (focusedId !== undefined) docks.dispatch({ type: "toggle", side: "right" });
       },
       "toggle-rail": () => setRailOpen((open) => !open),
+      "find-session": () => setFindOpen(true),
       // `?` now lands somewhere, which is what it was resolving to nothing for.
       "keyboard-settings": () => openSettings("keyboard"),
       "blur-or-abort": () => {
@@ -387,12 +390,14 @@ export function AppShell() {
             onFocus={focus}
             onSettle={settle}
             onNew={openNew}
+            onFind={() => setFindOpen(true)}
             onOpenSettings={openSettings}
             onSchedules={() => openSchedules()}
             onSpend={openSpend}
             onPullRequests={() => openPullRequests()}
           />
         </Sidebar>
+        <FindSessionDialog open={findOpen} onOpenChange={setFindOpen} sessions={sessions} onPick={focus} />
 
         {/* A single-row grid rather than upstream's flex column: the pane inside is itself a grid
             sized to its row, and a flex parent would need `flex-1` threading down into it. One row
