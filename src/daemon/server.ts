@@ -223,7 +223,7 @@ async function handle(
       send(response, 404, { error: "Not found" });
       return;
     }
-    sendAsset(response, icon, request.method === "HEAD", PUBLIC_ICON_CACHE);
+    sendAsset(request, response, icon, PUBLIC_ICON_CACHE);
     return;
   }
 
@@ -637,7 +637,7 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
   // has to be spelled out as the Entry Document.
   const asset = options.assets[url.pathname === "/" ? "/index.html" : url.pathname];
   if (request.method === "GET" && asset) {
-    sendAsset(response, asset);
+    sendAsset(request, response, asset);
     return;
   }
 
@@ -765,7 +765,7 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
     !url.pathname.startsWith("/api/") &&
     !url.pathname.startsWith("/assets/")
   ) {
-    sendAsset(response, entryDocument);
+    sendAsset(request, response, entryDocument);
     return;
   }
 
@@ -1035,22 +1035,30 @@ function refuse(socket: Duplex, status: number): void {
   socket.destroy();
 }
 
+function acceptsGzip(request: IncomingMessage): boolean {
+  const header = String(request.headers["accept-encoding"] ?? "");
+  return header.split(",").some((coding) => /^gzip(?!\s*;\s*q=0(?:\.0*)?$)(?:\s*;|$)/i.test(coding.trim()));
+}
+
 function sendAsset(
+  request: IncomingMessage,
   response: ServerResponse,
   asset: EmbeddedAsset,
-  headOnly = false,
   cacheControl = asset.immutable ? "public, max-age=31536000, immutable" : "no-store",
 ): void {
-  const body = Buffer.from(asset.body, asset.encoding);
+  const gzip = acceptsGzip(request) ? asset.gzip : undefined;
+  const body = gzip === undefined ? Buffer.from(asset.body, asset.encoding) : Buffer.from(gzip, "base64");
   response.writeHead(200, {
     "content-type": asset.type,
+    ...(gzip === undefined ? {} : { "content-encoding": "gzip" }),
+    ...(asset.gzip === undefined ? {} : { vary: "Accept-Encoding" }),
     "content-length": body.byteLength,
     // Hashed assets are immutable. Public icons keep a short revalidation window instead: their
     // stable browser-known paths cannot carry Vite hashes, so a deployment must be able to replace
     // them without leaving old browser chrome cached indefinitely.
     "cache-control": cacheControl,
   });
-  response.end(headOnly ? undefined : body);
+  response.end(request.method === "HEAD" ? undefined : body);
 }
 
 /**

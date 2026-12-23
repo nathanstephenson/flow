@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { descendants } from "../../../src/daemon/session-tree.ts";
 import { sessionLabel } from "@client/session-label.ts";
@@ -24,13 +24,10 @@ import { AgentSessionPane } from "@/components/agent-session-pane.tsx";
 import { FindSessionDialog } from "@/components/find-session-dialog.tsx";
 import { AgentSessionNav } from "@/components/agent-session-nav.tsx";
 import { KeyboardLayer, type KeyboardHandlers } from "@/components/keyboard-layer.tsx";
-import { NewAgentSessionPage } from "@/components/new-agent-session-page.tsx";
+import { lazyView, ViewLoading } from "@/components/lazy-view.tsx";
 import { RailResizeHandle } from "@/components/rail-resize-handle.tsx";
 import { SettingsDialog } from "@/components/settings-dialog.tsx";
 import { SetupCard, SetupContext, useSetupState } from "@/components/setup.tsx";
-import { WorkflowSchedulesPage } from "@/components/workflow-schedules-page.tsx";
-import { SpendPage } from "@/components/spend-page.tsx";
-import { PullRequestsPage } from "@/components/pull-requests-page.tsx";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
 import {
   AlertDialog,
@@ -44,6 +41,12 @@ import {
 } from "@/components/ui/alert-dialog.tsx";
 import { toast } from "@/components/ui/toaster.tsx";
 import { ArtifactFullView } from "@/components/artifact-full-view.tsx";
+
+const loadNewAgentSessionPage = () => import("./new-agent-session-page.tsx").then((module) => module.NewAgentSessionPage);
+const NewAgentSessionPage = lazyView(loadNewAgentSessionPage);
+const WorkflowSchedulesPage = lazyView(() => import("./workflow-schedules-page.tsx").then((module) => module.WorkflowSchedulesPage));
+const SpendPage = lazyView(() => import("./spend-page.tsx").then((module) => module.SpendPage));
+const PullRequestsPage = lazyView(() => import("./pull-requests-page.tsx").then((module) => module.PullRequestsPage));
 
 /**
  * The frame: one rail, and whatever is beside it.
@@ -86,6 +89,9 @@ export function AppShell() {
     leaveSettings,
   } = useRoute();
   const run = useCommand();
+  useEffect(() => {
+    void loadNewAgentSessionPage().catch(() => {});
+  }, []);
   const setup = useSetupState(openSettings, leaveSettings);
 
   // Identity, not an index: attention events may reorder the rail while the keyboard is in it.
@@ -416,6 +422,7 @@ export function AppShell() {
            * the handle itself is the affordance.
            */}
           <SidebarTrigger className="mobile-rail-trigger absolute z-30 lg:hidden" />
+          <Suspense fallback={<ViewLoading />}>
           {route.spend ? <SpendPage /> : route.pullRequests ? <PullRequestsPage project={route.project} pullRequest={route.pullRequest} drafts={drafts} onNavigate={openPullRequests} onSession={focus} /> : route.schedules ? <WorkflowSchedulesPage scheduleId={route.scheduleId} occurrenceId={route.occurrenceId} onNavigate={openSchedules} onSession={focus} onOpenWorkflows={() => openSettings("workflows")} /> : focusedId === undefined ? (
             /*
              * The New Agent Session view *is* the empty state — nothing focused and "you are
@@ -440,6 +447,7 @@ export function AppShell() {
               onOpenArtifact={openFocusedArtifact}
             />
           )}
+          </Suspense>
           {focusedId !== undefined && route.artifact ? (
             <ArtifactFullView
               sessionId={focusedId}

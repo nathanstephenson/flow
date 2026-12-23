@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 import { manifestOf, NoWebBuild } from "../src/web/manifest.ts";
 import { SHARED_MODULES, assertSharedModules } from "../scripts/shared-modules.mjs";
@@ -61,6 +62,25 @@ describe("the embedded manifest", () => {
           body: "<!doctype html><html></html>",
         },
       });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gzips text and wasm that shrink, and nothing already compressed", () => {
+    const dir = distTree();
+    const bytes = Buffer.from("compressible ".repeat(200));
+    try {
+      for (const file of ["app.js", "app.css", "vt.wasm", "font.woff2", "logo.png"]) writeFileSync(join(dir, "assets", file), bytes);
+      const manifest = manifestOf(dir);
+      for (const file of ["app.js", "app.css", "vt.wasm"]) {
+        const gzip = Buffer.from(manifest[`/assets/${file}`]!.gzip!, "base64");
+        assert.ok(gzip.byteLength < bytes.byteLength, file);
+        assert.deepEqual(gunzipSync(gzip), bytes, file);
+      }
+      for (const file of ["font.woff2", "logo.png", "index-Ab12Cd34.js"]) {
+        assert.equal("gzip" in manifest[`/assets/${file}`]!, false, file);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

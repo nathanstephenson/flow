@@ -58,3 +58,12 @@ JavaScript with base64'd wasm and fonts under content-hashed keys, so every bran
 collided on it and the only correct resolution was to discard both sides and rebuild. The
 `.gitattributes` stanza that made those conflicts survivable goes with it. A browser-driven test of
 the shipped bundle remains the gap ADR 0007 named, and is still deferred rather than solved.
+
+## Amendment: the manifest carries gzip bytes
+
+`manifestOf()` also gzips text and wasm, and keeps the result beside the plain bytes where it is
+smaller. The Session Host sends it to a client that accepts gzip and the plain bytes to any other.
+The binary carries the compressed bytes; a source or npm run compresses at startup, in about 0.2
+seconds. That rules out brotli at its useful setting, which takes about 16 seconds for 16% fewer
+bytes. Browsers also generally offer brotli only over HTTPS or loopback, and Flow is often opened
+over plain HTTP.

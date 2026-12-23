@@ -22,13 +22,15 @@ import type { AppendResult } from "@/components/composer.tsx";
 import { SubagentsPane } from "@/components/subagents-pane.tsx";
 import { ArtifactsPane } from "@/components/artifacts-pane.tsx";
 import { useOpenArtifact } from "@/components/artifact-open.tsx";
-import { ShellPane, type ShellStatus } from "@/components/shell-pane.tsx";
+import { lazyView } from "@/components/lazy-view.tsx";
+import type { ShellStatus } from "@/components/shell-pane.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/utils.ts";
 
+const ShellPane = lazyView(() => import("./shell-pane.tsx").then((module) => module.ShellPane));
 const WorkflowsPane = lazy(() => import("./workflows-pane.tsx"));
 
 export const DOCK_KIND_ICON: Record<DockTabContent["kind"], LucideIcon> = {
@@ -369,13 +371,15 @@ function DockTabPanel({
       ) : content?.kind === "shell" ? (
         // Only the visible Shell owns a terminal/socket. Its pty keeps running while this is absent.
         active && visible ? (
-          <ShellPane
-            key={tab.id}
-            sessionId={sessionId}
-            shellId={content.shellId}
-            onOpened={(shellId) => dispatch({ type: "remember-shell", side, tabId: tab.id, shellId })}
-            onStatus={onStatus}
-          />
+          <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading Shell…</p>}>
+            <ShellPane
+              key={tab.id}
+              sessionId={sessionId}
+              shellId={content.shellId}
+              onOpened={(shellId) => dispatch({ type: "remember-shell", side, tabId: tab.id, shellId })}
+              onStatus={onStatus}
+            />
+          </Suspense>
         ) : null
       ) : visible ? picker : null}
       </div>
