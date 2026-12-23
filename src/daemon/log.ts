@@ -15,7 +15,10 @@ export type PresentationListener = (update: PresentationUpdate) => void;
 export class SessionLog {
   readonly sessionId: string;
 
-  private readonly entries: LoggedEvent[];
+  // Undefined until something needs the events of a transcript that was opened from its index.
+  private entries: LoggedEvent[] | undefined;
+  private unreadSeq: number;
+  private readonly read: () => LoggedEvent[];
   private readonly listeners = new Set<LogListener>();
   private readonly sink: LogListener | undefined;
   // Never reduced until a reader asks. Once viewed, appends keep this full-log projection current.
@@ -23,21 +26,24 @@ export class SessionLog {
   private readonly outcomes = new OutcomeProvenance();
   private readonly presentationListeners = new Set<PresentationListener>();
 
-  constructor(sessionId: string, options: { sink?: LogListener; existing?: LoggedEvent[] } = {}) {
+  constructor(sessionId: string, options: { sink?: LogListener; existing?: LoggedEvent[]; stored?: { lastSeq: number; read: () => LoggedEvent[] } } = {}) {
     this.sessionId = sessionId;
-    this.entries = options.existing ? [...options.existing] : [];
+    this.entries = options.stored ? undefined : [...options.existing ?? []];
+    this.unreadSeq = options.stored?.lastSeq ?? 0;
+    this.read = options.stored?.read ?? (() => []);
     this.sink = options.sink;
   }
 
   get lastSeq(): number {
-    return this.entries.length;
+    return this.entries?.length ?? this.unreadSeq;
   }
 
   append(event: AgentEvent, at = new Date().toISOString()): LoggedEvent {
-    const entry: LoggedEvent = { seq: this.entries.length + 1, sessionId: this.sessionId, at, event };
-    this.entries.push(entry);
+    const entry: LoggedEvent = { seq: this.lastSeq + 1, sessionId: this.sessionId, at, event };
+    this.entries?.push(entry);
     // Durable before observable: a client must never see an event that a restart would lose.
     this.sink?.(entry);
+    if (!this.entries) this.unreadSeq = entry.seq;
     let update: PresentationUpdate | undefined;
     if (this.presentation) {
       const previous = this.presentation;
@@ -64,7 +70,20 @@ export class SessionLog {
 
   /** Entries after `seq`. `since(0)` is the whole transcript, which makes reconnect a replay. */
   since(seq: number): LoggedEvent[] {
-    return seq <= 0 ? [...this.entries] : this.entries.slice(seq);
+    return this.loaded().slice(Math.max(0, seq));
+  }
+
+  private loaded(): LoggedEvent[] {
+    if (!this.entries) {
+      const entries = this.read();
+      if (entries.length !== this.unreadSeq) throw new Error(`Could not read the whole transcript of ${this.sessionId}`);
+      this.entries = entries;
+    }
+    return this.entries;
+  }
+
+  get inMemory(): boolean {
+    return this.entries !== undefined;
   }
 
   subscribe(listener: LogListener): () => void {
@@ -118,7 +137,7 @@ export class SessionLog {
   private presentationView(): ViewState {
     if (!this.presentation) {
       let view = initialState();
-      for (const logged of this.entries) {
+      for (const logged of this.loaded()) {
         const previous = view;
         // Read each stored event once, shared by reduction and provenance derivation.
         const replay = { seq: logged.seq, sessionId: logged.sessionId, at: logged.at, event: logged.event };
