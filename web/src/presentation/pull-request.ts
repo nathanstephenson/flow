@@ -1,6 +1,7 @@
 import type { DiffHunk, DiffLine, PullRequestSummary, TourView } from "../../../src/protocol/git.ts";
 import { numberedDiff } from "../../../src/client/diff.ts";
-import type { DiffSide, MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestThread } from "../../../src/protocol/pull-request.ts";
+import type { SessionSummary } from "../../../src/protocol/commands.ts";
+import type { DiffSide, MergeMethod, PullRequestCheck, PullRequestCheckLog, PullRequestDetails, PullRequestRef, PullRequestThread } from "../../../src/protocol/pull-request.ts";
 import { stackMergeBlock, type StackView } from "../../../src/protocol/stack.ts";
 
 export const methodLabels: Record<MergeMethod, string> = { MERGE: "Merge commit", SQUASH: "Squash and merge", REBASE: "Rebase and merge" };
@@ -82,6 +83,14 @@ export function pullRequestNumber(text: string): number | undefined {
   const match = /^\s*#?(\d+)\s*$/.exec(text) ?? /^\s*https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)(?:[/?#].*)?\s*$/.exec(text);
   const number = Number(match?.[1]);
   return number > 0 ? number : undefined;
+}
+
+/** The Agent Session of a Pull Request that was active last. */
+export function pullRequestSession(sessions: readonly SessionSummary[], pr: Pick<PullRequestRef, "repo" | "number">): SessionSummary | undefined {
+  const url = `https://github.com/${pr.repo}/pull/`.toLowerCase();
+  return sessions
+    .filter(({ git }) => git?.pr?.number === pr.number && git.pr.url.toLowerCase().startsWith(url))
+    .reduce<SessionSummary | undefined>((newest, session) => newest && newest.restingAt >= session.restingAt ? newest : session, undefined);
 }
 
 export type LinePlace = { side: DiffSide; line: number };

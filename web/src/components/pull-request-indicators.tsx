@@ -18,7 +18,7 @@ export function PullRequestIcon({ indicator, className }: { indicator: PullReque
   return <Icon aria-hidden className={cn("shrink-0", tones[indicator.tone], className)} />;
 }
 
-export function PullRequestIndicators({ pr, className }: { pr: PullRequestSummary; className?: string }) {
+export function PullRequestIndicators({ pr, className }: { pr: Pick<PullRequestSummary, "number" | "state" | "isDraft" | "checks">; className?: string }) {
   const { state, checks, text } = pullRequestIndicators(pr);
   return (
     <Tooltip>

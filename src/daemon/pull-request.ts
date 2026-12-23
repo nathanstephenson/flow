@@ -5,7 +5,7 @@ import { pushTarget, remoteHead } from "./push.ts";
 import { localStack, stackParent } from "./stack-metadata.ts";
 import type { PullRequestInput } from "../protocol/git.ts";
 import { head, isRepository, run, GIT_READ_TIMEOUT_MS, GIT_WRITE_TIMEOUT_MS } from "./git.ts";
-import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestComment, PullRequestCommentInput, PullRequestDetails, PullRequestDraftInput, PullRequestEditInput, PullRequestLineCommentInput, PullRequestListItem, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestThread, PullRequestThreadInput, DiffSide } from "../protocol/pull-request.ts";
+import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestComment, PullRequestCommentInput, PullRequestDetails, PullRequestDraftInput, PullRequestEditInput, PullRequestLineCommentInput, PullRequestListItem, PullRequestListState, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestThread, PullRequestThreadInput, DiffSide } from "../protocol/pull-request.ts";
 
 const commentFields = "id author{login} body url createdAt";
 const threadFields = "id path line diffSide isOutdated isResolved viewerCanReply viewerCanResolve viewerCanUnresolve";
@@ -93,16 +93,24 @@ export async function projectPullRequest(scope: string, number: number, github: 
   return found ? (await details(scope, found, github))?.pr ?? null : null;
 }
 
-type ListNode = { id: string; number: number; title: string; state: PullRequestListItem["state"]; isDraft: boolean; updatedAt: string; author: { login: string } | null; reviewRequests: { nodes: { requestedReviewer: { login?: string } | null }[] }; repository?: { nameWithOwner: string } };
-const listFields = "id number title state isDraft updatedAt author{login} reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}}";
+type ListNode = Pick<PullRequestListItem, "id" | "number" | "title" | "state" | "isDraft" | "updatedAt" | "reviewDecision" | "additions" | "deletions"> & {
+  author: { login: string } | null;
+  baseRefName: string;
+  reviewRequests: { nodes: { requestedReviewer: { login?: string } | null }[] };
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+  repository?: { nameWithOwner: string };
+};
+const listFields = "id number title state isDraft updatedAt author{login} baseRefName additions deletions reviewDecision reviewRequests(first:100){nodes{requestedReviewer{... on User{login}}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
 
-/** Open Pull Requests of the base repository, or with `query`, all of them whose title matches. */
-export async function listPullRequests(scope: string, github: Gh = gh, query?: string): Promise<PullRequestListItem[]> {
-  const repo = (await resolveRepository(scope, undefined, github)).base.repo;
+/** Open or closed Pull Requests of the base repository, or with `query`, all of them whose title matches. */
+export async function listPullRequests(scope: string, github: Gh = gh, { query, state = "open" }: { query?: string; state?: PullRequestListState } = {}): Promise<PullRequestListItem[]> {
+  const { repo, defaultBranch } = (await resolveRepository(scope, undefined, github)).base;
   const [owner, name] = repo.split("/");
-  const item = (viewer: string) => ({ author, reviewRequests, repository: _, ...node }: ListNode): PullRequestListItem => ({
-    ...node, repo, author: author?.login ?? "[deleted]",
+  const item = (viewer: string) => ({ author, baseRefName, reviewRequests, commits, repository: _, ...node }: ListNode): PullRequestListItem => ({
+    ...node, repo, author: author?.login ?? "[deleted]", mine: author?.login === viewer,
+    checks: checks(commits.nodes[0]?.commit.statusCheckRollup),
     reviewRequested: reviewRequests.nodes.some(request => request.requestedReviewer?.login === viewer),
+    ...(baseRefName === defaultBranch ? {} : { baseBranch: baseRefName }),
   });
   if (query) {
     const data = await api<{ viewer: { login: string }; search: { nodes: (ListNode | Record<string, never>)[] } }>(scope, github,
@@ -111,7 +119,7 @@ export async function listPullRequests(scope: string, github: Gh = gh, query?: s
     return data.search.nodes.filter((node): node is ListNode => node.repository?.nameWithOwner.toLowerCase() === repo.toLowerCase()).map(item(data.viewer.login));
   }
   const data = await api<{ viewer: { login: string }; repository: { pullRequests: { nodes: ListNode[] } } }>(scope, github,
-    `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${listFields}}}}}`,
+    `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:${state === "open" ? "OPEN,first:100" : "[CLOSED,MERGED],first:50"},orderBy:{field:UPDATED_AT,direction:DESC}){nodes{${listFields}}}}}`,
     { owner: owner!, name: name! });
   return data.repository.pullRequests.nodes.map(item(data.viewer.login)).sort((a, b) => Number(b.reviewRequested) - Number(a.reviewRequested));
 }

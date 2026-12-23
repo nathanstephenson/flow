@@ -3070,7 +3070,7 @@ export class SessionHost {
       case "project_pull_requests": {
         const scope = this.projectScope(command.project);
         const query = typeof command.query === "string" ? command.query.trim() : "";
-        return await this.readGit(() => listPullRequests(scope, gh, query || undefined));
+        return await this.readGit(() => listPullRequests(scope, gh, { ...(query ? { query } : {}), state: command.state === "closed" ? "closed" : "open" }));
       }
       case "pull_request_changes":
       case "pull_request_diff": {
