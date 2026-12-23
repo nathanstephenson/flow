@@ -524,6 +524,7 @@ export function composerExtensions(options: ComposerExtensionOptions): Extension
       writingsuggestions: "true",
       ...(options.ariaLabel ? { "aria-label": options.ariaLabel } : {}),
     }),
+    EditorView.contentAttributes.of((view) => (isSingleRow(view) ? { class: "gh-single-row" } : null)),
     THEME,
     options.editable.of(editableFor(options.disabled)),
     // The placeholder lives in the compartment and nowhere else. It was also installed directly
@@ -531,6 +532,10 @@ export function composerExtensions(options: ComposerExtensionOptions): Extension
     // a second placeholder beside the first, and both rendered — one sentence over the other.
     options.hint.of(placeholderExtension(options.placeholder)),
   ];
+}
+
+function isSingleRow(view: EditorView): boolean {
+  return view.state.doc.lines === 1 && view.lineBlockAt(0).height < view.defaultLineHeight * 1.5;
 }
 
 /**
@@ -682,6 +687,7 @@ const THEME = EditorView.theme({
     minHeight: "3.25rem",
     caretColor: "var(--foreground)",
   },
+  ".cm-content.gh-single-row": { paddingBlock: "calc((3.25rem - 1lh) / 2)" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.5", maxHeight: "200px" },
   ".cm-line": { padding: "0" },
   ".cm-placeholder": { color: "var(--muted-foreground)" },
