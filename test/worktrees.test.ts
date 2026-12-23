@@ -9,7 +9,7 @@ import type { BackendCreateOptions } from "../src/backend/types.ts";
 import { localBranches } from "../src/daemon/git.ts";
 import { SessionHost } from "../src/daemon/host.ts";
 import { TranscriptStore } from "../src/daemon/store.ts";
-import { git, repository } from "./git-fixture.ts";
+import { branchRead, git, repository } from "./git-fixture.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -129,10 +129,8 @@ describe("worktrees", () => {
 
     const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
 
-    const summary = host.list().find((entry) => entry.id === id);
-    assert.ok(summary?.branch);
     // `flow/<base leaf>-<ms into the UTC day>`, in exactly two segments — see `derivedBranchName`.
-    assert.match(summary.branch.name, /^flow\/main-\d+$/);
+    assert.match(await branchRead(host, id), /^flow\/main-\d+$/);
     // The base branch is cut from, never checked out: the repository is still on main.
     assert.equal(git(repo, "symbolic-ref", "--short", "HEAD").trim(), "main");
   });
@@ -161,14 +159,12 @@ describe("worktrees", () => {
     const first = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
     const second = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
 
-    const names = [first, second].map(
-      (id) => host.list().find((entry) => entry.id === id)?.branch?.name,
-    );
+    const names = await Promise.all([first, second].map((id) => branchRead(host, id)));
     assert.equal(new Set(names).size, 2, "two Agent Sessions must not share one branch");
     const branches = await localBranches(repo);
     assert.equal(branches.ok, true);
     if (!branches.ok) return;
-    for (const name of names) assert.equal(branches.value.includes(name ?? ""), true);
+    for (const name of names) assert.equal(branches.value.includes(name), true);
   });
 
   it("refuses a supplied branch name that already exists, rather than quietly picking another", async () => {
@@ -211,7 +207,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       await host.settle(id);
 
       assert.deepEqual(await host.reap(Date.now() + DAY + 1000), [id]);
@@ -227,7 +223,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(scope, "commit", "--allow-empty", "-m", "unmerged");
       await host.settle(id);
 
@@ -242,7 +238,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(scope, "commit", "--allow-empty", "-m", "unmerged");
       git(repo, "checkout", "--detach", branch);
       await host.settle(id);
@@ -258,7 +254,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(scope, "commit", "--allow-empty", "-m", "finished");
       git(repo, "merge", "--ff-only", branch);
       await host.settle(id);
@@ -306,7 +302,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(scope, "commit", "--allow-empty", "-m", "pushed but unmerged");
       const remote = join(work, "remote.git");
       git(repo, "init", "--bare", "--initial-branch=main", remote);
@@ -325,7 +321,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(scope, "commit", "--allow-empty", "-m", "finished");
       const remote = join(work, "remote.git");
       git(repo, "init", "--bare", "--initial-branch=main", remote);
@@ -347,7 +343,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(scope, "switch", "main", "--ignore-other-worktrees");
       const other = join(work, "other");
       git(repo, "worktree", "add", other, branch);
@@ -366,7 +362,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       git(repo, "worktree", "lock", scope);
       await host.settle(id);
 
@@ -382,7 +378,7 @@ describe("worktrees", () => {
       const repo = repository(work, "api");
       const id = await host.create({ scope: repo, backend: "fake", worktree: { from: "main" } });
       const scope = host.list().find((entry) => entry.id === id)?.scope ?? "";
-      const branch = host.list().find((entry) => entry.id === id)?.branch?.name ?? "";
+      const branch = await branchRead(host, id);
       writeFileSync(join(scope, "unfinished.txt"), "work in progress\n");
       await host.settle(id);
 

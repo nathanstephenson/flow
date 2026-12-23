@@ -54,6 +54,18 @@ it("Check again requests catalog refresh while ordinary model discovery stays ca
   assert.deepEqual(opened.map(options => options.refreshModels), [undefined, true]);
 });
 
+it("Check again for one backend keeps the answers of the others", async t => {
+  const host = new SessionHost();
+  t.after(() => host.shutdown());
+  const fake = new FakeBackend();
+  const opened: string[] = [];
+  for (const name of ["one", "two"]) host.registerBackend({ name, create: options => { opened.push(name); return fake.create(options); } });
+  await host.models("/tmp");
+  await host.models("/tmp", true, "one");
+  await host.models("/tmp");
+  assert.deepEqual(opened, ["one", "two", "one"]);
+});
+
 it("late Pi model probes cannot replace a newer catalog and failed startup retains the cache", async t => {
   const host = new SessionHost();
   t.after(() => host.shutdown());

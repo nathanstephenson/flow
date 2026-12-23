@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -9,7 +9,7 @@ import { reduceAll } from "../src/client/reduce.ts";
 import { head } from "../src/daemon/git.ts";
 import { SessionHost } from "../src/daemon/host.ts";
 import { TranscriptStore } from "../src/daemon/store.ts";
-import { git, repository } from "./git-fixture.ts";
+import { branchRead, git, holdGit, repository } from "./git-fixture.ts";
 
 /** Reporting the branch an Agent Session's Scope is on, and moving it. */
 describe("branches", () => {
@@ -24,7 +24,7 @@ describe("branches", () => {
     work = mkdtempSync(join(tmpdir(), "flow-work-"));
     store = new TranscriptStore(root);
     backend = new FakeBackend();
-    host = new SessionHost({ store });
+    host = new SessionHost({ store, retention: 24 * 60 * 60 * 1000 });
     host.registerBackend(backend);
     await host.load();
   });
@@ -40,6 +40,7 @@ describe("branches", () => {
   it("reports the branch a repository Scope is on", async () => {
     const repo = repository(work, "api", ["feature"]);
     const id = await host.create({ scope: repo, backend: "fake" });
+    await branchRead(host, id);
     assert.deepEqual(summaryOf(id)?.branch, { name: "main" });
   });
 
@@ -59,6 +60,47 @@ describe("branches", () => {
     const id = await host.create({ scope: repo, backend: "fake" });
     assert.equal(typesOf(id)[0], "session_started");
   });
+
+  it("answers create and Revive before git has answered, and reports the branch after", async () => {
+    const repo = repository(work, "api");
+    let held = holdGit(work);
+    let id: string;
+    try {
+      id = await host.create({ scope: repo, backend: "fake" });
+      assert.equal(typesOf(id).includes("branch_changed"), false);
+    } finally { held.release(); }
+    await waitFor(() => typesOf(id).at(-1) === "branch_changed");
+    assert.equal(typesOf(id)[0], "session_started");
+
+    await host.settle(id);
+    git(repo, "switch", "--quiet", "-c", "moved");
+    held = holdGit(work);
+    try {
+      await host.revive(id);
+      assert.equal(typesOf(id).at(-1), "revived");
+    } finally { held.release(); }
+    await waitFor(() => typesOf(id).at(-1) === "branch_changed");
+    assert.deepEqual(summaryOf(id)?.branch, { name: "moved" });
+  });
+
+  for (const end of ["settle", "dispose", "reap"] as const) {
+    it(`drops a branch read that ends after ${end}`, async () => {
+      const repo = repository(work, "api");
+      const held = holdGit(work);
+      let id: string;
+      try {
+        id = await host.create({ scope: repo, backend: "fake" });
+        if (end === "dispose") await host.dispose(id);
+        else await host.settle(id);
+        if (end === "reap") assert.deepEqual(await host.reap(Date.now() + 365 * 24 * 60 * 60 * 1000), [id]);
+      } finally { held.release(); }
+      const other = await host.create({ scope: repo, backend: "fake" });
+      await branchRead(host, other);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      if (end === "reap") assert.equal(existsSync(join(root, "sessions", id)), false);
+      else assert.equal(typesOf(id).includes("branch_changed"), false);
+    });
+  }
 
   it("moves the working tree and records where it landed", async () => {
     const repo = repository(work, "api", ["feature"]);
@@ -114,6 +156,7 @@ describe("branches", () => {
     it("re-reads the Agent Sessions bound to that Scope, so the rail does not lie", async () => {
       const repo = repository(work, "api", ["feature"]);
       const id = await host.create({ scope: repo, backend: "fake" });
+      await branchRead(host, id);
       assert.deepEqual(summaryOf(id)?.branch, { name: "main" });
 
       await host.switchScopeBranch(repo, "feature");
@@ -126,6 +169,7 @@ describe("branches", () => {
       const repo = repository(work, "api", ["feature"]);
       const other = repository(work, "web", ["feature"]);
       const elsewhere = await host.create({ scope: other, backend: "fake" });
+      await branchRead(host, elsewhere);
 
       await host.switchScopeBranch(repo, "feature");
 
@@ -232,6 +276,7 @@ describe("branches", () => {
   it("notices a branch the model moved, when the turn ends", async () => {
     const repo = repository(work, "api", ["feature"]);
     const id = await host.create({ scope: repo, backend: "fake" });
+    await branchRead(host, id);
     assert.deepEqual(summaryOf(id)?.branch, { name: "main" });
 
     await host.send(id, "do something", "now");
@@ -247,6 +292,7 @@ describe("branches", () => {
   it("records a change, and nothing at all for a turn that left the branch alone", async () => {
     const repo = repository(work, "api", ["feature"]);
     const id = await host.create({ scope: repo, backend: "fake" });
+    await branchRead(host, id);
 
     // A turn that changes nothing.
     await host.send(id, "one", "now");

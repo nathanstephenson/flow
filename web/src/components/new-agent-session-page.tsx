@@ -14,7 +14,7 @@ import { useBranches } from "@/branches.ts";
 import type { ComposerActions } from "@/composer-actions.ts";
 import { NEW_AGENT_SESSION_DRAFT, type DraftStash } from "@/drafts.ts";
 import { useHost } from "@/host.tsx";
-import { useModelCatalogue } from "@/models.ts";
+import { useBackendModels } from "@/models.ts";
 import { useScopeSkills } from "@/skills.ts";
 import { preselectedModel } from "@/presentation/default-model.ts";
 import {
@@ -132,15 +132,16 @@ export function NewAgentSessionPage({
   const base = cutFrom ?? checkedOut ?? "";
   const inWorktree = alwaysWorktree || chosenWorktree;
 
-  const { catalogue: models, loading: modelsLoading, problem: modelsProblem, refresh: refreshModels } = useModelCatalogue();
-  const backendModels = models?.find((entry) => entry.backend === backend);
-  const modelChoices = useMemo(() => backendModelChoices(models ?? []), [models]);
+  const { catalogue: models, refresh: refreshModels } = useBackendModels(config.backends);
+  const backendModels = models.find((entry) => entry.backend === backend);
+  const modelsLoading = !backendModels && config.backends.includes(backend);
+  const modelChoices = useMemo(() => backendModelChoices(models), [models]);
   const model =
     backendModels?.models.find((candidate) => candidate.id === chosenModel) ??
     preselectedModel(models, config.providers?.defaults, backend);
   const discoveryProblem = modelsLoading
     ? "Checking model capabilities before starting agent work…"
-    : modelsProblem ?? backendModels?.problem
+    : backendModels?.problem
       ?? (!backendModels ? `Model capabilities for ${backend || "this backend"} are unavailable.`
         : !model ? `No confirmed model is available for ${backend}.` : undefined);
   const savedDefaultEffort = config.providers?.efforts?.[backend];
@@ -479,7 +480,7 @@ export function NewAgentSessionPage({
                     <TooltipContent className="max-w-sm [overflow-wrap:anywhere]">{problem.detail}</TooltipContent>
                   </Tooltip>
                   {!modelsLoading && discoveryProblem ? (
-                    <Button size="sm" variant="ghost" onClick={() => void refreshModels()}>Check again</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void refreshModels(backend)}>Check again</Button>
                   ) : null}
                 </div>
               ) : null}

@@ -97,8 +97,9 @@ describe("New Agent Session tabs integration", () => {
   };
   const ui = new Proxy({}, { get: (_target, key) => String(key) });
   const project = { path: "/project", name: "Project" };
+  let catalogue: any[] = [];
   const config = {
-    backends: ["claude"],
+    backends: ["claude", "pi"],
     git: false,
     mcp: [],
     projectCandidates: [],
@@ -115,9 +116,9 @@ describe("New Agent Session tabs integration", () => {
       if (name === "@/branches.ts") return { useBranches: () => ({ load() {}, list: { repository: false } }) };
       if (name === "@/drafts.ts") return { NEW_AGENT_SESSION_DRAFT: "new", DraftStash: undefined };
       if (name === "@/host.tsx") return { useHost: () => ({ config, refresh: () => Promise.resolve() }) };
-      if (name === "@/models.ts") return { useModelCatalogue: () => ({ catalogue: undefined }) };
+      if (name === "@/models.ts") return { useBackendModels: () => ({ catalogue }) };
       if (name === "@/skills.ts") return { useScopeSkills: () => async () => [] };
-      if (name === "@/presentation/default-model.ts") return { preselectedModel: () => undefined };
+      if (name === "@/presentation/default-model.ts") return { preselectedModel: (listings: any[], _defaults: unknown, backend: string) => listings.find((entry) => entry.backend === backend)?.models[0] };
       if (name === "@client/model-choices.ts") return { backendModelChoices: () => [] };
       if (name === "@/presentation/new-agent-session.ts") {
         return {
@@ -173,5 +174,16 @@ describe("New Agent Session tabs integration", () => {
 
     find(workflow, "Tabs").props.onValueChange("invalid");
     assert.equal(find(render(), "Tabs").props.value, "workflow");
+  });
+
+  it("waits only for the models of the chosen backend", () => {
+    const unavailable = () => find(render(), "Composer").props.unavailable;
+    const pi = { backend: "pi", models: [{ id: "gpt" }] };
+    catalogue = [pi];
+    assert.equal(unavailable(), "Checking models…");
+    catalogue = [{ backend: "claude", models: [{ id: "opus" }] }];
+    assert.equal(unavailable(), undefined);
+    catalogue = [{ backend: "claude", models: [], problem: "not logged in" }, pi];
+    assert.equal(unavailable(), "Models unavailable");
   });
 });

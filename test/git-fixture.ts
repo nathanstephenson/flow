@@ -1,6 +1,9 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+import type { SessionHost } from "../src/daemon/host.ts";
 
 /**
  * Real repositories for the tests that need one.
@@ -55,4 +58,26 @@ export function githubRemote(parent: string, repo: string): string {
   process.env.GIT_SSH_VARIANT = "ssh";
   git(repo, "remote", "add", "origin", "git@github.com:test/repo.git");
   return bare;
+}
+
+/** The branch read that create and Revive start without awaiting. */
+export async function branchRead(host: SessionHost, id: string): Promise<string> {
+  const deadline = performance.now() + 5_000;
+  for (;;) {
+    const branch = host.list().find((entry) => entry.id === id)?.branch;
+    if (branch) return branch.name;
+    assert.ok(performance.now() < deadline, "the branch was never read");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** Make every git process the host starts wait until `release`. */
+export function holdGit(parent: string): { release: () => void } {
+  const bin = mkdtempSync(join(parent, "held-git-"));
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nwhile [ ! -e '${bin}/released' ]; do sleep 0.02; done\nexec '${real}' "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  return { release: () => { process.env.PATH = path; writeFileSync(join(bin, "released"), ""); } };
 }
