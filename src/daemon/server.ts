@@ -577,7 +577,7 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
    */
   if (request.method === "GET" && url.pathname === "/api/models") {
     const scope = options.config?.projectRoot() ?? options.scope ?? process.cwd();
-    send(response, 200, await options.host.models(scope, url.searchParams.get("refresh") === "1"));
+    send(response, 200, await options.host.models(scope, url.searchParams.get("refresh") === "1", url.searchParams.get("backend") ?? undefined));
     return;
   }
 

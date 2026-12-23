@@ -864,8 +864,8 @@ export class SessionHost {
    * spawn one probe between them rather than one each.
    */
   async models(scope: string, refresh = false, backendName?: string): Promise<BackendModels[]> {
-    if (refresh) this.modelProbes.clear();
     const backends = backendName === undefined ? [...this.backends.values()] : [this.backendFor(backendName)];
+    if (refresh) for (const backend of backends) this.modelProbes.delete(backend.name);
     const probes = backends.map((backend) => {
       const key = backend.name === "claude" || backend.name === "pi" ? this.backendRuntime(backend.name)?.key : undefined;
       if (this.probeKeys.has(backend.name) && this.probeKeys.get(backend.name) !== key) this.resetBackend(backend.name);
@@ -1402,7 +1402,7 @@ export class SessionHost {
     this.flushBuffered(record);
     if (cut?.warning) record.log.append({ type: "notice", level: "warn", text: cut.warning });
     // After session_started, never before: the transcript has to open with it (see `buffered`).
-    await this.refreshBranch(record);
+    void this.refreshBranch(record, session).catch(() => {});
     /*
      * Somebody who has just made an Agent Session is about to type into it, and naming what they
      * type means booting a Summary Model session that takes the better part of a minute. Started
@@ -1726,7 +1726,7 @@ export class SessionHost {
     record.log.append({ type: "revived", fromSeq, scope: record.scope });
     this.flushBuffered(record);
     // A Dormant Agent Session may have sat for a week while its Scope was moved by hand.
-    await this.refreshBranch(record);
+    void this.refreshBranch(record, session).catch(() => {});
     // Workflow input never Revives a Dormant parent by itself. Once a human explicitly Revives it,
     // resume the retained relay queue without requiring another Workflow event.
     if (this.workflowInputs.has(record.id)) this.queueWorkflowDrain(record.id);
@@ -2381,7 +2381,7 @@ export class SessionHost {
    * a stale claim a reader trusts. Never polled, which is why `SessionSummary.branch` is documented
    * as the last branch observed rather than a live one.
    */
-  private async refreshBranch(record: SessionRecord): Promise<void> {
+  private async refreshBranch(record: SessionRecord, session?: BackendSession): Promise<void> {
     if (!isRepository(record.scope)) return;
     const generation = (record.branchGeneration += 1);
     const [found] = await Promise.all([head(record.scope), this.gitStates.refresh(record.scope)]);
@@ -2391,6 +2391,7 @@ export class SessionHost {
     // Something newer has been learned or done while this was in flight, so this answer is already
     // history. Dropping it is the whole point of the generation.
     if (record.branchGeneration !== generation) return;
+    if (session && record.session !== session) return;
     this.announceBranch(record, found.value);
   }
 

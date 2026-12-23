@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { BackendModels } from "../../src/protocol/events.ts";
 import { authenticatedFetch } from "@/authentication.ts";
@@ -50,4 +50,36 @@ export function useModelCatalogue(): {
   }, []);
 
   return { catalogue, loading, problem, refresh: () => load(true) };
+}
+
+export function useBackendModels(backends: readonly string[]): {
+  catalogue: BackendModels[];
+  refresh: (backend: string) => Promise<void>;
+} {
+  const [listings, setListings] = useState<Record<string, BackendModels | undefined>>({});
+
+  const load = async (backend: string, refresh: boolean): Promise<void> => {
+    setListings((current) => ({ ...current, [backend]: undefined }));
+    const listing = await fetchBackendModels(backend, refresh);
+    setListings((current) => ({ ...current, [backend]: listing }));
+  };
+
+  useEffect(() => {
+    for (const backend of backends) void load(backend, false);
+  }, [backends.join("\n")]);
+
+  const catalogue = useMemo(() => backends.flatMap((backend) => listings[backend] ?? []), [backends.join("\n"), listings]);
+  return { catalogue, refresh: (backend) => load(backend, true) };
+}
+
+async function fetchBackendModels(backend: string, refresh: boolean): Promise<BackendModels> {
+  const failure = (problem: string): BackendModels => ({ backend, models: [], problem });
+  try {
+    const response = await authenticatedFetch(`/api/models?backend=${encodeURIComponent(backend)}${refresh ? "&refresh=1" : ""}`);
+    if (!response.ok) return failure(`Model capability discovery failed (${response.status}).`);
+    const [listing] = (await response.json()) as BackendModels[];
+    return listing ?? failure(`${backend} did not answer.`);
+  } catch {
+    return failure("Could not reach the Session Host to confirm model Effort support.");
+  }
 }

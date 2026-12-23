@@ -15,7 +15,7 @@ import type { LoggedEvent } from "../src/protocol/events.ts";
 import type { BackendModels } from "../src/protocol/events.ts";
 import type { BranchList } from "../src/protocol/git.ts";
 import type { SessionSummary } from "../src/protocol/commands.ts";
-import { repository } from "./git-fixture.ts";
+import { branchRead, repository } from "./git-fixture.ts";
 
 describe("Session Host transport", () => {
   let root: string;
@@ -180,6 +180,12 @@ describe("Session Host transport", () => {
       assert.equal(listing[0]?.problem, undefined);
     });
 
+    it("answers for one backend without waiting for another", async () => {
+      host.registerBackend({ name: "slow", create: () => new Promise(() => {}) });
+      const listing = (await (await get("/api/models?backend=fake")).json()) as BackendModels[];
+      assert.deepEqual(listing.map((entry) => entry.backend), ["fake"]);
+    });
+
     // Not a 404, for the reason /api/branches answers 200 for a directory that is not a
     // repository: naming the state is what turns the picker into a text field rather than into an
     // empty list nobody can explain.
@@ -298,7 +304,7 @@ describe("Session Host transport", () => {
 
     it("carries the branch on the session list, so the rail can name it", async () => {
       const repo = repository(root, "listed");
-      await host.create({ scope: repo, backend: "fake" });
+      await branchRead(host, await host.create({ scope: repo, backend: "fake" }));
 
       const sessions = (await (await get("/api/sessions")).json()) as SessionSummary[];
       assert.deepEqual(sessions[0]?.branch, { name: "main" });

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { encodeFrame, frameDecoder } from "./frames.ts";
+import { existsSync } from "node:fs";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
 
@@ -21,9 +22,15 @@ export type WorkerLaunchOptions = {
 
 const sdkShadowWarning = /^\(node:\d+\) \[CLAUDE_SDK_CAN_USE_TOOL_SHADOWED\].*\n(?:\(Use `node --trace-warnings .*\n)?/gm;
 
+export function workerEntry(launcher: string): string {
+  if (launcher.endsWith(".ts")) return fileURLToPath(new URL("./entry.ts", launcher));
+  const bundle = fileURLToPath(new URL("../../../build/backend-worker.mjs", launcher));
+  return existsSync(bundle) ? bundle : fileURLToPath(new URL("./entry.js", launcher));
+}
+
 export function workerCommand(options: WorkerLaunchOptions = {}): { command: string; args: string[] } {
   const source = import.meta.url.endsWith(".ts");
-  const entry = options.entry ?? fileURLToPath(new URL(source ? "./entry.ts" : "./entry.js", import.meta.url));
+  const entry = options.entry ?? workerEntry(import.meta.url);
   const args = options.args ?? (isSea() && !options.entry
     ? ["--flow-backend-worker"]
     : [...(options.execArgv ?? (source ? ["--experimental-strip-types"] : [])), entry]);

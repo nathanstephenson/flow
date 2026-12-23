@@ -3,7 +3,7 @@ import { describe, it, beforeEach, mock } from "node:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, githubRemote, repository } from "./git-fixture.ts";
+import { branchRead, git, githubRemote, repository } from "./git-fixture.ts";
 
 import { FakeBackend } from "../src/backend/fake/index.ts";
 import { CommandRefused, SessionHost } from "../src/daemon/host.ts";
@@ -1775,6 +1775,7 @@ describe("SessionHost Git State", () => {
     const first = await host.create({ scope, backend: "fake" });
     const second = await host.create({ scope, backend: "fake" });
     const git = (id: string) => host.list().find(session => session.id === id)?.git;
+    await Promise.all([branchRead(host, first), branchRead(host, second)]);
     const cleanup = async () => { await host.shutdown(); rmSync(root, { recursive: true, force: true }); };
     return { scope, backend, host, first, second, git, cleanup };
   }
