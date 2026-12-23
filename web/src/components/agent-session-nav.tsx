@@ -9,7 +9,7 @@ import { projectName } from "@client/project-name.ts";
 import { canSettle, railGroupLabel, working } from "@client/status.ts";
 import { collapsible, type CollapsibleRailSection, type RailSection } from "@/presentation/rail-sections.ts";
 import { failingPullRequests } from "@/presentation/rail-badges.ts";
-import { railTrees, type RailTree, type RailTreeRow } from "@/presentation/session-tree.ts";
+import { childDots, railTrees, type RailTree, type RailTreeRow } from "@/presentation/session-tree.ts";
 import { activityStatusText } from "@/presentation/activity.ts";
 import { BackendIcon } from "@/components/backend-icon.tsx";
 import { PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
@@ -337,6 +337,7 @@ function AgentSessionRow({
   const isWorking = working({ ...summary, status });
   const statusAccent = status === "running" || status === "awaiting" || (status === "idle" && isWorking);
   const isParent = childSessions.length > 0;
+  const dots = childDots(childSessions);
   const showPin = canSettle(status) && depth === 0;
   const { isMobile } = useSidebar();
 
@@ -413,10 +414,14 @@ function AgentSessionRow({
             <ScopeParts summary={summary} />
             {isParent ? (
               <span className="ml-auto flex shrink-0 items-center gap-0.5">
-                {childSessions.map((child) => (
+                {dots.shown.map((child) => (
                   <StatusDot key={child.id} status={child.status} working={working(child)} className="size-1.5" />
                 ))}
-                {open ? null : <span className="ml-0.5 tabular-nums">{childSessions.length}</span>}
+                {open ? (
+                  dots.hidden > 0 && <span className="ml-0.5 tabular-nums">+{dots.hidden}</span>
+                ) : (
+                  <span className="ml-0.5 tabular-nums">{childSessions.length}</span>
+                )}
               </span>
             ) : null}
           </span>

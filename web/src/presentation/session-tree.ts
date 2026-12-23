@@ -1,5 +1,5 @@
-import type { SessionSummary } from "../../../src/protocol/commands.ts";
-import { railGroup } from "../../../src/client/status.ts";
+import type { SessionStatus, SessionSummary } from "../../../src/protocol/commands.ts";
+import { railGroup, working } from "../../../src/client/status.ts";
 import type { SessionTree } from "../../../src/daemon/session-tree.ts";
 import { RAIL_SECTIONS, railSection, type RailSection } from "./rail-sections.ts";
 
@@ -47,6 +47,15 @@ export function railTrees(
     const trees = roots.filter((root) => sectionOf(root) === section);
     return { section, sessions: trees.flatMap(membersOf), rows: trees.flatMap((root) => rowsOf(root, 0)) };
   }).filter(({ rows }) => rows.length > 0);
+}
+
+const MAX_CHILD_DOTS = 5;
+const DOT_ORDER: readonly SessionStatus[] = ["awaiting", "running", "idle"];
+
+export function childDots(children: readonly SessionSummary[]): { shown: SessionSummary[]; hidden: number } {
+  const rank = (child: SessionSummary) => DOT_ORDER.indexOf(working(child) ? "running" : child.status);
+  const live = children.filter((child) => rank(child) >= 0).sort((a, b) => rank(a) - rank(b));
+  return { shown: live.slice(0, MAX_CHILD_DOTS), hidden: Math.max(0, live.length - MAX_CHILD_DOTS) };
 }
 
 export function sessionTree(sessions: readonly SessionSummary[]): SessionTree {
