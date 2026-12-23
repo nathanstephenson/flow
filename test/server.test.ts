@@ -363,6 +363,45 @@ describe("Session Host transport", () => {
     assert.equal(sessions[0]?.id, sessionId);
   });
 
+  it("answers an unchanged session list with 304, and a changed one in full", async () => {
+    await client.command({ type: "create", scope: "/tmp/scope", backend: "fake" });
+    const headers = { authorization: `Bearer ${token}`, "accept-encoding": "identity" };
+    const first = await fetch(`${running.url}/api/sessions`, { headers });
+    const etag = first.headers.get("etag")!;
+    assert.equal(first.headers.get("content-encoding"), null);
+    assert.equal(first.headers.get("cache-control"), "no-store");
+
+    const unchanged = await fetch(`${running.url}/api/sessions`, { headers: { ...headers, "if-none-match": etag } });
+    assert.equal(unchanged.status, 304);
+    assert.equal(await unchanged.text(), "");
+
+    await client.command({ type: "create", scope: "/tmp/scope", backend: "fake" });
+    const changed = await fetch(`${running.url}/api/sessions`, { headers: { ...headers, "if-none-match": etag } });
+    assert.equal(changed.status, 200);
+    assert.notEqual(changed.headers.get("etag"), etag);
+    assert.equal(((await changed.json()) as SessionSummary[]).length, 2);
+  });
+
+  it("gzips the session list for a client that accepts it", async () => {
+    await client.command({ type: "create", scope: "/tmp/scope", backend: "fake" });
+    const response = await fetch(`${running.url}/api/sessions`, {
+      headers: { authorization: `Bearer ${token}`, "accept-encoding": "gzip" },
+    });
+    assert.equal(response.headers.get("content-encoding"), "gzip");
+    assert.deepEqual(await response.json(), host.list());
+  });
+
+  it("hands a client the same array until the session list changes", async () => {
+    const id = await client.command<string>({ type: "create", scope: "/tmp/scope", backend: "fake" });
+    const first = await client.listSessions();
+    assert.equal(await client.listSessions(), first);
+
+    await client.command({ type: "settle", sessionId: id });
+    const settled = await client.listSessions();
+    assert.notEqual(settled, first);
+    assert.equal(settled[0]?.status, "settled");
+  });
+
   it("streams new Attention raises", async () => {
     const sessionId = await client.command<string>({ type: "create", scope: "/tmp/scope", backend: "fake" });
     const controller = new AbortController();

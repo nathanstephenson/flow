@@ -9,6 +9,7 @@ import type { PresentationPage, PresentationSnapshot, PresentationUpdate } from 
  */
 export type Connection = {
   command<T = unknown>(command: Command): Promise<T>;
+  /** The same array as the last call while the Session Host reports the list unchanged. */
   listSessions(): Promise<SessionSummary[]>;
   /**
    * What a Scope could be switched to, or have a worktree cut from.
@@ -87,6 +88,7 @@ export function connect(options: { url: string; token?: string | undefined; auth
     ? { authorization: `Bearer ${options.token}` }
     : {};
   const credentials = options.token ? {} : { credentials: "same-origin" as const };
+  let listed: { etag: string; sessions: SessionSummary[] } | undefined;
 
   return {
     async command<T>(command: Command): Promise<T> {
@@ -101,9 +103,17 @@ export function connect(options: { url: string; token?: string | undefined; auth
     },
 
     async listSessions(): Promise<SessionSummary[]> {
-      const response = await fetch(`${options.url}/api/sessions`, { headers, ...credentials });
+      const held = listed;
+      const response = await fetch(`${options.url}/api/sessions`, {
+        headers: held ? { ...headers, "if-none-match": held.etag } : headers,
+        ...credentials,
+      });
+      if (held && response.status === 304) return held.sessions;
       await requireOk(response, options.token, options.authenticationRequired);
-      return (await response.json()) as SessionSummary[];
+      const sessions = (await response.json()) as SessionSummary[];
+      const etag = response.headers.get("etag");
+      listed = etag ? { etag, sessions } : undefined;
+      return sessions;
     },
 
     async branches(scope: string): Promise<BranchList> {
