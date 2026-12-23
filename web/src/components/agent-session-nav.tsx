@@ -1,4 +1,4 @@
-import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Pin, PinOff, Plus, Settings } from "lucide-react";
+import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Plus, Settings } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { SessionStatus, SessionSummary } from "../../../src/protocol/commands.ts";
@@ -371,7 +371,7 @@ function AgentSessionRow({
           // The keyboard-only focus outline lives inside the face, clear of the status edge.
           // The retained cursor controls tab order, not decoration outside the rail.
           "agent-session-row h-auto items-start overflow-clip rounded-lg py-1.5 pr-8",
-          showPin ? "min-h-20" : canSettle(status) && "min-h-15",
+          canSettle(status) && "min-h-13",
         )}
       >
         {selected ? <SelectedSmoke /> : null}
@@ -441,52 +441,11 @@ function AgentSessionRow({
         </span>
       </SidebarMenuButton>
 
-      {/*
-       * An icon rather than the word, because 48px of a 16rem rail spent on a control that is
-       * usually invisible came straight out of the Agent Session's title. The tooltip carries the
-       * domain term, which the icon cannot.
-       *
-       * `showOnHover` is upstream's own reveal — opacity on hover or focus-within — rather than the
-       * `visibility` this used to hand-roll. Two gains beyond the shorter class list: nothing can
-       * reflow, because the action is positioned over the row rather than in it; and an element at
-       * `opacity: 0` stays focusable, where a `visibility: hidden` one does not, so ArrowRight can
-       * reach Pin and Settle without hovering the row first.
-       *
-       * No placeholder when the row cannot be Settled: the button reserves its `pr-8` regardless, so
-       * there is nothing left for an absent action to move.
-       */}
-      {showPin ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <SidebarMenuAction
-                className="group/pin agent-session-pin"
-                showOnHover={!pinned}
-                aria-pressed={pinned}
-                tabIndex={tabIndex}
-                onClick={() => onPinnedChange(summary.id, !pinned)}
-              />
-            }
-          >
-            {pinned ? (
-              <>
-                <Pin aria-hidden className="fill-current group-hover/pin:hidden" />
-                <PinOff aria-hidden className="hidden group-hover/pin:block" />
-              </>
-            ) : (
-              <Pin aria-hidden />
-            )}
-            <span className="sr-only">{pinned ? "Unpin" : "Pin"}</span>
-          </TooltipTrigger>
-          <TooltipContent side="right">{pinned ? "Unpin" : "Pin"}</TooltipContent>
-        </Tooltip>
-      ) : null}
-
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <SidebarMenuAction
-              className={cn("agent-session-more", showPin && "top-1/2! -translate-y-1/2")}
+              className="agent-session-more top-1.5!"
               showOnHover
               tabIndex={tabIndex}
               aria-label="More actions"
@@ -496,6 +455,9 @@ function AgentSessionRow({
           <MoreHorizontal aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="min-w-56">
+          {showPin ? (
+            <DropdownMenuItem onClick={() => onPinnedChange(summary.id, !pinned)}>{pinned ? "Unpin" : "Pin"}</DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onClick={() => onMoveUnder(summary.id)}>Move under…</DropdownMenuItem>
           {summary.parentId === undefined ? null : (
             <DropdownMenuItem onClick={() => onRemoveFromParent(summary.id)}>Remove from parent</DropdownMenuItem>
@@ -511,7 +473,7 @@ function AgentSessionRow({
           <TooltipTrigger
             render={
               <SidebarMenuAction
-                className="agent-session-settle top-auto! bottom-2.5"
+                className="agent-session-settle top-auto! bottom-1.5"
                 showOnHover
                 // `top-auto!` beats upstream's `peer-data-[size=lg]/menu-button:top-2.5` on specificity.
                 tabIndex={tabIndex}
