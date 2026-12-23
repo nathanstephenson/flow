@@ -164,11 +164,11 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
        * Left/Right are the rail's own: they reach the row's own action without leaving the row, and
        * they are the only keys this component handles — everything vertical is resolved centrally
        * so there is one cursor rather than two.
-       * The 4px top inset, menu inset and row padding align the first title with the pane header.
+       * The header's 4px bottom inset, menu inset and row padding align the first title with the pane header.
        */}
       <SidebarContent
         ref={list}
-        className="transcript-scroller gap-0 overflow-y-auto pt-1"
+        className="transcript-scroller gap-0 overflow-y-auto"
         onKeyDown={moveWithinRow}
         onFocusCapture={(event) => {
           rowHasFocus.current = event.target.closest('[data-sidebar="menu-item"]') !== null;
@@ -533,7 +533,7 @@ function sectionLabel(section: RailSection, sessions: SessionSummary[]): string 
   return sessions.some((summary) => summary.status === "ended") ? "Settled / Ended" : "Settled";
 }
 
-const STICKY_LABEL = "sticky top-0 z-10 bg-sidebar text-muted-foreground";
+const STICKY_LABEL = "sticky top-0 z-10 rounded-none bg-sidebar text-muted-foreground";
 
 /**
  * A native `<details>` for the toggle, keyboard-accessible for free, wearing `SidebarGroupLabel` on its `<summary>`, which is upstream shadcn's own
@@ -574,7 +574,7 @@ function CollapsibleGroup({
 
 function RailHeader({ onFind, onNew }: { onFind: () => void; onNew: () => void }) {
   return (
-    <SidebarHeader className="flex-row items-center gap-1 pb-0">
+    <SidebarHeader className="flex-row items-center gap-1 pb-1">
       <Tooltip>
         <TooltipTrigger
           render={<Button variant="outline" size="sm" className="flex-1 justify-start text-muted-foreground" onClick={onFind} />}
