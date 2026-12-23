@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Textarea } from "@/components/ui/textarea.tsx";
+import { Clamp } from "@/components/clamp.tsx";
 import { ChangedFiles } from "@/components/changed-files.tsx";
 import { LineDecorationsProvider, NumberedDiff, type LineDecorations } from "@/components/numbered-diff.tsx";
 import { PullRequestIcon } from "@/components/pull-request-indicators.tsx";
@@ -373,14 +374,21 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
         : row(<Bookmark className="text-diff-added" />, <>Tour current at <span className="font-mono">{tour.head.slice(0, 7)}</span></>, show);
     };
 
-    const summaryBox = (
+    const summaryBox = !open ? (
+      <section aria-label="Merge summary" className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
+        <PullRequestIcon indicator={state} className="size-3.5" />
+        <span className="font-medium">{state.label}</span>
+        {pr.state === "MERGED" ? <span className="min-w-0 truncate text-muted-foreground" title={pr.baseRefName}>into {pr.baseRefName}</span> : null}
+        {pr.closedAt ? <time className="ml-auto shrink-0 text-muted-foreground tabular-nums" dateTime={pr.closedAt} title={new Date(pr.closedAt).toLocaleString()}>{relativeTime(pr.closedAt)}</time> : null}
+      </section>
+    ) : (
       <section aria-label="Merge summary" className="rounded-lg border bg-card text-xs">
         <Accordion value={summaryOpen} onValueChange={setSummaryOpen}>
           <AccordionItem value="summary">
             <AccordionTrigger className="gap-2 px-3 py-2">
               <span className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="font-medium">{!open ? state.label : blockers ? `${blockers} blocking` : "Ready to merge"}</span>
-                {summaryOpen.length || !open ? null : (
+                <span className="font-medium">{blockers ? `${blockers} blocking` : "Ready to merge"}</span>
+                {summaryOpen.length ? null : (
                   <span className="flex items-center gap-2 font-normal">
                     {failed ? <span className="flex items-center gap-0.5 text-destructive"><X aria-hidden className="size-3.5" />{failed}</span> : null}
                     {changesRequested ? <AlertCircle aria-label="Changes requested" className="size-3.5 text-status-active" /> : null}
@@ -402,33 +410,31 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
               {below && !below.isMerged ? row(<Layers className="text-status-active" />, `${below.pr ? `#${below.pr.number}` : below.name} below in the stack is not merged`) : null}
               <div className="my-1 border-t" />
               {tourRow()}
-              {mergeReason && open ? <p className="pt-1 text-muted-foreground">{mergeReason}</p> : null}
+              {mergeReason ? <p className="pt-1 text-muted-foreground">{mergeReason}</p> : null}
             </AccordionContent>
           </AccordionItem>
         </Accordion>
-        {open ? (
-          <div className="flex items-center gap-2 border-t px-3 py-2">
-            <div className="flex">
-              <Button size="sm" className="rounded-r-none" disabled={locked || !!confirm || !!mergeReason || !chosen} onClick={() => setConfirm({ action: "merge", input: { ...actionInput, method: chosen! } })}>{chosen ? methodLabels[chosen] : "Merge"}</Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button size="sm" className="rounded-l-none border-l border-primary-foreground/20 px-1.5" disabled={locked || !!mergeReason || pr.mergeMethods.length < 2} aria-label="Merge method"><ChevronDown aria-hidden /></Button>} />
-                <DropdownMenuContent className="min-w-44">
-                  {pr.mergeMethods.map(value => <DropdownMenuItem key={value} onClick={() => setMethod(value)}>{methodLabels[value]}</DropdownMenuItem>)}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-            <span className="flex-1" />
+        <div className="flex items-center gap-2 border-t px-3 py-2">
+          <div className="flex">
+            <Button size="sm" className="rounded-r-none" disabled={locked || !!confirm || !!mergeReason || !chosen} onClick={() => setConfirm({ action: "merge", input: { ...actionInput, method: chosen! } })}>{chosen ? methodLabels[chosen] : "Merge"}</Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More pull request actions" disabled={locked}><MoreHorizontal aria-hidden /></Button>} />
-              <DropdownMenuContent className="min-w-48">
-                <DropdownMenuItem disabled={!!edit} onClick={() => setEdit({ pr: ref, title: pr.title, body: pr.body })}>Edit title and body</DropdownMenuItem>
-                {target.project === undefined ? <DropdownMenuItem disabled={!!confirm} onClick={() => setConfirm({ action: "rebase", input: actionInput })}>Rebase locally</DropdownMenuItem> : null}
-                <DropdownMenuItem onClick={() => void write({ type: "set_pull_request_draft", ...target, input: { pr: ref, draft: !pr.isDraft } }, pr.isDraft ? "Marked ready for review." : "Converted to draft.")}>{pr.isDraft ? "Ready for review" : "Convert to draft"}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { const href = safePullRequestUrl(pr.url); if (href) window.open(href, "_blank", "noreferrer"); }}>Open on GitHub</DropdownMenuItem>
+              <DropdownMenuTrigger render={<Button size="sm" className="rounded-l-none border-l border-primary-foreground/20 px-1.5" disabled={locked || !!mergeReason || pr.mergeMethods.length < 2} aria-label="Merge method"><ChevronDown aria-hidden /></Button>} />
+              <DropdownMenuContent className="min-w-44">
+                {pr.mergeMethods.map(value => <DropdownMenuItem key={value} onClick={() => setMethod(value)}>{methodLabels[value]}</DropdownMenuItem>)}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-        ) : null}
+          <span className="flex-1" />
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More pull request actions" disabled={locked}><MoreHorizontal aria-hidden /></Button>} />
+            <DropdownMenuContent className="min-w-48">
+              <DropdownMenuItem disabled={!!edit} onClick={() => setEdit({ pr: ref, title: pr.title, body: pr.body })}>Edit title and body</DropdownMenuItem>
+              {target.project === undefined ? <DropdownMenuItem disabled={!!confirm} onClick={() => setConfirm({ action: "rebase", input: actionInput })}>Rebase locally</DropdownMenuItem> : null}
+              <DropdownMenuItem onClick={() => void write({ type: "set_pull_request_draft", ...target, input: { pr: ref, draft: !pr.isDraft } }, pr.isDraft ? "Marked ready for review." : "Converted to draft.")}>{pr.isDraft ? "Ready for review" : "Convert to draft"}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => { const href = safePullRequestUrl(pr.url); if (href) window.open(href, "_blank", "noreferrer"); }}>Open on GitHub</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </section>
     );
 
@@ -487,7 +493,7 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
               <Accordion defaultValue={["description"]}>
                 <AccordionItem value="description">
                   <AccordionTrigger className="px-3 py-2 text-xs font-normal text-muted-foreground"><span><strong className="text-foreground">{pr.author}</strong> opened this pull request</span></AccordionTrigger>
-                  <AccordionContent className="min-w-0 border-t px-3 pt-2">{pr.body ? markdown(pr.body) : <p className="text-muted-foreground">No description.</p>}</AccordionContent>
+                  <AccordionContent className="min-w-0 border-t px-3 pt-2">{pr.body ? <Clamp collapsed="max-h-40" more="Show more">{markdown(pr.body)}</Clamp> : <p className="text-muted-foreground">No description.</p>}</AccordionContent>
                 </AccordionItem>
               </Accordion>
             </section>

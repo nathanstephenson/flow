@@ -468,7 +468,7 @@ function findAll(element: any, type: string, matches: (element: Element) => bool
 const actionsUrl = (run: number, job: number) => `https://github.com/test/repo/actions/runs/${run}/job/${job}`;
 function prDetails(extra: Record<string, unknown> = {}) {
   return {
-    repo: "test/repo", id: "PR_one", number: 1, url: "https://github.com/test/repo/pull/1", title: "Change", body: "Body", state: "OPEN", isDraft: false, reviewDecision: null, updatedAt: "u0",
+    repo: "test/repo", id: "PR_one", number: 1, url: "https://github.com/test/repo/pull/1", title: "Change", body: "Body", state: "OPEN", isDraft: false, reviewDecision: null, updatedAt: "u0", closedAt: null,
     author: "user", headRefName: "feature", headRefOid: "a".repeat(40), baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", viewerCanComment: true, mergeMethods: ["SQUASH", "REBASE"],
     checks: [
       { name: "lint", status: "SUCCESS", url: actionsUrl(9, 1), runId: 9, jobId: 1 },
@@ -1719,4 +1719,25 @@ it("opens a thread's line in the Files tab", async () => {
   await load();
   findButton(find(render(), "AccordionItem", node => node.props.value === "T_open"), "View in Files").props.onClick();
   assert.equal(find(render(), "Tabs").props.value, "files");
+});
+
+it("shows one status line, with no readiness rows, for a pull request that is no longer open", async () => {
+  for (const [state, text] of [["MERGED", /^Mergedinto main/], ["CLOSED", /^Closed/]] as const) {
+    const { render, load } = prPane(prDetails({ state, mergeable: "CONFLICTING", closedAt: "2025-01-03T00:00:00Z" }));
+    await load();
+    const summary = find(render(), "section", node => node.props["aria-label"] === "Merge summary");
+    assert.match(textContent(summary), text);
+    assert.match(textContent(summary), /2025-01-03$/);
+    assert.doesNotMatch(textContent(summary), /conflict|passed|review/i);
+  }
+});
+
+it("counts the current pull request of the Stack from the trunk", () => {
+  const branches = ["bottom", "middle", "top"].map((name, index) => ({ name, isMerged: false, isQueued: false, needsRebase: false, pr: { number: index + 1, state: "OPEN" } }));
+  for (const [current, text] of [["bottom", "1 of 3"], ["top", "3 of 3"]] as const) {
+    const card = component("pull-request-stack", async () => undefined);
+    const tree = card.render("PullRequestStack", { view: { trunk: "main", currentBranch: current, branches: branches.map(branch => ({ ...branch, isCurrent: branch.name === current })) } });
+    const heading = find(tree, "AccordionTrigger").props.children.props.children[0];
+    assert.match(textContent(heading.type(heading.props)), new RegExp(text));
+  }
 });
