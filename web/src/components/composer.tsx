@@ -195,6 +195,7 @@ export function Composer({
   /** A Workflow relay borrows the input for free text without consuming the ordinary Draft. */
   const relayedDraft = useRef<Draft | undefined>(undefined);
   const relayedFor = useRef<string | undefined>(undefined);
+  const submittedFor = useRef<string | undefined>(undefined);
   // Invalidates asynchronous attachment work whenever the relay borrows or releases the composer.
   const attachmentEpoch = useRef(0);
   const [sending, setSending] = useState(false);
@@ -232,13 +233,18 @@ export function Composer({
   const askingRef = useRef(asking);
   askingRef.current = asking;
   const authorising = chrome.authorising;
+  const answered = submittedFor.current !== undefined && submittedFor.current !== asking?.askId;
+  if (answered) {
+    submittedFor.current = undefined;
+    setText("");
+  }
   // Existing parent Enquiries keep their established behaviour. A Workflow relay is different: it
   // can wake an otherwise idle parent while the human is drafting a normal message, and that Draft
   // must come back byte-for-byte after the relayed answer is submitted or canceled.
   if (asking?.context && relayedFor.current !== asking.askId) {
     // A coalesced terminal snapshot and next request can replace one relay with another in a single
     // render. Keep the original message Draft, not the answer text from the relay that just closed.
-    relayedDraft.current ??= { text, attachments };
+    relayedDraft.current ??= { text: answered ? "" : text, attachments };
     relayedFor.current = asking.askId;
     attachmentEpoch.current++;
     setText("");
@@ -468,12 +474,14 @@ export function Composer({
       if (isFinished(next, asking.questions)) {
         const answer = actions.answerEnquiry;
         if (!answer) return;
+        if (!asking.context) submittedFor.current = asking.askId;
         const accepted = await answerCurrentEnquiry(
           asking.askId,
           answersOf(next, asking.questions),
           answer,
           () => askingRef.current?.askId,
         );
+        submittedFor.current = undefined;
         if (!accepted) return;
       }
       setText("");

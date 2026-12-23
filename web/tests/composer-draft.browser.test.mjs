@@ -23,9 +23,11 @@ const bundle = await build({
       window.editorText = () => EditorView.findFromDOM(document.querySelector('.cm-editor')).state.doc.toString();
       const actions = {
         send: async (text) => { window.sent.push(text); return {}; }, abort: async () => {},
+        answerEnquiry: async (askId, answers) => { window.answered.push(answers); return window.settle(); },
         listSkills: async () => [], setModel() {}, setEffort() {},
       };
       window.sent = [];
+      window.answered = [];
       function Harness() {
         const [status, setStatus] = useState('idle');
         const [asking, setAsking] = useState();
@@ -154,6 +156,41 @@ for (const browserName of browsers) describe(`${browserName}: Composer Add to Dr
     assert.equal(await text(), "mine");
     await page.evaluate(() => window.setMounted(false));
     assert.equal(await page.evaluate(() => window.readDraft()), "mine");
+  });
+
+  const answerWith = async (settle) => {
+    await page.evaluate(settle);
+    await page.evaluate(relay => window.setAsking({ ...relay, askId: "own", context: undefined }), relay);
+    await input().click();
+    await page.keyboard.type("my answer");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(100);
+    assert.deepEqual(await page.evaluate(() => window.answered), [[["my answer"]]]);
+  };
+
+  it("clears a typed Answer when the Enquiry closes before the command returns", async () => {
+    await answerWith(() => { window.settle = async () => { window.setAsking(undefined); return true; }; });
+    assert.equal(await text(), "");
+  });
+
+  it("clears a typed Answer when the command returns before the Enquiry closes", async () => {
+    await answerWith(() => { window.settle = async () => true; });
+    await page.evaluate(() => window.setAsking(undefined));
+    assert.equal(await text(), "");
+  });
+
+  it("keeps a typed Answer that was refused", async () => {
+    await answerWith(() => { window.settle = async () => false; });
+    assert.equal(await text(), "my answer");
+    await page.evaluate(() => window.setAsking(undefined));
+    assert.equal(await text(), "my answer");
+  });
+
+  it("does not hold a sent Answer as the Draft when a Workflow relay follows it", async () => {
+    await page.evaluate(relay => { window.relay = relay; }, relay);
+    await answerWith(() => { window.settle = async () => { window.setAsking(window.relay); return true; }; });
+    await page.evaluate(() => window.setAsking(undefined));
+    assert.equal(await text(), "");
   });
 
   it("does not append to the composer of an ended Agent Session", async () => {
