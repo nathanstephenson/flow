@@ -9,7 +9,7 @@ type Props = {
   review: StackReview | undefined;
   disabled: boolean;
   onCancel: () => void;
-  onConfirm: (choice: { method?: MergeMethod; settle: boolean }) => void;
+  onConfirm: (choice: { method?: MergeMethod; settle?: true }) => void;
 };
 
 export function StackConfirm({ review, disabled, onCancel, onConfirm }: Props) {
@@ -23,7 +23,7 @@ export function StackConfirm({ review, disabled, onCancel, onConfirm }: Props) {
   const methods = shown.mergeMethods ?? [];
   const method = chosen && methods.includes(chosen) ? chosen : methods[0];
   const unavailable = disabled || !review || (merge && !method);
-  const confirm = (settle: boolean) => onConfirm({ ...(merge && method ? { method } : {}), settle });
+  const confirm = (settle?: true) => onConfirm({ ...(merge && method ? { method } : {}), ...(settle ? { settle } : {}) });
   return (
     <AlertDialog open={Boolean(review)} onOpenChange={open => { if (!open) onCancel(); }}>
       <AlertDialogContent>
@@ -50,7 +50,7 @@ export function StackConfirm({ review, disabled, onCancel, onConfirm }: Props) {
         <AlertDialogFooter className="flex-col">
           {merge ? <AlertDialogAction disabled={unavailable} onClick={() => confirm(true)}>Merge and settle</AlertDialogAction> : null}
           <AlertDialogCancel className="order-last">Cancel</AlertDialogCancel>
-          <AlertDialogAction disabled={unavailable} onClick={() => confirm(false)}>{merge ? method ? methodLabels[method] : "Merge" : shown.action === "submit" ? "Submit" : "Sync"}</AlertDialogAction>
+          <AlertDialogAction disabled={unavailable} onClick={() => confirm()}>{merge ? method ? methodLabels[method] : "Merge" : shown.action === "submit" ? "Submit" : "Sync"}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

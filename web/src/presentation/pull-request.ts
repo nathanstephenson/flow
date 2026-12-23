@@ -186,12 +186,6 @@ export function threadContext(diffHunk: string, count = 4): DiffHunk[] {
 export const tourStale = (view: TourView | undefined, head: string): boolean => view?.state === "done" && view.head !== head;
 
 /** Every branch of the Stack can merge: each open one has an open, ready pull request whose checks do not fail or wait. */
-export const stackNotSettled = "The stack is not fully merged yet, so the Agent Session was not settled. Settle it when the merge finishes.";
-
-export function stackMerged(view: StackView | undefined): boolean {
-  return Boolean(view?.branches.every(branch => branch.isMerged));
-}
-
 export function stackMergeable(view: StackView): boolean {
   return !stackMergeBlock(view) && view.branches.every(branch => branch.isMerged || !branch.pr?.checks || branch.pr.checks === "passing" || branch.pr.checks === "none");
 }

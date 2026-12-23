@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { StackBranches } from "@/components/pull-request-stack.tsx";
 import { StackConfirm } from "@/components/stack-confirm.tsx";
 import { failureText } from "@/presentation/git.ts";
-import { stackMerged, stackNotSettled } from "@/presentation/pull-request.ts";
 
 type Form = { current: string; trunk?: string; branches: string[] };
 type Branch = StackView["branches"][number];
@@ -81,7 +80,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
   const visible = available || Boolean(readError);
   useEffect(() => { onAvailable?.(visible); }, [visible, onAvailable]);
 
-  async function run(action: StackInput["action"], input: Omit<StackInput, "action"> = {}, settle = false) {
+  async function run(action: StackInput["action"], input: Omit<StackInput, "action"> = {}) {
     setBusy(true);
     setError("");
     setOutput("");
@@ -93,11 +92,6 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
         setReview(undefined);
         const output = await connection.command<string>({ type: "change_stack", sessionId, input: { action, ...input } });
         setOutput(action === "checkout" ? `Switched to ${input.branches![0]}.` : output);
-        if (settle) {
-          const { view } = await connection.command<StackStatus>({ type: "stack_status", sessionId });
-          if (stackMerged(view)) await connection.command({ type: "settle", sessionId });
-          else setOutput(stackNotSettled);
-        }
         if (action === "sync") setSyncFailed(false);
         if (action === "add") { setAdding(false); setNames(""); }
         if (action === "checkout") onSwitched?.(branches.find(branch => branch.name === input.branches![0])!);
@@ -208,7 +202,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
       </div><p>Abort restores the branches to their state before Rebase.</p>
     </> : null}
     {syncFailed ? <p role="status">Sync was not confirmed. On conflicts, gh stack sync restores all branches. Use Rebase to resolve conflicts locally, then review and confirm Sync again. Flow will not retry or push automatically.</p> : null}
-    <StackConfirm review={review} disabled={blocked || changed} onCancel={() => setReview(undefined)} onConfirm={({ method, settle }) => void run(review!.action, { token: review!.token, ...(method ? { method } : {}) }, settle)} />
+    <StackConfirm review={review} disabled={blocked || changed} onCancel={() => setReview(undefined)} onConfirm={({ method, settle }) => void run(review!.action, { token: review!.token, ...(method ? { method } : {}), ...(settle ? { settle } : {}) })} />
   </section>;
 }
 

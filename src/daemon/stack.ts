@@ -109,6 +109,22 @@ export async function mergeableStack(scope: string, github: Gh = gh): Promise<St
   return view;
 }
 
+/** The pull requests that must merge before the Agent Session settles. */
+export type SettleAfterMerge = { repo: string; numbers: number[] };
+
+export async function settleAfterMerge(scope: string, view: StackView, github: Gh = gh): Promise<SettleAfterMerge> {
+  return { repo: (await resolveRepository(scope, view.currentBranch, github)).base.repo, numbers: view.branches.flatMap(branch => branch.pr ? [branch.pr.number] : []) };
+}
+
+export async function stackMergeProgress(scope: string, { repo, numbers }: SettleAfterMerge, github: Gh = gh): Promise<"merged" | "queued" | "stopped"> {
+  const [owner, name] = repo.split("/");
+  const { repository } = await api<{ repository: Record<string, { state: string; isInMergeQueue: boolean }> }>(scope, github,
+    `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${numbers.map(number => `pr${number}:pullRequest(number:${number}){state isInMergeQueue}`).join(" ")}}}`, { owner: owner!, name: name! });
+  const open = Object.values(repository).filter(pr => pr.state !== "MERGED");
+  if (!open.length) return "merged";
+  return open.every(pr => pr.state === "OPEN" && pr.isInMergeQueue) ? "queued" : "stopped";
+}
+
 type Title = { title: string; isDraft: boolean; state: string; checks: CheckStatus };
 type TitleNode = Omit<Title, "checks"> & { commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] } };
 

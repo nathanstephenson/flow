@@ -150,8 +150,10 @@ Merge stack needs a fresh review in a dialog, like Submit and Sync.
 - GitHub merges the PR heads on GitHub. Local commits that are not pushed are not merged. Use the
   ahead and behind counts to find them, then Submit first.
 - Merge and settle also settles the Agent Session that you merge from, after the whole Stack is
-  merged. Other Agent Sessions on the Stack do not change. If the Stack is only in the merge queue,
-  Flow does not settle the Agent Session, and says so.
+  merged. Other Agent Sessions on the Stack do not change.
+- If the Stack is in the merge queue, Flow checks it every 30 seconds and settles the Agent Session
+  when the queue finishes, also after a restart. A new message to the Agent Session cancels this. If a
+  PR is closed or leaves the queue without a merge, the Agent Session stays open.
 - Flow does not Sync after the merge.
 
 ### Rebase conflicts

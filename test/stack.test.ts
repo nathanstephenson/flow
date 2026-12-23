@@ -8,6 +8,7 @@ import { changeStack, cleanStack, parseStack, pullRequestStack, stackStatus, sta
 import { SessionHost } from "../src/daemon/host.ts";
 import { gh } from "../src/daemon/github.ts";
 import { FakeBackend } from "../src/backend/fake/index.ts";
+import { TranscriptStore } from "../src/daemon/store.ts";
 import { stackMergeBlock, type StackStatus, type StackView } from "../src/protocol/stack.ts";
 
 const view: StackView = { trunk: "main", currentBranch: "feature", branches: [{ name: "feature", isCurrent: true, isMerged: false, isQueued: false, needsRebase: false, pr: { number: 12, url: "https://github.com/test/repo/pull/12", state: "OPEN" } }] };
@@ -37,10 +38,10 @@ function inStack(...others: string[]) {
   registered("main", ["feature", ...others]);
   git(repo, "switch", "--quiet", "feature");
 }
-async function hostFixture() {
+async function hostFixture(store?: TranscriptStore) {
   installGh();
   inStack();
-  const host = new SessionHost();
+  const host = new SessionHost(store ? { store } : {});
   const backend = new FakeBackend();
   host.registerBackend(backend);
   const id = await host.create({ scope: repo });
@@ -332,6 +333,105 @@ it("offers only the repository's merge methods and refuses another method at con
     await host.changeStack(id, { action: "merge", token: fresh.token, method: "SQUASH" });
     assert.match(readFileSync(join(root, "calls"), "utf8"), /stack merge --yes --squash/);
   } finally { await host.shutdown(); }
+});
+
+async function mergeAndSettle(progress: string, settle = true) {
+  const store = new TranscriptStore(join(root, "state"));
+  const { host, id, backend } = await hostFixture(store);
+  git(repo, "remote", "add", "origin", "https://github.com/test/repo.git");
+  writeFileSync(join(root, "bin/gh"), `#!/bin/sh\ncase "$*" in\n'stack --help') exit 0;;\n'stack view --json') cat '${root}/view.json';;\nauth*) exit 0;;\nrepo*) echo '{"id":"R","defaultBranchRef":{"name":"main"},"isFork":false}';;\n*mergeCommitAllowed*) echo '{"data":{"repository":{"isArchived":false,"viewerPermission":"WRITE","mergeCommitAllowed":false,"squashMergeAllowed":true,"rebaseMergeAllowed":false}}}';;\n*isInMergeQueue*) cat '${root}/progress.json';;\n*) echo done;;\nesac\n`);
+  const report = (value: string) => writeFileSync(join(root, "progress.json"), value);
+  const status = (from = host) => from.list().find(session => session.id === id)!.status;
+  report(progress);
+  const review = await host.prepareStack(id, "merge");
+  const output = await host.changeStack(id, { action: "merge", token: review.token, method: "SQUASH", ...(settle ? { settle: true as const } : {}) });
+  return { host, id, backend, store, report, status, output };
+}
+const progress = (state: string, isInMergeQueue = false) => JSON.stringify({ data: { repository: { pr12: { state, isInMergeQueue } } } });
+const queued = progress("OPEN", true);
+const merged = progress("MERGED");
+
+it("Merge and settle settles at once after a direct merge, and a plain merge does not settle", async () => {
+  for (const settle of [true, false]) {
+    const { host, status, output } = await mergeAndSettle(merged, settle);
+    try {
+      await host.settleMergedStacks();
+      assert.equal(status(), settle ? "settled" : "idle");
+      assert.match(output, /^done/);
+    } finally { await host.shutdown(); }
+    rmSync(root, { recursive: true, force: true });
+    root = mkdtempSync(join(tmpdir(), "flow-stack-"));
+    repo = repository(root, "repo", ["feature"]);
+  }
+});
+
+it("Merge and settle waits for the merge queue, through a GitHub error, then settles", async () => {
+  const { host, report, status, output } = await mergeAndSettle(queued);
+  try {
+    assert.match(output, /in the merge queue.*settles when the stack is merged/);
+    for (const waiting of [queued, "unavailable"]) {
+      report(waiting);
+      await host.settleMergedStacks();
+      assert.equal(status(), "idle");
+    }
+    report(merged);
+    await host.settleMergedStacks();
+    assert.equal(status(), "settled");
+  } finally { await host.shutdown(); }
+});
+
+it("a pull request that leaves the merge queue without a merge drops the pending settle", async () => {
+  for (const left of [progress("OPEN"), progress("CLOSED")]) {
+    const { host, report, status } = await mergeAndSettle(queued);
+    try {
+      report(left);
+      await host.settleMergedStacks();
+      report(merged);
+      await host.settleMergedStacks();
+      assert.equal(status(), "idle");
+    } finally { await host.shutdown(); }
+    rmSync(root, { recursive: true, force: true });
+    root = mkdtempSync(join(tmpdir(), "flow-stack-"));
+    repo = repository(root, "repo", ["feature"]);
+  }
+});
+
+it("a new message cancels the pending settle", async () => {
+  const { host, id, report, status } = await mergeAndSettle(queued);
+  try {
+    await host.send(id, "one more thing", "now");
+    await host.abort(id);
+    report(merged);
+    await host.settleMergedStacks();
+    assert.equal(status(), "idle");
+  } finally { await host.shutdown(); }
+});
+
+it("the pending settle waits for a running Background Call", async () => {
+  const { host, backend, report, status } = await mergeAndSettle(queued);
+  try {
+    const call = backend.latest.backgroundCall();
+    report(merged);
+    await host.settleMergedStacks();
+    assert.notEqual(status(), "settled");
+    call.settle();
+    await host.settleMergedStacks();
+    assert.equal(status(), "settled");
+  } finally { await host.shutdown(); }
+});
+
+it("the pending settle survives a restart", async () => {
+  const { host, store, report, status } = await mergeAndSettle(queued);
+  await host.shutdown();
+  const restarted = new SessionHost({ store });
+  restarted.registerBackend(new FakeBackend());
+  await restarted.load();
+  try {
+    assert.equal(status(restarted), "dormant");
+    report(merged);
+    await restarted.settleMergedStacks();
+    assert.equal(status(restarted), "settled");
+  } finally { await restarted.shutdown(); }
 });
 
 it("shows how far each stack branch is ahead of and behind its upstream", async () => {

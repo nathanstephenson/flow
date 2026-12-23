@@ -148,7 +148,7 @@ export async function startRuntime(options: {
     }, 60 * 60 * 1000);
     sweep.unref();
     gitPoll = setInterval(() => {
-      gitPolling ??= host.pollGitState().finally(() => { gitPolling = undefined; });
+      gitPolling ??= host.pollGitState().then(() => host.settleMergedStacks()).finally(() => { gitPolling = undefined; });
     }, 30_000);
     gitPoll.unref();
     host.onSessionClosed(sessionId => shells.killFor(sessionId));

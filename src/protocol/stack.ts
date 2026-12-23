@@ -23,7 +23,7 @@ export type StackStatus = {
 export type StackAction = "init" | "add" | "checkout" | "rebase" | "continue" | "abort" | "submit" | "sync" | "merge";
 export type StackReviewAction = "submit" | "sync" | "merge";
 export type StackReview = { token: string; action: StackReviewAction; view: StackView; mergeMethods?: MergeMethod[] };
-export type StackInput = { action: StackAction; branches?: string[]; trunk?: string; token?: string; method?: MergeMethod };
+export type StackInput = { action: StackAction; branches?: string[]; trunk?: string; token?: string; method?: MergeMethod; settle?: true };
 
 export function stackMergeBlock(view: StackView): string | undefined {
   const open = view.branches.filter(branch => !branch.isMerged);
