@@ -1,5 +1,6 @@
 import { MessageSquare, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 
 import { projectName } from "@client/project-name.ts";
 import { sessionLabel } from "@client/session-label.ts";
@@ -652,16 +653,24 @@ function useRunningWork(view: AgentSessionView): RunningWork[] {
 }
 
 /**
- * Scroll the transcript to an Entry's row and flash it. A row folded into a closed Tool Chain is
- * revealed by opening the chain; a row outside the loaded tail cannot be reached, and nothing happens.
+ * Scroll the transcript to an Entry's row and flash it. The closed sections that hold the row are
+ * opened from the outside in, because opening one is what mounts the next; a row outside the loaded
+ * tail cannot be reached, and nothing happens.
  */
-function revealEntry(key: string): void {
-  const row = document.querySelector<HTMLElement>(`[data-pane] [data-entry-key="${CSS.escape(key)}"]`);
-  if (!row) return;
-  for (let chain = row.parentElement?.closest("details"); chain; chain = chain.parentElement?.closest("details")) {
-    chain.open = true;
+export function revealEntry(key: string): void {
+  const id = CSS.escape(key);
+  const closed = () => document.querySelector<HTMLDetailsElement>(`[data-pane] details[data-entry-keys~="${id}"]:not([open])`);
+  let opened = false;
+  for (let section = closed(); section; section = closed()) {
+    opened = true;
+    section.open = true;
+    // The browser's own toggle event arrives in a later task, and the row is needed now.
+    flushSync(() => section?.dispatchEvent(new Event("toggle")));
   }
-  row.scrollIntoView({ block: "center", behavior: "smooth" });
+  const row = document.querySelector<HTMLElement>(`[data-pane] [data-entry-key="${id}"]`);
+  if (!row) return;
+  // At the bottom, the transcript follows any growth, which would cancel a smooth scroll before it starts.
+  row.scrollIntoView({ block: "center", behavior: opened ? "auto" : "smooth" });
   row.classList.remove("entry-flash");
   void row.offsetWidth;
   row.classList.add("entry-flash");

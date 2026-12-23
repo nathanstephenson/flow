@@ -20,9 +20,9 @@ import { namedReceipts, sentMessage } from "@/presentation/sent-message.ts";
  * The Presentation Transcript, as a document.
  *
  * **Not virtualised, deliberately.** Virtualising would destroy per-entry state (a tool disclosure a
- * reader opened, a thinking block they expanded, a selection they made), and it would break
- * find-in-page over a record ADR 0001 defines as *what a human saw* — a Cmd-F that searches the
- * thirty entries currently mounted is a lie about that record. It also buys nothing in steady state:
+ * reader opened, a thinking block they expanded, a selection they made). A closed section does not
+ * mount its body until it first opens, so the browser's find-in-page does not reach that text; the
+ * transcript's own search reads the Entries and does. Virtualising buys nothing in steady state:
  * the key index, `memo` and the store's per-frame coalescing already reduce a streaming tick to one
  * row re-rendering. Growing, variable-height content is the worst case for every virtualiser anyway.
  *

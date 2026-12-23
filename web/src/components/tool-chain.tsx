@@ -5,6 +5,7 @@ import { isToolKey } from "@client/tool-chains.ts";
 import { toolPrecis } from "@client/tool-summary.ts";
 import { useEntry } from "@/agent-session-view.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
+import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import type { AgentSessionView } from "@/store/contract.ts";
 import { backgroundKeyOf } from "@/presentation/background-rows.ts";
 import { todoPrecis } from "@/presentation/todo-list.ts";
@@ -20,12 +21,11 @@ export const InToolChain = createContext(false);
  * of them say the same thing. So the run collapses to the two facts worth carrying — how many ran,
  * and what the latest one is — and the cards live behind a disclosure.
  *
- * **Nothing is unmounted.** `<details>` keeps its content in the DOM, so every member is still there
- * to be found: Cmd-F reaches inside and the browser opens the chain around the hit. That is the same
- * rule the thinking clamp follows and the reason `transcript-view.tsx` refuses to virtualise — ADR
- * 0001's record of what a human saw is not something a presentation choice gets to trim. Native
- * `<details>` for the rest of `ToolCallEntryView`'s reasons, too: the state survives in the DOM of a
- * list that never unmounts, and it is keyboard-accessible without a line of code.
+ * **Members mount when the chain first opens, and then stay mounted.** Most chains are never opened,
+ * and their members are most of the transcript's text. The browser's find-in-page does not reach a
+ * chain that was never opened; the transcript's own search reads the Entries, so it does. Native
+ * `<details>` for `ToolCallEntryView`'s reasons, too: the state survives in the DOM of a list that
+ * never unmounts, and it is keyboard-accessible without a line of code.
  *
  * It opens for nobody, and neither do its failed members. The header says what the chain did and
  * whether it ended badly: red only when its last call failed. A failure a later call recovered from
@@ -49,11 +49,12 @@ export function ToolChain({
   const latest = useEntry(view, toolKeys[toolKeys.length - 1] ?? "");
   const { actions, failed, lastFailed } = useChainSummary(view, toolKeys);
   const inBackground = useChainBackgroundRunning(view, toolKeys);
+  const [mounted, mount] = useMountOnOpen();
   const running = latest?.kind === "tool" && latest.status === "running" ? latest : undefined;
   const precis = running === undefined ? undefined : running.todos ? todoPrecis(running.todos) : toolPrecis(running);
 
   return (
-    <details className="text-foreground">
+    <details data-entry-keys={keys.join(" ")} onClick={mount} onToggle={mount} className="text-foreground">
       <summary className="flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 select-none hover:bg-muted/50 cursor-tilt relative [--tilt-angle-x:10deg] [--tilt-angle-y:1.5deg] [--tilt-lift:1.005]">
         <Layers className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span className="min-w-0 shrink truncate text-sm text-muted-foreground" title={`${calls} tools`}>{actions}</span>
@@ -81,9 +82,11 @@ export function ToolChain({
         ) : null}
       </summary>
 
-      <div className="mt-0.5 ml-3 border-l pl-2">
-        <InToolChain.Provider value>{children}</InToolChain.Provider>
-      </div>
+      {mounted ? (
+        <div className="mt-0.5 ml-3 border-l pl-2">
+          <InToolChain.Provider value>{children}</InToolChain.Provider>
+        </div>
+      ) : null}
     </details>
   );
 }

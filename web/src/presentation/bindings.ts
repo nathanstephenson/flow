@@ -110,10 +110,9 @@ function resolveKey(event: BindingEvent, context: BindingContext): Binding | und
     // resolved here rather than by the component's own window listener, so it can be suppressed
     // while a dialog owns the keyboard and can be printed in the Settings' Keyboard section.
     if (event.key === "b" || event.key === "B") return "toggle-rail";
-    // ⌘F and ⌘K are taken, and they are the only browser chords this app takes. The Presentation Transcript is
-    // not virtualised precisely so find-in-page can reach all of it (ADR 0001), but find-in-page
-    // cannot search a collapsed Entry or say which Agent Session it is reading — the pane's own
-    // field can, so the key a reader already presses opens that instead. Every other chord is the
+    // ⌘F and ⌘K are taken, and they are the only browser chords this app takes. Find-in-page cannot
+    // search a section that was never opened or say which Agent Session it is reading — the pane's
+    // own field can, so the key a reader already presses opens that instead. Every other chord is the
     // browser's.
     if (event.key === "f" || event.key === "F") return "search";
     if (event.key === "k" || event.key === "K") return "find-session";

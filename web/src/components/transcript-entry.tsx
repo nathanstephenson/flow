@@ -15,6 +15,7 @@ import { useOpenArtifact } from "@/components/artifact-open.tsx";
 import { useArtifactList } from "@/artifacts.ts";
 import { entryKey } from "@/presentation/entry-key.ts";
 import { backgroundTiming } from "@/presentation/activity.ts";
+import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import { useNow } from "@/lib/use-now.ts";
 import { EditDiffView, ToolPayloadView } from "@/components/edit-diff-view.tsx";
 import { Markdown } from "@/components/markdown.tsx";
@@ -403,8 +404,8 @@ function ThinkingEntryView({ entry, query }: { entry: Of<"thinking">; query: str
 
 /**
  * Native `<details>` rather than a component: the disclosure state survives in
- * the DOM (which an append-only transcript never unmounts), it is keyboard-accessible without a line
- * of code, and browsers expand it for find-in-page.
+ * the DOM (which an append-only transcript never unmounts), and it is keyboard-accessible without a
+ * line of code. The body mounts when it first opens.
  *
  * An error opens itself outside a Tool Chain. A failure the reader has to click to see is a failure
  * they will not see.
@@ -426,6 +427,7 @@ function ToolCallEntryView({
   // *after* it was rendered — which is the usual order of events. Inside a Tool Chain the header
   // names the failure instead.
   const open = toggled ?? (!inChain && entry.status === "error");
+  const [mounted, mount] = useMountOnOpen(open);
   // A todo call that produced a Todo List snapshot says what it left rather than its raw input.
   const precis = entry.todos ? todoPrecis(entry.todos) : toolPrecis(entry);
   // Only where somebody was asked. Absent is the common case — pre-approved, or already carrying a
@@ -437,7 +439,11 @@ function ToolCallEntryView({
   return (
     <details
       open={open}
-      onToggle={(event) => setToggled((event.currentTarget as HTMLDetailsElement).open)}
+      onClick={mount}
+      onToggle={(event) => {
+        mount();
+        setToggled((event.currentTarget as HTMLDetailsElement).open);
+      }}
       className="group/tool text-foreground"
     >
       {/*
@@ -491,18 +497,20 @@ function ToolCallEntryView({
         ) : null}
       </summary>
 
-      <div className="my-1 ml-6 rounded-lg border p-3">
-        {entry.todos ? (
-          entry.todos.length === 0
-            ? <p className="text-xs text-muted-foreground">The Todo List was cleared.</p>
-            : <TodoChecklist items={todoChanges(previousTodos, entry.todos)} query={query} />
-        ) : (
-          <>
-            <EditDiffView entry={entry} query={query} />
-            <ToolPayloadView entry={entry} query={query} />
-          </>
-        )}
-      </div>
+      {mounted ? (
+        <div className="my-1 ml-6 rounded-lg border p-3">
+          {entry.todos ? (
+            entry.todos.length === 0
+              ? <p className="text-xs text-muted-foreground">The Todo List was cleared.</p>
+              : <TodoChecklist items={todoChanges(previousTodos, entry.todos)} query={query} />
+          ) : (
+            <>
+              <EditDiffView entry={entry} query={query} />
+              <ToolPayloadView entry={entry} query={query} />
+            </>
+          )}
+        </div>
+      ) : null}
     </details>
   );
 }
@@ -543,8 +551,9 @@ function EnquiryQuestionView({ entry, index, query }: { entry: Of<"enquiry">; in
   const question = entry.questions[index]!;
   const chosen = entry.answers?.[index] ?? [];
   const others = question.options.filter((option) => !chosen.includes(option.label)).map((option) => option.label);
+  const [mounted, mount] = useMountOnOpen();
   return (
-    <details className="group/question">
+    <details onClick={mount} onToggle={mount} className="group/question">
       <summary className="flex cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-sm select-none hover:bg-muted/50 cursor-tilt relative [--tilt-angle-x:10deg] [--tilt-angle-y:1.5deg] [--tilt-lift:1.005]">
         <MessageCircleQuestionMark aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", index > 0 && "invisible")} />
         <span className="min-w-0 truncate">
@@ -557,17 +566,19 @@ function EnquiryQuestionView({ entry, index, query }: { entry: Of<"enquiry">; in
         </span>
         <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform group-open/question:rotate-90" />
       </summary>
-      <div className="mt-0.5 mb-1.5 ml-7 space-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-        <p>
-          <Highlighted text={question.question} query={query} />
-        </p>
-        {others.length === 0 ? null : (
-          <p className="text-muted-foreground/70">
-            {chosen.length === 0 ? "Options: " : "Other options: "}
-            <Highlighted text={others.join(" · ")} query={query} />
+      {mounted ? (
+        <div className="mt-0.5 mb-1.5 ml-7 space-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <p>
+            <Highlighted text={question.question} query={query} />
           </p>
-        )}
-      </div>
+          {others.length === 0 ? null : (
+            <p className="text-muted-foreground/70">
+              {chosen.length === 0 ? "Options: " : "Other options: "}
+              <Highlighted text={others.join(" · ")} query={query} />
+            </p>
+          )}
+        </div>
+      ) : null}
     </details>
   );
 }
