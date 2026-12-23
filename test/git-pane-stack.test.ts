@@ -1763,7 +1763,7 @@ function listPage(command: (input: any) => unknown) {
   const type = (value: string) => find(render(), "Input").props.onChange({ target: { value } });
   return { calls, opened, render, load, rows, type };
 }
-const listItem = (number: number, extra: object = {}) => ({ repo: "test/repo", number, id: `PR_${number}`, title: `T${number}`, author: "me", mine: true, state: "OPEN", isDraft: false, updatedAt: "2025-01-01T00:00:00Z", checks: "none", reviewDecision: null, reviewRequested: false, additions: 12, deletions: 4, ...extra });
+const listItem = (number: number, extra: object = {}) => ({ repo: "test/repo", number, id: `PR_${number}`, title: `T${number}`, author: "me", mine: true, state: "OPEN", isDraft: false, updatedAt: "2025-01-01T00:00:00Z", checks: "none", reviewDecision: null, reviewRequested: false, reviewers: [], additions: 12, deletions: 4, ...extra });
 
 it("lists open pull requests with the Base Branch, diff size and the author when it is not the viewer", async () => {
   const page = listPage(() => [listItem(1), listItem(2, { author: "octocat", mine: false, baseBranch: "feature" })]);
@@ -1774,6 +1774,23 @@ it("lists open pull requests with the Base Branch, diff size and the author when
   assert.equal(textContent(other), "#2T2featureoctocat+12 −42025-01-01");
   find(other, "button").props.onClick();
   assert.deepEqual(page.opened, [2]);
+});
+
+it("groups open pull requests by who acts next, only when there is Review activity", async () => {
+  const page = listPage(input => input.state === "closed" || input.query ? [listItem(9, { state: "MERGED", reviewRequested: true })] : [
+    listItem(1), listItem(2, { reviewers: ["octocat", "hubot"] }), listItem(3, { reviewDecision: "APPROVED", reviewers: ["octocat"] }), listItem(4, { reviewDecision: "CHANGES_REQUESTED" }),
+    listItem(5, { author: "octocat", mine: false, reviewRequested: true, reviewers: ["me"] }), listItem(6, { author: "octocat", mine: false, reviewDecision: "CHANGES_REQUESTED" }),
+  ]);
+  await page.load();
+  const groups = findAll(page.rows("Pull requests"), "AccordionItem");
+  assert.deepEqual(groups.map(group => [textContent(find(group, "AccordionTrigger")), findAll(group, "li").map(row => row.key)]), [
+    ["Needs my review1", ["PR_5"]], ["Changes requested1", ["PR_4"]], ["Approved1", ["PR_3"]], ["Waiting for review1", ["PR_2"]], ["Other2", ["PR_1", "PR_6"]],
+  ]);
+  assert.match(textContent(groups[3]), /waiting on octocat \+1/);
+  assert.doesNotMatch(textContent(groups[2]), /waiting on/);
+  find(page.render(), "Tabs").props.onValueChange("closed");
+  await page.load();
+  assert.equal(page.rows("Pull requests").type, "ul");
 });
 
 it("opens the Agent Session of a pull request that was active last", async () => {

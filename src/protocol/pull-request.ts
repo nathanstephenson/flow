@@ -72,8 +72,11 @@ export type PullRequestListItem = PullRequestRef & {
   isDraft: boolean;
   updatedAt: string;
   checks: CheckStatus;
-  reviewDecision: string | null;
+  /** Without the verdict of a reviewer who is asked again: that reviewer acts next, not the author. */
+  reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | null;
   reviewRequested: boolean;
+  /** Who is asked for a Review and has not answered. */
+  reviewers: string[];
   /** Absent when it is the default branch. */
   baseBranch?: string;
   additions: number;

@@ -11,13 +11,14 @@ import { appendToComposer } from "@/components/composer.tsx";
 import { CreatingAgentSession, ProjectPicker, type Creating } from "@/components/new-agent-session-page.tsx";
 import { PullRequestIcon, PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
 import { PullRequestPane } from "@/components/pull-request-pane.tsx";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
 import { failureText, pullRequestIndicators } from "@/presentation/git.ts";
 import { groupProjects } from "@/presentation/projects.ts";
-import { pullRequestNumber, pullRequestSession } from "@/presentation/pull-request.ts";
+import { pullRequestNumber, pullRequestSession, reviewGroups } from "@/presentation/pull-request.ts";
 import { cn } from "@/lib/utils.ts";
 
 type Props = {
@@ -107,7 +108,7 @@ function PullRequestList({ project, onOpen, onSession }: { project: string; onOp
   }, [connection, project, query, state, view]);
 
   const listing = read?.listing;
-  const rows = (label: string, items: PullRequestListItem[]) => <PullRequestRows label={label} items={items} onOpen={onOpen} onSession={onSession} />;
+  const rows = (label: string, items: PullRequestListItem[]) => <PullRequestRows label={label} items={items} grouped={read?.view === "open"} onOpen={onOpen} onSession={onSession} />;
   return (
     <div className="grid gap-4">
       <form aria-label="Find pull request" className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
@@ -143,44 +144,57 @@ function PullRequestList({ project, onOpen, onSession }: { project: string; onOp
   );
 }
 
-function PullRequestRows({ label, items, onOpen, onSession }: { label: string; items: PullRequestListItem[]; onOpen: (number: number) => void; onSession: (sessionId: string) => void }) {
+function PullRequestRows({ label, items, grouped = false, onOpen, onSession }: { label: string; items: PullRequestListItem[]; grouped?: boolean; onOpen: (number: number) => void; onSession: (sessionId: string) => void }) {
   const { sessions } = useAgentSessions();
-  const rows = items.map((item) => ({ item, session: pullRequestSession(sessions, item) }));
-  const linked = rows.some(({ session }) => session);
-  return (
-    <ul aria-label={label} className="divide-y overflow-hidden rounded-lg border bg-card">
-      {rows.map(({ item, session }) => (
-        <li key={item.id} className="flex items-center hover:bg-muted">
-          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2" onClick={() => onOpen(item.number)}>
-            {item.state === "OPEN" ? <PullRequestIndicators pr={item} className="w-6.5" /> : (
-              <span className="w-6.5 shrink-0"><PullRequestIcon indicator={pullRequestIndicators(item).state} className="size-3" /><span className="sr-only">{pullRequestIndicators(item).state.label}</span></span>
-            )}
-            <span className="shrink-0 tabular-nums">#{item.number}</span>
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={item.title}>{item.title}</span>
-            {item.baseBranch ? (
-              <span className="hidden max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 font-mono @2xl/pull-requests:flex" title={`Base Branch: ${item.baseBranch}`}>
-                <GitBranch aria-hidden className="size-3 shrink-0" /><span className="truncate">{item.baseBranch}</span>
-              </span>
-            ) : null}
-            {item.mine ? null : <span className="max-w-24 shrink-0 truncate">{item.author}</span>}
-            <ReviewIcon item={item} />
-            <span className="hidden min-w-20 shrink-0 text-right tabular-nums @lg/pull-requests:inline"><span className="text-diff-added">+{item.additions}</span> <span className="text-destructive">−{item.deletions}</span></span>
-            <time className="min-w-8 shrink-0 text-right whitespace-nowrap tabular-nums @lg/pull-requests:w-20" dateTime={item.updatedAt} title={`Updated ${new Date(item.updatedAt).toLocaleString()}`}>{relativeTime(item.updatedAt)}</time>
-          </button>
-          {linked ? (
-            <span className="flex w-8 shrink-0">
-              {session ? (
-                <Tooltip>
-                  <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label={`Open Agent Session of #${item.number}`} onClick={() => onSession(session.id)} />}><Bot aria-hidden /></TooltipTrigger>
-                  <TooltipContent>Open Agent Session</TooltipContent>
-                </Tooltip>
-              ) : null}
+  const linked = new Map(items.map((item) => [item.id, pullRequestSession(sessions, item)]));
+  const hasLinks = [...linked.values()].some(Boolean);
+  const groups = grouped ? reviewGroups(items) : undefined;
+  const row = (item: PullRequestListItem) => {
+    const session = linked.get(item.id);
+    return (
+      <li key={item.id} className="flex items-center hover:bg-muted">
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2" onClick={() => onOpen(item.number)}>
+          {item.state === "OPEN" ? <PullRequestIndicators pr={item} className="w-6.5" /> : (
+            <span className="w-6.5 shrink-0"><PullRequestIcon indicator={pullRequestIndicators(item).state} className="size-3" /><span className="sr-only">{pullRequestIndicators(item).state.label}</span></span>
+          )}
+          <span className="shrink-0 tabular-nums">#{item.number}</span>
+          <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={item.title}>{item.title}</span>
+          {item.baseBranch ? (
+            <span className="hidden max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 font-mono @2xl/pull-requests:flex" title={`Base Branch: ${item.baseBranch}`}>
+              <GitBranch aria-hidden className="size-3 shrink-0" /><span className="truncate">{item.baseBranch}</span>
             </span>
           ) : null}
-        </li>
+          {!item.mine ? <span className="max-w-24 shrink-0 truncate">{item.author}</span> : item.state === "OPEN" && !item.reviewDecision && item.reviewers.length ? (
+            <span className="hidden max-w-40 shrink-0 truncate @lg/pull-requests:inline" title={`Waiting on ${item.reviewers.join(", ")}`}>waiting on {item.reviewers[0]}{item.reviewers.length > 1 ? ` +${item.reviewers.length - 1}` : null}</span>
+          ) : null}
+          {item.state === "OPEN" ? <ReviewIcon item={item} /> : null}
+          <span className="hidden min-w-20 shrink-0 text-right tabular-nums @lg/pull-requests:inline"><span className="text-diff-added">+{item.additions}</span> <span className="text-destructive">−{item.deletions}</span></span>
+          <time className="min-w-8 shrink-0 text-right whitespace-nowrap tabular-nums @lg/pull-requests:w-20" dateTime={item.updatedAt} title={`Updated ${new Date(item.updatedAt).toLocaleString()}`}>{relativeTime(item.updatedAt)}</time>
+        </button>
+        {hasLinks ? (
+          <span className="flex w-8 shrink-0">
+            {session ? (
+              <Tooltip>
+                <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label={`Open Agent Session of #${item.number}`} onClick={() => onSession(session.id)} />}><Bot aria-hidden /></TooltipTrigger>
+                <TooltipContent>Open Agent Session</TooltipContent>
+              </Tooltip>
+            ) : null}
+          </span>
+        ) : null}
+      </li>
+    );
+  };
+  const box = "divide-y overflow-hidden rounded-lg border bg-card";
+  return groups ? (
+    <Accordion multiple aria-label={label} className={box} defaultValue={groups.map(({ name }) => name)}>
+      {groups.map((group) => (
+        <AccordionItem key={group.name} value={group.name}>
+          <AccordionTrigger className="rounded-none bg-muted/50 px-3 py-1.5 text-xs">{group.name}<span className="font-normal text-muted-foreground tabular-nums">{group.items.length}</span></AccordionTrigger>
+          <AccordionContent className="border-t pb-0"><ul aria-label={group.name} className="divide-y">{group.items.map(row)}</ul></AccordionContent>
+        </AccordionItem>
       ))}
-    </ul>
-  );
+    </Accordion>
+  ) : <ul aria-label={label} className={box}>{items.map(row)}</ul>;
 }
 
 function ReviewIcon({ item }: { item: PullRequestListItem }) {
