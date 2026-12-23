@@ -78,6 +78,12 @@ function stackRows(tree: Element): Element[] {
   return findAll(rows, "li");
 }
 
+function stackConfirm(tree: Element) {
+  const dialog = component("stack-confirm", async () => undefined);
+  const { props } = find(tree, "StackConfirm");
+  return { open: Boolean(props.review), render: () => dialog.render("StackConfirm", props) };
+}
+
 it("shows Changes, Pull request, Stack in this order, each when it is available, and keeps Changes selected until a click", async () => {
   const pane = component("git-pane", async () => ({ files: [] }));
   const render = () => pane.render("GitPane", { sessionId: "session" });
@@ -339,9 +345,11 @@ it("reviews Submit and confirms it with the review token", async () => {
   });
   findButton(render(), "Submit stack").props.onClick();
   await flush();
-  assert.match(textContent(find(render(), "section", node => node.props["aria-label"] === "Confirm Stack operation")), /feature · #3 OPEN/);
+  const confirm = stackConfirm(render()).render();
+  assert.match(textContent(confirm), /feature · #3 OPEN/);
+  assert.throws(() => confirmAction(confirm, "Merge and settle"));
   assert.deepEqual(calls.filter(call => call.type === "change_stack"), []);
-  findButton(render(), "Confirm and submit").props.onClick();
+  confirmAction(confirm, "Submit").props.onClick();
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(call => call.type === "change_stack").input)), { action: "submit", token: "reviewed" });
 });
@@ -357,12 +365,34 @@ it("reviews Merge stack and confirms it with the review token and the chosen met
   findButton(render(), "Merge stack").props.onClick();
   await flush();
   assert.equal(calls.find(call => call.type === "prepare_stack").action, "merge");
-  const confirm = find(render(), "section", node => node.props["aria-label"] === "Confirm Stack operation");
-  assert.match(textContent(confirm), /Merge all PRs of this stack into main/);
-  find(confirm, "Select").props.onValueChange("REBASE");
-  findButton(render(), "Confirm and merge").props.onClick();
+  const confirm = stackConfirm(render());
+  assert.match(textContent(confirm.render()), /Merge stack into main\?/);
+  find(confirm.render(), "Select").props.onValueChange("REBASE");
+  confirmAction(confirm.render(), "Rebase and merge").props.onClick();
   await flush();
+  assert.equal(stackConfirm(render()).open, false);
+  assert.equal(calls.some(call => call.type === "settle"), false);
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(call => call.type === "change_stack").input)), { action: "merge", token: "reviewed", method: "REBASE" });
+});
+
+for (const surface of ["Stack tab", "Stack card"]) for (const fails of [false, true]) it(`${surface}: Merge and settle ${fails ? "does not settle after a failed merge" : "settles the Agent Session after the merge"}`, async () => {
+  const calls: any[] = [];
+  const { view } = managedStack([{ name: "feature", pr: { number: 3 } }]);
+  const answer = async (input: any) => {
+    calls.push(input);
+    if (input.type === "prepare_stack") return { token: "reviewed", action: "merge", view, mergeMethods: ["SQUASH"] };
+    if (input.type === "change_stack" && fails) throw new Error("no");
+    return input.type === "stack_status" ? { available: true, conflicts: [], rebasing: false, view } : "Merged";
+  };
+  const { render } = surface === "Stack tab" ? await stackPane(answer) : stackCard({ view, sessionId: "session" }, answer);
+  findButton(render(), "Merge stack").props.onClick();
+  await flush();
+  confirmAction(stackConfirm(render()).render(), "Merge and settle").props.onClick();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.filter(call => call.type === "change_stack" || call.type === "settle"))), [
+    { type: "change_stack", sessionId: "session", input: { action: "merge", token: "reviewed", method: "SQUASH" } },
+    ...(fails ? [] : [{ type: "settle", sessionId: "session" }]),
+  ]);
 });
 
 it("disables Merge stack and says why when a pull request is a draft", async () => {
@@ -394,11 +424,11 @@ it("keeps the list and an open review when the same stack is read again", async 
   assert.match(textContent(stackRows(render())[0]), /feature/);
   resolveRead({ available: true, conflicts: [], rebasing: false, view: structuredClone(view) });
   await flush();
-  find(render(), "section", node => node.props["aria-label"] === "Confirm Stack operation");
+  assert.equal(stackConfirm(render()).open, true);
   pane.effects.at(-2)!();
   resolveRead({ available: true, conflicts: [], rebasing: false, ...managedStack([{ name: "feature", pr: { number: 4 } }]) });
   await flush();
-  assert.throws(() => find(render(), "section", node => node.props["aria-label"] === "Confirm Stack operation"));
+  assert.equal(stackConfirm(render()).open, false);
 });
 
 it("sends init without the current branch when it was removed", async () => {
@@ -1705,10 +1735,10 @@ it("Stack card switches branch with an Agent Session and opens the pull request 
 
 it("Stack card offers Merge stack only when every branch can merge, and merges after confirmation", async () => {
   assert.throws(() => findButton(stackCard({ view: cardView("failing"), sessionId: "session" }).render(), "Merge stack"));
-  const { calls, flush, render } = stackCard({ view: cardView(), sessionId: "session" }, input => input.type === "prepare_stack" ? { token: "t", mergeMethods: ["SQUASH", "MERGE"] } : undefined);
+  const { calls, flush, render } = stackCard({ view: cardView(), sessionId: "session" }, input => input.type === "prepare_stack" ? { token: "t", action: "merge", view: cardView(), mergeMethods: ["SQUASH", "MERGE"] } : undefined);
   findButton(render(), "Merge stack").props.onClick();
   await flush();
-  find(render(), "form", node => node.props["aria-label"] === "Confirm merge stack").props.onSubmit({ preventDefault() {} });
+  confirmAction(stackConfirm(render()).render(), "Squash and merge").props.onClick();
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     { type: "prepare_stack", sessionId: "session", action: "merge" },

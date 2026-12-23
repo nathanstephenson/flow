@@ -5,10 +5,10 @@ import type { MergeMethod } from "../../../src/protocol/pull-request.ts";
 import { useHost } from "@/host.tsx";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
 import { PullRequestIcon } from "@/components/pull-request-indicators.tsx";
+import { StackConfirm } from "@/components/stack-confirm.tsx";
 import { failureText, pullRequestIndicators } from "@/presentation/git.ts";
-import { methodLabels, stackMergeable } from "@/presentation/pull-request.ts";
+import { stackMergeable } from "@/presentation/pull-request.ts";
 
 type Props = {
   view: StackView;
@@ -31,7 +31,6 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
   const [error, setError] = useState("");
   const [output, setOutput] = useState("");
   const [review, setReview] = useState<StackReview>();
-  const [method, setMethod] = useState<MergeMethod>();
   const branches = [...view.branches].reverse();
   const blocked = busy || disabled || changed;
 
@@ -43,15 +42,15 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
     catch (failure) { setReview(undefined); setError(failureText(failure)); }
     finally { setBusy(false); }
   }
-  const change = (input: { action: "checkout"; branches: string[] } | { action: "merge"; token: string; method: MergeMethod }) => command(async () => {
+  const change = (input: { action: "checkout"; branches: string[] } | { action: "merge"; token: string; method: MergeMethod }, settle = false) => command(async () => {
     setReview(undefined);
     await connection.command({ type: "change_stack", sessionId: sessionId!, input });
+    if (settle) void connection.command({ type: "settle", sessionId: sessionId! });
     setOutput(input.action === "checkout" ? `Switched to ${input.branches[0]}.` : "Stack merged.");
     onChange?.();
   });
   const prepareMerge = () => command(async () => {
     const prepared = await connection.command<StackReview>({ type: "prepare_stack", sessionId: sessionId!, action: "merge" });
-    setMethod(prepared.mergeMethods?.[0]);
     setReview(prepared);
   });
 
@@ -74,29 +73,17 @@ export function PullRequestStack({ view, sessionId, changed = false, disabled = 
               onSelect={branch => { if (sessionId !== undefined) void change({ action: "checkout", branches: [branch.name] }); else if (branch.pr) onOpen?.(branch.pr.number); }}
             />
             {sessionId !== undefined && changed ? <p className="px-2 pb-1 text-muted-foreground">Commit or discard the uncommitted changes to switch branch or merge the stack.</p> : null}
-            {sessionId !== undefined && stackMergeable(view) && !review ? (
+            {sessionId !== undefined && stackMergeable(view) ? (
               <div className="border-t px-2 pt-2 pb-1">
-                <Button size="sm" disabled={blocked} onClick={() => void prepareMerge()}>Merge stack</Button>
+                <Button size="sm" disabled={blocked || !!review} onClick={() => void prepareMerge()}>Merge stack</Button>
               </div>
-            ) : null}
-            {review && method ? (
-              <form aria-label="Confirm merge stack" className="space-y-2 border-t px-2 pt-2 pb-1" onSubmit={event => { event.preventDefault(); if (!blocked) void change({ action: "merge", token: review.token, method }); }}>
-                <p>Merge every pull request of this stack on GitHub, from the bottom up. If one cannot merge, none merges.</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select value={method} disabled={blocked} onValueChange={(value: MergeMethod | null) => { if (value) setMethod(value); }}>
-                    <SelectTrigger size="sm" aria-label="Merge method"><SelectValue>{methodLabels[method]}</SelectValue></SelectTrigger>
-                    <SelectContent>{(review.mergeMethods ?? []).map(value => <SelectItem key={value} value={value}>{methodLabels[value]}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setReview(undefined)}>Cancel</Button>
-                  <Button type="submit" size="sm" disabled={blocked}>Confirm and merge</Button>
-                </div>
-              </form>
             ) : null}
             {error ? <p role="alert" className="px-2 pb-1">{error}</p> : null}
             {output ? <p role="status" className="px-2 pb-1 text-muted-foreground">{output}</p> : null}
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+      <StackConfirm review={review} disabled={blocked} onCancel={() => setReview(undefined)} onConfirm={({ method, settle }) => void change({ action: "merge", token: review!.token, method: method! }, settle)} />
     </section>
   );
 }
