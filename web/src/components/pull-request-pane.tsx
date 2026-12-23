@@ -51,7 +51,7 @@ type Props = {
 type Confirm = { action: "merge" | "rebase"; input: PullRequestActionInput };
 type Tab = "threads" | "files" | "tour" | "checks" | "activity";
 type Filter = "open" | "resolved" | "all";
-type Changes = { head: string; files: GitChanges["files"] } | { head: string; error: string };
+type Changes = { head: string; files: GitChanges["files"]; range: GitChanges["range"] } | { head: string; error: string };
 
 const notAdded: Record<Exclude<AppendResult, "added">, string> = {
   question: "Answer the question first. Then add to the Draft.",
@@ -161,7 +161,7 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
     if (shown !== "files" || !ref || !pr || changes?.head === pr.headRefOid) return;
     const head = pr.headRefOid;
     void connection.command<GitChanges>({ type: "pull_request_changes", ...target, pr: ref }).then(
-      value => setChanges({ head, files: value.files }),
+      value => setChanges({ head, files: value.files, range: value.range }),
       (failure: unknown) => setChanges({ head, error: failureText(failure) }),
     );
   }, [shown, pr?.headRefOid]);
@@ -559,7 +559,7 @@ export function PullRequestPane({ target, number, initial, revision = 0, summary
                   {!files ? <p>Reading changes…</p>
                     : "error" in files ? <p role="status" className="text-muted-foreground">{files.error}</p>
                     : !files.files.length ? <p>No changed files.</p>
-                    : <ChangedFiles files={files.files} target={excerpt} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", ...target, pr: ref, path })} />}
+                    : <ChangedFiles files={files.files} target={excerpt} readDiff={(path) => connection.command<GitDiff>({ type: "pull_request_diff", ...target, pr: ref, path, ...(files.range ? { range: files.range } : {}) })} />}
                 </TabsContent>
                 <TabsContent value="tour" className="pt-3">
                   {shown === "tour" ? <TourPane target={{ ...target, pr: ref }} head={pr.headRefOid} onView={setTour} onOpenDiff={openExcerpt} /> : null}

@@ -109,6 +109,13 @@ describe("localBranches", () => {
     assert.deepEqual([...result.value].sort(), ["main", "newer", "older"]);
   });
 
+  it("lists a branch by its own name when a tag has the same name", async () => {
+    const repo = newRepo("tagged", ["release"]);
+    git(repo, "tag", "release");
+    const result = await localBranches(repo);
+    assert.deepEqual(result.ok && [...result.value].sort(), ["main", "release"]);
+  });
+
   it("is empty in a repository with no commits", async () => {
     const result = await localBranches(unbornRepository(root, "unborn-branches"));
     assert.deepEqual(result, { ok: true, value: [] });
@@ -279,6 +286,22 @@ describe("createWorktree", () => {
       value: { name: created.value.branch },
     });
     assert.deepEqual(await head(repo), { ok: true, value: { name: "main" } });
+  });
+
+  it("cuts from the branch, and tracks it when Git is set to, when a tag has the same name", async () => {
+    const repo = newRepo("tagged-base");
+    git(repo, "tag", "release");
+    git(repo, "switch", "--quiet", "-c", "release");
+    git(repo, "commit", "--quiet", "--allow-empty", "-m", "on the branch");
+    git(repo, "config", "branch.autoSetupMerge", "always");
+    const tip = git(repo, "rev-parse", "refs/heads/release");
+    const created = await createWorktree({ repo, from: "release", under: join(root, "tagged-cut") });
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+    assert.equal(git(created.value.path, "rev-parse", "HEAD"), tip);
+    assert.deepEqual(await head(repo), { ok: true, value: { name: "release" } });
+    assert.equal(git(repo, "config", `branch.${created.value.branch}.merge`).trim(), "refs/heads/release");
+    for (const from of [tip.trim(), "HEAD"]) assert.equal((await createWorktree({ repo, from, under: join(root, "tagged-cut") })).ok, true);
   });
 
   it("fails, and creates nothing, when the base branch does not exist", async () => {

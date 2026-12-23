@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { validateFilesystemScope } from "../isolation/filesystem.ts";
-import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, remoteUrl, submitReview, commentPullRequestLine, discardPendingReview, type Find } from "./pull-request.ts";
+import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestDiffRange, pullRequestRange, remoteUrl, submitReview, commentPullRequestLine, discardPendingReview, type Find } from "./pull-request.ts";
 import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods, pullRequestStack } from "./stack.ts";
 import type { StackInput, StackReview, StackReviewAction, StackStatus } from "../protocol/stack.ts";
 import { changes, changesText, commitContext, diff, fileDiff, rangeChanges, withLineCounts } from "./changes.ts";
@@ -3077,8 +3077,12 @@ export class SessionHost {
       case "pull_request_diff": {
         const { scope } = this.pullRequestPlace(command);
         return await this.readGit(async () => {
-          const range = await pullRequestRange(scope, command.pr);
-          return command.type === "pull_request_diff" ? await fileDiff(scope, command.path, range.base, range.head) : await rangeChanges(scope, range.base, range.head);
+          if (command.type === "pull_request_diff") {
+            const { base, head } = await pullRequestDiffRange(scope, command.pr, command.range);
+            return await fileDiff(scope, command.path, base, head);
+          }
+          const { base, head } = await pullRequestRange(scope, command.pr);
+          return { ...await rangeChanges(scope, base, head), range: { base, head } };
         });
       }
       case "pull_request_stack": {

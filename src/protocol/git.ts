@@ -49,7 +49,8 @@ export type BranchList = {
 
 export type GitFile = { path: string; status: string; added?: number; removed?: number };
 export type ChangesView = "uncommitted" | "branch";
-export type GitChanges = { files: GitFile[]; commits: string[]; base?: string; fingerprint?: string; branch?: string; defaultBranch?: string; canRename?: boolean };
+export type CommitRange = { base: string; head: string };
+export type GitChanges = { files: GitFile[]; commits: string[]; base?: string; fingerprint?: string; branch?: string; defaultBranch?: string; canRename?: boolean; range?: CommitRange };
 export type GitDiff = { text: string } | { binary: true } | { tooLarge: true };
 export type DiffLine = { kind: "added" | "removed" | "context"; text: string; old?: number; new?: number };
 export type DiffHunk = { oldStart: number; oldCount: number; newStart: number; newCount: number; lines: DiffLine[] };

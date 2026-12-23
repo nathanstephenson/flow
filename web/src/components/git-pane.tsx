@@ -196,7 +196,7 @@ export function GitPane({ sessionId, pullRequest, onPullRequestShown, diffTarget
       </TabsContent>
       <TabsContent value="Pull request" keepMounted>
         <PullRequestPane key={`${sessionId}:${reads.mount}`} target={{ sessionId }} initial={rememberedPullRequest} onRead={value => { memory.pullRequest = value; }} revision={reads.pullRequest} summary={git?.pr} disabled={busy} onAvailable={(pullRequest: boolean) => setAvailable(current => current.pullRequest === pullRequest ? current : { ...current, pullRequest })} onAddToDraft={onAddToDraft} diffTarget={prExcerpt}
-          stack={{ read: () => connection.command<StackStatus>({ type: "stack_status", sessionId }).then(status => status.view) }} />
+          stack={{ read: () => (memory.stackRead ?? connection.command<StackStatus>({ type: "stack_status", sessionId })).then(status => status.view) }} />
       </TabsContent>
       </div>
       <div ref={setFooter} className="shrink-0 border-t px-4 py-3 empty:hidden" />

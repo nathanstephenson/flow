@@ -30,8 +30,16 @@ function installGh() {
   chmodSync(path, 0o755);
   process.env.PATH = `${bin}:${env.PATH}`;
 }
+function registered(trunk: string, branches: string[]) {
+  writeFileSync(join(repo, ".git/gh-stack"), JSON.stringify({ schemaVersion: 1, stacks: [{ trunk: { branch: trunk }, branches: branches.map(branch => ({ branch })) }] }));
+}
+function inStack(...others: string[]) {
+  registered("main", ["feature", ...others]);
+  git(repo, "switch", "--quiet", "feature");
+}
 async function hostFixture() {
   installGh();
+  inStack();
   const host = new SessionHost();
   const backend = new FakeBackend();
   host.registerBackend(backend);
@@ -55,6 +63,7 @@ it("keeps Stack diagnostics and disables editors for non-interactive continuatio
 });
 
 it("uses exact local and remote CLI arguments without --open or stash", async () => {
+  inStack();
   const calls: string[][] = [];
   const gh = async (_scope: string, args: string[]) => { calls.push(args); return args[1] === "view" ? JSON.stringify(view) : ""; };
   await changeStack(repo, { action: "add", branches: ["third"] }, gh);
@@ -174,6 +183,7 @@ it("sends conflict assistance through the current Agent Session without permitti
 
 it("switches numeric local stack branches without passing a PR number to gh", async () => {
   git(repo, "branch", "123");
+  inStack("123");
   const numeric = { ...view, branches: [...view.branches, { ...view.branches[0], name: "123", isCurrent: false }] };
   const mock = async (_scope: string, args: string[]) => {
     assert.ok(args[1] === "--help" || args[1] === "view");
@@ -237,9 +247,6 @@ function defaultBranch(name = "main") {
   git(repo, "update-ref", `refs/remotes/origin/${name}`, name);
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${name}`);
 }
-function registered(trunk: string, branches: string[]) {
-  writeFileSync(join(repo, ".git/gh-stack"), JSON.stringify({ schemaVersion: 1, stacks: [{ trunk: { branch: trunk }, branches: branches.map(branch => ({ branch })) }] }));
-}
 
 it("hides Stack and asks nothing more when gh stack is missing", async () => {
   const calls: string[][] = [];
@@ -248,7 +255,47 @@ it("hides Stack and asks nothing more when gh stack is missing", async () => {
   assert.deepEqual(calls, [["stack", "--help"]]);
 });
 
+it("knows the checked out branch when a tag has the same name", async () => {
+  git(repo, "tag", "feature");
+  git(repo, "switch", "--quiet", "feature");
+  assert.equal((await stackStatus(repo, notInStack("feature"))).create?.current, "feature");
+  inStack();
+  assert.deepEqual((await stackStatus(repo, async (_scope, args) => args[1] === "view" ? JSON.stringify(view) : "")).view, view);
+});
+
+it("remembers that gh stack is installed, but not that it is missing", async () => {
+  const calls: string[][] = [];
+  let missing = true;
+  const gh = async (_scope: string, args: string[]) => { calls.push(args); if (missing) throw new Error('unknown command "stack" for "gh"'); return ""; };
+  assert.equal((await stackStatus(repo, gh)).available, false);
+  missing = false;
+  assert.equal((await stackStatus(repo, gh)).available, true);
+  assert.equal((await stackStatus(repo, gh)).available, true);
+  assert.deepEqual(calls, [["stack", "--help"], ["stack", "--help"]]);
+});
+
+it("waits for a running gh stack write before it reads the stack metadata", async () => {
+  git(repo, "switch", "--quiet", "feature");
+  let release = () => {};
+  let started = () => {};
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const starting = new Promise<void>(resolve => { started = resolve; });
+  const gh = async (_scope: string, args: string[]) => {
+    if (args[1] === "init") { started(); await released; registered("main", ["feature"]); }
+    return args[1] === "view" ? JSON.stringify(view) : "";
+  };
+  assert.equal((await stackStatus(repo, gh)).view, undefined);
+  const creating = changeStack(repo, { action: "init", trunk: "main", branches: ["feature"] }, gh);
+  await starting;
+  const reading = stackStatus(repo, gh);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  release();
+  await creating;
+  assert.deepEqual((await reading).view, view);
+});
+
 it("merges the whole stack with the chosen method and refuses an invalid method", async () => {
+  inStack();
   const calls: string[][] = [];
   const gh = async (_scope: string, args: string[]) => { calls.push(args); return args[1] === "view" ? JSON.stringify(view) : ""; };
   await changeStack(repo, { action: "merge", method: "SQUASH" }, gh);
@@ -257,6 +304,7 @@ it("merges the whole stack with the chosen method and refuses an invalid method"
 });
 
 it("refuses to merge a stack with a branch that has no open, ready pull request", async () => {
+  inStack();
   const branch = view.branches[0]!;
   const blocked = (changes: Partial<typeof branch>) => ({ ...view, branches: [{ ...branch, ...changes }] });
   assert.equal(stackMergeBlock(view), undefined);
@@ -289,7 +337,7 @@ it("offers only the repository's merge methods and refuses another method at con
 it("shows how far each stack branch is ahead of and behind its upstream", async () => {
   git(repo, "remote", "add", "origin", "https://github.com/test/repo.git");
   git(repo, "branch", "second");
-  git(repo, "switch", "--quiet", "feature");
+  inStack("second");
   git(repo, "commit", "--quiet", "--allow-empty", "-m", "remote");
   git(repo, "update-ref", "refs/remotes/origin/feature", "HEAD");
   git(repo, "reset", "--quiet", "--hard", "main");
@@ -297,12 +345,14 @@ it("shows how far each stack branch is ahead of and behind its upstream", async 
   git(repo, "commit", "--quiet", "--allow-empty", "-m", "local two");
   git(repo, "branch", "--quiet", "--set-upstream-to=origin/feature");
   const stack: StackView = { ...view, branches: [view.branches[0]!, { ...view.branches[0]!, name: "second", isCurrent: false }] };
+  process.env.GIT_TRACE = join(root, "trace");
   const status = await stackStatus(repo, async (_scope, args) => args[1] === "view" ? JSON.stringify(stack) : "");
+  assert.match(readFileSync(join(root, "trace"), "utf8"), /for-each-ref .*upstream:track.* refs\/heads\/feature refs\/heads\/second$/m);
   assert.deepEqual(status.view?.branches.map(branch => [branch.name, branch.ahead, branch.behind]), [["feature", 2, 1], ["second", undefined, undefined]]);
 });
 
 it("reads the registered stack of the current branch", async () => {
-  git(repo, "switch", "feature");
+  inStack();
   const calls: string[][] = [];
   const status = await stackStatus(repo, async (_scope, args) => { calls.push(args); return args[1] === "view" ? JSON.stringify(view) : "help"; });
   assert.deepEqual(status, { available: true, conflicts: [], rebasing: false, view });
@@ -315,7 +365,9 @@ it("offers Create stack with the default trunk and the local branches on a branc
   defaultBranch();
   registered("main", ["stacked"]);
   git(repo, "switch", "feature");
-  const status = await stackStatus(repo, notInStack("feature"));
+  const calls: string[][] = [];
+  const status = await stackStatus(repo, notInStack("feature", calls));
+  assert.deepEqual(calls, [["stack", "--help"]]);
   assert.equal(status.view, undefined);
   assert.equal(status.create?.current, "feature");
   assert.equal(status.create?.trunk, "main");
@@ -379,6 +431,7 @@ it("shows a one-line notice on the trunk and on a detached HEAD", async () => {
 });
 
 it("reports a gh stack view failure that is not the no-stack answer", async () => {
+  inStack();
   await assert.rejects(stackStatus(repo, async (_scope, args) => { if (args[1] === "view") throw new Error("GitHub request failed: HTTP 502"); return ""; }), /HTTP 502/);
 });
 

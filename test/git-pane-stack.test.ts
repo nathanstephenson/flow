@@ -15,14 +15,13 @@ type Element = { type: string; key?: string; props: Record<string, any> };
 let gitState: unknown;
 let repositoryState: boolean | undefined = true;
 let agentSessions: unknown[] = [];
-function component(file: string, command: (input: any) => Promise<any>, globals: Record<string, unknown> = {}) {
+function component(file: string, command: (input: any) => Promise<any>, globals: Record<string, unknown> = {}, memories = new Map<string, object>()) {
   const states: any[] = [];
   let index = 0;
   const effects: (() => void)[] = [];
   const exports: Record<string, (props: any) => Element> = {};
   const module = { exports };
   const require = createRequire(import.meta.url);
-  const memories = new Map<string, object>();
   const code = transformSync(readFileSync(new URL(`../web/src/components/${file}.tsx`, import.meta.url), "utf8"), { loader: "tsx", format: "cjs", jsx: "automatic" }).code;
   runInNewContext(code, { ...globals, module, exports, require: (name: string) => {
     if (name === "react") return {
@@ -44,7 +43,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
     if (name === "../../../src/client/relative-time.ts") return require("../src/client/relative-time.ts");
     return new Proxy({}, { get: (_target, key) => key });
   } });
-  return { render: (name: string, props: any) => { index = 0; return module.exports[name]!(props); }, effects: effects as ((() => void) & { deps?: unknown[] })[] };
+  return { render: (name: string, props: any) => { index = 0; return module.exports[name]!(props); }, effects: effects as ((() => void) & { deps?: unknown[] })[], memories };
 }
 function find(element: any, type: string, matches: (element: Element) => boolean = () => true): Element {
   if (element?.type === type && matches(element)) return element;
@@ -156,6 +155,24 @@ it("sends exactly the Changes, Stack and Pull request reads when it opens on a r
   }
   for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.deepEqual(calls, ["git_changes", "stack_status", "pull_request"]);
+});
+
+it("gives the pull request the Stack status that the Stack tab is reading", async () => {
+  const view = { trunk: "main", currentBranch: "one", branches: [] };
+  const pending: (() => void)[] = [];
+  const command = (input: any) => new Promise<any>(resolve => { if (input.type === "stack_status") pending.push(() => resolve({ available: true, conflicts: [], rebasing: false, view })); });
+  const pane = component("git-pane", command);
+  const tree = pane.render("GitPane", { sessionId: "session" });
+  const stack = component("stack-pane", command, {}, pane.memories);
+  stack.render("StackPane", find(tree, "StackPane").props);
+  for (const effect of stack.effects) effect();
+  const { read } = find(tree, "PullRequestPane").props.stack;
+  const shared = read();
+  assert.equal(pending.length, 1);
+  pending[0]!();
+  assert.deepEqual(await shared, view);
+  void read();
+  assert.equal(pending.length, 2);
 });
 
 it("refreshes PR data without remounting comment drafts from Changes", async () => {
@@ -803,13 +820,16 @@ it("adds a line comment to the pending review and shows open threads under their
   assert.equal(decorate()("c.ts", line, place).below, undefined);
 });
 
-it("reads the files of the pull request only when the Files tab shows", async () => {
-  const { render, load, flush, writes, effects } = prPane(prDetails({ threads: [] }), undefined, async () => ({ files: [] }));
+it("reads the files of the pull request only when the Files tab shows, and each diff from the same commits", async () => {
+  const range = { base: "a".repeat(40), head: "b".repeat(40) };
+  const { render, load, flush, writes, effects } = prPane(prDetails({ threads: [] }), undefined, async () => ({ files: [{ status: "M", path: "a.ts" }], range }));
   await load();
   assert.equal(find(render(), "Tabs").props.value, "files");
   effects.findLast(effect => effect.deps?.[0] === "files")!();
   await flush();
   assert.deepEqual(JSON.parse(JSON.stringify(writes())), [{ type: "pull_request_changes", sessionId: "session", pr: prRef }]);
+  await find(render(), "ChangedFiles").props.readDiff("a.ts");
+  assert.deepEqual(JSON.parse(JSON.stringify(writes().at(-1))), { type: "pull_request_diff", sessionId: "session", pr: prRef, path: "a.ts", range });
 });
 
 it("hides Add to Draft without a handler and shows a refusal from the handler", async () => {
