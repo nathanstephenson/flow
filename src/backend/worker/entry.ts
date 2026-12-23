@@ -67,6 +67,7 @@ export function runWorker(): void {
         (connectionId, refresh) => rpc.call("mcp.token", [connectionId, refresh]));
       if (localMcp) {
         localMcp.connectTimeoutMs = 120_000;
+        localMcp.onSettled = () => rpc.notify("mcp.status", localMcp!.status());
         localMcpOpening = localMcp.open();
         localMcpOpening.catch(() => {});
       }
@@ -186,6 +187,7 @@ export function runWorker(): void {
         if (!session!.startWorkflowSubagent) throw new Error("Workflow Subagents are not supported");
         const id = args[0] as string;
         if (workflows.has(id)) throw new Error("Duplicate workflow handle");
+        if (!localMcp) updateTools(args[2] as McpToolMetadata[]);
         const handle = session!.startWorkflowSubagent({ ...(args[1] as WorkflowMetadata), emit: (activity) => rpc.notify("workflow.event", { id, activity }) });
         workflows.set(id, handle);
         void handle.done.then(

@@ -341,6 +341,8 @@ export type ViewState = {
    * second one while a turn is in flight and a compaction is not a turn to queue behind.
    */
   compacting?: true;
+  /** The MCP servers a turn waits for before it starts. */
+  waitingForMcp?: string[] | undefined;
   /**
    * Whether anybody has said anything yet.
    *
@@ -481,7 +483,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
       return { ...state, entries: upsert(state.entries, { kind: "user", id: event.id, text: event.text, producer: event.producer, at }) };
 
     case "turn_started":
-      return { ...state, turnInFlight: true };
+      return { ...state, turnInFlight: true, ...doneWaitingForMcp(state) };
 
     case "message":
       return {
@@ -786,6 +788,10 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
       // before a compaction as after one, rather than a new object every time this arrives.
       return event.active ? { ...state, compacting: true } : omitCompacting(state);
 
+    case "mcp_waiting":
+      return event.servers.length ? { ...state, turnInFlight: true, waitingForMcp: event.servers }
+        : { ...state, turnInFlight: false, ...doneWaitingForMcp(state) };
+
     case "compacted":
       return {
         ...omitCompacting(state),
@@ -805,6 +811,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
         ...state,
         lifecycle: "dormant",
         turnInFlight: false,
+        ...doneWaitingForMcp(state),
         queue: [],
         queuedMessages: [],
         // Neither an Enquiry nor a Permission Prompt can survive its Backend Session: the promise a
@@ -822,6 +829,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
         ...state,
         lifecycle: "settled",
         turnInFlight: false,
+        ...doneWaitingForMcp(state),
         queue: [],
         queuedMessages: [],
         asking: undefined,
@@ -873,6 +881,7 @@ function applyEvent(state: ViewState, event: AgentEvent, at: string): ViewState 
         ...state,
         lifecycle: "ended",
         turnInFlight: false,
+        ...doneWaitingForMcp(state),
         endedReason: event.reason,
         asking: undefined,
         authorising: undefined,
@@ -890,6 +899,10 @@ function omitCompacting(state: ViewState): ViewState {
   if (!state.compacting) return state;
   const { compacting: _dropped, ...rest } = state;
   return rest;
+}
+
+function doneWaitingForMcp(state: ViewState): Pick<ViewState, "waitingForMcp"> {
+  return state.waitingForMcp ? { waitingForMcp: undefined } : {};
 }
 
 /**

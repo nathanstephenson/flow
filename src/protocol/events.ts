@@ -575,6 +575,8 @@ export type AgentEvent =
    * there it means "a human asked for this and it has not come back yet".
    */
   | { type: "compacting"; active: boolean }
+  /** A turn waits for these MCP servers to connect. Empty when it stops waiting without starting. */
+  | { type: "mcp_waiting"; servers: string[] }
   | { type: "model_changed"; model: ModelInfo }
   | { type: "effort_changed"; effort: EffortLevel }
   | { type: "permission_mode_changed"; mode: AgentPermissionMode }
@@ -619,6 +621,7 @@ export const HOST_OWNED_EVENT_TYPES = [
   "diff_excerpts",
   "shown_image",
   "shown_artifact",
+  "mcp_waiting",
 ] as const;
 
 export type HostOwnedEventType = (typeof HOST_OWNED_EVENT_TYPES)[number];

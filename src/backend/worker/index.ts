@@ -11,6 +11,7 @@ import { workflowBuilderFolder, type SharedSandbox } from "../../isolation/share
 import type { FilesystemIsolationMode } from "../../protocol/settings.ts";
 import { nodeExecutionAssets } from "../../isolation/node-assets.ts";
 import type { ImportableConversation } from "../../protocol/imports.ts";
+import type { McpStatus } from "../../protocol/mcp.ts";
 import type { AgentBackend, BackendCreateOptions, ImportedConversation, StoreImage, BackendSession, WorkflowSubagentHandle, WorkflowSubagentOptions, PromptAttachment } from "../types.ts";
 import type { PlanLimitWindows } from "../../protocol/plan-limits.ts";
 import type { AgentPermissionMode, BackendEvent, Capabilities, EffortLevel, PermissionDecision, Skill, Spend } from "../../protocol/events.ts";
@@ -478,6 +479,9 @@ class WorkerSession implements BackendSession {
         this.options.emit(event);
         break;
       }
+      case "mcp.status":
+        if (this.options.mcp instanceof SandboxMcpSession) this.options.mcp.update(value as McpStatus[]);
+        break;
       case "workflow.event": {
         const { id, activity } = value as { id: string; activity: Parameters<WorkflowSubagentOptions["emit"]>[0] };
         this.workflows.get(id)?.emit(activity);
@@ -501,7 +505,7 @@ class WorkerSession implements BackendSession {
     const done = new Promise<string>((resolve, reject) => { this.workflows.set(id, { emit, resolve, reject }); });
     // A caller may attach its rejection handler after the synchronous handle has returned.
     void done.catch(() => {});
-    const started = this.rpc.call("workflow.start", [id, metadata]);
+    const started = this.rpc.call("workflow.start", [id, metadata, mcpMetadata(this.options.mcp)]);
     void started.catch((error: Error) => { this.workflows.get(id)?.reject(error); this.workflows.delete(id); });
     return {
       done,

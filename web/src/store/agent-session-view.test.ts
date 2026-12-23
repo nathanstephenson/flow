@@ -326,6 +326,7 @@ describe("the Chrome shallow compare", () => {
     authorising: undefined,
     todoList: undefined,
     compacting: false,
+    waitingForMcp: undefined,
     spoken: false,
     link: "live" as const,
   };
