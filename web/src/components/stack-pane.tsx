@@ -61,7 +61,11 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
       setReview(undefined);
     }
     loadedBranch.current = git?.branch;
-    return connection.command<StackStatus>({ type: "stack_status", sessionId }).then(value => {
+    const read = connection.command<StackStatus>({ type: "stack_status", sessionId });
+    const clear = () => { if (memory.stackRead === read) memory.stackRead = undefined; };
+    memory.stackRead = read;
+    void read.then(clear, clear);
+    return read.then(value => {
       if (generation !== requestGeneration.current) return;
       memory.stack = { branch: loadedBranch.current, status: value };
       setReadError("");

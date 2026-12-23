@@ -3,7 +3,7 @@ import { githubRepository, localRepository, mergeMethods, mergeSettingsFields, c
 import { cleanStack } from "./stack.ts";
 import { pushTarget, remoteHead } from "./push.ts";
 import { localStack, stackParent } from "./stack-metadata.ts";
-import type { PullRequestInput } from "../protocol/git.ts";
+import type { CommitRange, PullRequestInput } from "../protocol/git.ts";
 import { head, isRepository, run, GIT_READ_TIMEOUT_MS, GIT_WRITE_TIMEOUT_MS } from "./git.ts";
 import type { MergeMethod, PullRequestActionInput, PullRequestCheck, PullRequestCheckLog, PullRequestComment, PullRequestCommentInput, PullRequestDetails, PullRequestDraftInput, PullRequestEditInput, PullRequestLineCommentInput, PullRequestListItem, PullRequestListState, PullRequestRef, PullRequestRerunInput, PullRequestReviewInput, PullRequestThread, PullRequestThreadInput, DiffSide } from "../protocol/pull-request.ts";
 
@@ -208,6 +208,13 @@ export async function pullRequestRange(scope: string, ref: PullRequestRef, githu
     if (!await hasCommit(scope, pr.headRefOid) || !await hasCommit(scope, pr.baseRefOid)) throw new Error("The pull request has changed. Reload it before continuing.");
   }
   return { base: pr.baseRefOid, head: pr.headRefOid, pr };
+}
+
+export async function pullRequestDiffRange(scope: string, ref: PullRequestRef, known: CommitRange | undefined, github: Gh = gh): Promise<CommitRange> {
+  if (known === undefined) return pullRequestRange(scope, ref, github);
+  validate(ref);
+  if (![known?.base, known?.head].every(oid => typeof oid === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(oid))) throw new Error("Invalid commit range.");
+  return await hasCommit(scope, known.base) && await hasCommit(scope, known.head) ? known : pullRequestRange(scope, ref, github);
 }
 
 async function target(scope: string, ref: PullRequestRef, github: Gh): Promise<ResolvedPullRequest & { branch: string }> {

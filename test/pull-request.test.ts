@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { git, repository } from "./git-fixture.ts";
 import { FakeBackend } from "../src/backend/fake/index.ts";
 import type { MergeMethod, PullRequestDetails, PullRequestRef } from "../src/protocol/pull-request.ts";
-import { pullRequest, commentPullRequest, resolvePullRequestThread, changePullRequest, pullBranch, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, submitReview, commentPullRequestLine, discardPendingReview } from "../src/daemon/pull-request.ts";
+import { pullRequest, commentPullRequest, resolvePullRequestThread, changePullRequest, pullBranch, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, pullRequestDiffRange, listPullRequests, projectPullRequest, projectTarget, pullRequestRange, submitReview, commentPullRequestLine, discardPendingReview } from "../src/daemon/pull-request.ts";
 import { resolveRepository } from "../src/daemon/repository.ts";
 import { CommandRefused, SessionHost } from "../src/daemon/host.ts";
 import type { Gh } from "../src/daemon/github.ts";
@@ -698,6 +698,16 @@ test("a pull request range fetches missing commits once and writes no refs", asy
     assert.deepEqual(await pullRequestRange(path, ref, github).then(range => [range.base, range.head]), [base, head]);
     git(server, "update-ref", "refs/pull/1/head", head);
     await assert.rejects(pullRequestRange(path, ref, mock({ headOid: "c".repeat(40), baseOid: base }).github), /has changed/);
+    const { github: counted, calls } = mock({ headOid: head, baseOid: base });
+    const range = { base, head };
+    assert.deepEqual(await pullRequestDiffRange(path, ref, range, counted), range);
+    for (const oid of ["HEAD", "main", head.slice(0, 12), head.toUpperCase(), `${head}0`, `--${head.slice(2)}`, `${head}\n`, undefined]) await assert.rejects(pullRequestDiffRange(path, ref, { base, head: oid as string }, counted), /Invalid commit range/);
+    assert.deepEqual(calls, []);
+    for (const known of [undefined, { base, head: "c".repeat(40) }]) {
+      const found = await pullRequestDiffRange(path, ref, known, counted);
+      assert.deepEqual([found.base, found.head], [base, head]);
+    }
+    assert.equal(calls.filter(args => args[1] === "graphql").length, 2);
     await rm(path, { recursive: true, force: true });
   } finally { await rm(parent, { recursive: true, force: true }); }
 });

@@ -313,10 +313,13 @@ describe("Pull Request Tour", () => {
 
   it("reads the Pull Request range for an Agent Session", async () => {
     const sessionId = await prHost.create({ scope: repo });
-    const changes = await prHost.execute({ type: "pull_request_changes", sessionId, pr: ref }) as { files: { path: string }[] };
+    const changes = await prHost.execute({ type: "pull_request_changes", sessionId, pr: ref }) as { files: { path: string }[]; range: { base: string; head: string } };
     assert.deepEqual(changes.files.map(file => file.path), ["search.txt"]);
     const diff = await prHost.execute({ type: "pull_request_diff", sessionId, pr: ref, path: "search.txt" }) as { text: string };
     assert.match(diff.text, /\+search/);
+    assert.deepEqual(changes.range, { base: git(repo, "rev-parse", "main").trim(), head: git(repo, "rev-parse", "feature/tour").trim() });
+    writeFileSync(join(root, "bin", "gh"), "#!/bin/sh\nexit 1\n");
+    assert.deepEqual(await prHost.execute({ type: "pull_request_diff", sessionId, pr: ref, path: "search.txt", range: changes.range }), diff);
   });
 
   it("refuses a Project that is not a repository", () => {

@@ -27,13 +27,26 @@ const install = "Install gh-stack on the Session Host: gh extension install gith
 const notInStack = /is not part of a stack/i;
 export const otherWorktreeRebase = "A stack rebase is in progress in another worktree.";
 const queues = new Map<string, Promise<unknown>>();
+const installed = new WeakSet<Gh>();
 
-async function runStack(scope: string, args: string[], github: Gh): Promise<string> {
+async function queueStack<T>(scope: string, work: () => Promise<T>): Promise<T> {
   const key = await commonGitPath(scope, ".");
-  const run = (queues.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => github(scope, ["stack", ...args]));
+  const run = (queues.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
   queues.set(key, run);
   try { return await run; }
   finally { if (queues.get(key) === run) queues.delete(key); }
+}
+
+function runStack(scope: string, args: string[], github: Gh): Promise<string> {
+  return queueStack(scope, () => github(scope, ["stack", ...args]));
+}
+
+function requireStack(scope: string, github: Gh): Promise<void> {
+  return queueStack(scope, async () => {
+    if (installed.has(github)) return;
+    await github(scope, ["stack", "--help"]);
+    installed.add(github);
+  });
 }
 
 async function gitPathExists(scope: string, name: string): Promise<boolean> {
@@ -41,7 +54,7 @@ async function gitPathExists(scope: string, name: string): Promise<boolean> {
 }
 
 export async function stackStatus(scope: string, github: Gh = gh): Promise<StackStatus> {
-  try { await runStack(scope, ["--help"], github); }
+  try { await requireStack(scope, github); }
   catch { return { available: false, conflicts: [], rebasing: false }; }
   const conflicts = (await git(scope, ["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
   const stackRebase = await access(await commonGitPath(scope, "gh-stack-rebase-state")).then(() => true, () => false);
@@ -58,8 +71,10 @@ export async function stackStatus(scope: string, github: Gh = gh): Promise<Stack
   if (!listed.value.includes(branch)) return { ...status, notice: "This branch has no commits yet. Commit first to create a stack." };
   const trunkNotice = `${branch} is a trunk. Switch to another branch to create a stack.`;
   if (stacks.some(stack => stack.trunk.branch === branch)) return { ...status, notice: trunkNotice };
-  try { return { ...status, view: await withTracking(scope, parseStack(await runStack(scope, ["view", "--json"], github))) }; }
-  catch (error) { if (!notInStack.test(String(error))) throw error; }
+  if (stacks.some(stack => stack.branches.some(member => member.branch === branch))) {
+    try { return { ...status, view: await withTracking(scope, parseStack(await runStack(scope, ["view", "--json"], github))) }; }
+    catch (error) { if (!notInStack.test(String(error))) throw error; }
+  }
   const trunk = (await localRepository(scope, branch))?.defaultBranches.find(name => listed.value.includes(name));
   if (branch === trunk) return { ...status, notice: trunkNotice };
   const stacked = new Set(stacks.flatMap(stack => stack.branches.map(member => member.branch)));
@@ -67,7 +82,7 @@ export async function stackStatus(scope: string, github: Gh = gh): Promise<Stack
 }
 
 async function withTracking(scope: string, view: StackView): Promise<StackView> {
-  const tracking = new Map((await git(scope, ["for-each-ref", "--format=%(refname:short)%00%(upstream)%00%(upstream:track,nobracket)", "refs/heads"])).split("\n").map(line => line.split("\0")).map(([name, upstream, track]) => [name, upstream ? track ?? "" : undefined]));
+  const tracking = new Map((await git(scope, ["for-each-ref", "--format=%(refname:lstrip=2)%00%(upstream)%00%(upstream:track,nobracket)", ...view.branches.map(branch => `refs/heads/${branch.name}`)])).split("\n").map(line => line.split("\0")).map(([name, upstream, track]) => [name, upstream ? track ?? "" : undefined]));
   for (const branch of view.branches) {
     const track = tracking.get(branch.name);
     if (track === undefined || track === "gone") continue;
@@ -173,7 +188,7 @@ export async function stackFingerprint(scope: string, view: StackView, sync = fa
 }
 
 async function validateInit(scope: string, trunk: unknown, branches: string[], github: Gh): Promise<void> {
-  try { await runStack(scope, ["--help"], github); }
+  try { await requireStack(scope, github); }
   catch { throw new Error(install); }
   const listed = await localBranches(scope);
   if (!listed.ok) throw new Error(listed.failure.message);

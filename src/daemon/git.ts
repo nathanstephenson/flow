@@ -146,8 +146,8 @@ export function gitAvailable(): Promise<boolean> {
  * instead — reported with `detached` set, never as a branch called `HEAD`.
  */
 export async function head(scope: string): Promise<GitResult<Branch>> {
-  const symbolic = await run(scope, ["symbolic-ref", "--short", "-q", "HEAD"], GIT_READ_TIMEOUT_MS);
-  if (symbolic.ok) return { ok: true, value: { name: symbolic.value.trim() } };
+  const symbolic = await run(scope, ["symbolic-ref", "-q", "HEAD"], GIT_READ_TIMEOUT_MS);
+  if (symbolic.ok) return { ok: true, value: { name: symbolic.value.trim().replace(/^refs\/heads\//, "") } };
 
   const commit = await run(scope, ["rev-parse", "--short", "HEAD"], GIT_READ_TIMEOUT_MS);
   if (!commit.ok) return commit;
@@ -158,7 +158,7 @@ export async function head(scope: string): Promise<GitResult<Branch>> {
 export async function localBranches(scope: string): Promise<GitResult<string[]>> {
   const listed = await run(
     scope,
-    ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"],
+    ["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", "refs/heads"],
     GIT_READ_TIMEOUT_MS,
   );
   if (!listed.ok) return listed;
@@ -346,12 +346,13 @@ export async function createWorktree(options: {
   if (!planned.ok) return planned;
 
   const { branch, path } = planned.value;
+  const from = await refExists(options.repo, options.from) ? `refs/heads/${options.from}` : options.from;
   // The leading `<under>/<repo>` is left to git, which creates it. Pre-creating it here left an
   // empty directory behind whenever `worktree add` then failed — a failed creation must leave
   // nothing, because the caller is about to decide there is no Agent Session either.
   const added = await run(
     options.repo,
-    ["worktree", "add", "-b", branch, path, options.from],
+    ["worktree", "add", "-b", branch, path, from],
     GIT_WRITE_TIMEOUT_MS,
   );
   if (!added.ok) return added;
