@@ -298,7 +298,8 @@ export class SummaryModelSpare {
       modelId: model.modelId,
       sink,
       session: backend
-        .create({ scope: SUMMARY_SCOPE(), modelId: model.modelId, tools: "none", emit: (event) => sink.deliver(event) })
+        .create({ scope: SUMMARY_SCOPE(), modelId: model.modelId, tools: "none", emit: (event) => sink.deliver(event),
+          evict: () => { if (this.held?.sink === sink) this.drop(); } })
         .then((session) => this.keep(session))
         .catch(() => undefined),
     };

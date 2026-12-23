@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { createSandbox, sandboxUnavailable, type Sandbox, type SandboxMount, type SandboxProvider } from "./sandbox.ts";
+import { createSandbox, sandboxMounts, sandboxUnavailable, type Sandbox, type SandboxMount, type SandboxProvider } from "./sandbox.ts";
 
 /** The fixed folder for Workflow builder Scopes, the Summary Model Scope and temporary sandbox state, so that one mount covers them. */
 export function workflowBuilderFolder(): string {
@@ -18,6 +18,8 @@ export function summaryFolder(): string {
   return path;
 }
 
+type BackendMounts = (scope: string) => { writable: string[]; readable: string[] };
+
 /** One VM for all sandbox sessions of a Session Host. sbx cannot add mounts after create, so it mounts fixed roots. */
 export class SharedSandbox {
   private vm: { sandbox: Sandbox; mounts: SandboxMount[] } | undefined;
@@ -25,7 +27,10 @@ export class SharedSandbox {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly stateRoot: string;
   private readonly projectRoot: () => string | undefined;
-  constructor(stateRoot: string, projectRoot: () => string | undefined) { this.stateRoot = stateRoot; this.projectRoot = projectRoot; }
+  private readonly backendMounts: BackendMounts;
+  constructor(stateRoot: string, projectRoot: () => string | undefined, backendMounts: BackendMounts = () => ({ writable: [], readable: [] })) {
+    this.stateRoot = stateRoot; this.projectRoot = projectRoot; this.backendMounts = backendMounts;
+  }
 
   /** Project Root, Worktrees folder and builder folder hold shared Scopes; the sessions folder holds session state. */
   roots(): string[] {
@@ -59,8 +64,9 @@ export class SharedSandbox {
       const folder = join(this.stateRoot, "sandbox");
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       const name = `flow-shared-${createHash("sha256").update(this.stateRoot).digest("hex").slice(0, 16)}`;
-      const sandbox = await createSandbox(provider, { name, workspace, mounts, env: {} }, join(folder, "shared.json"), signal);
-      this.vm = { sandbox, mounts };
+      const union = this.withBackendMounts(workspace, mounts);
+      const sandbox = await createSandbox(provider, { name, workspace, mounts: union, env: {} }, join(folder, "shared.json"), signal);
+      this.vm = { sandbox, mounts: union };
       startup = sandbox.startup;
     }
     const unhold = this.vm.sandbox.hold();
@@ -68,6 +74,13 @@ export class SharedSandbox {
     const entry = { evict, released: new Promise<void>((resolve) => { release = resolve; }) };
     this.holds.add(entry);
     return { sandbox: this.vm.sandbox, startup, release: () => { if (this.holds.delete(entry)) { unhold(); release(); } } };
+  }
+
+  private withBackendMounts(workspace: string, mounts: SandboxMount[]): SandboxMount[] {
+    const { writable, readable } = this.backendMounts(workspace);
+    const paths = (readOnly: boolean) => mounts.filter((mount) => mount.readOnly === readOnly).map((mount) => mount.path);
+    return sandboxMounts([...paths(false), ...writable.filter(existsSync)], [...paths(true), ...readable.filter(existsSync)])
+      .map((mount) => mounts.find((own) => own.path === mount.path && own.readOnly === mount.readOnly) ?? mount);
   }
 
   /** Removes the VM when the Session Host stops, after every hold is released. */

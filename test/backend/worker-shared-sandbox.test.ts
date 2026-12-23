@@ -5,8 +5,11 @@ import { join } from "node:path";
 import test, { before } from "node:test";
 import { WorkerBackend } from "../../src/backend/worker/index.ts";
 import { SharedSandbox, workflowBuilderFolder } from "../../src/isolation/shared-sandbox.ts";
-import { fakeProvider } from "./sandbox-fixture.ts";
-import { summariseToName } from "../../src/daemon/summariser.ts";
+import { fakeHostClaude, fakeProvider } from "./sandbox-fixture.ts";
+import { SessionHost } from "../../src/daemon/host.ts";
+import { TranscriptStore } from "../../src/daemon/store.ts";
+import { SummaryModelSpare, summariseToName } from "../../src/daemon/summariser.ts";
+import type { AgentBackend } from "../../src/backend/types.ts";
 import type { BackendEvent } from "../../src/protocol/events.ts";
 
 const backendModule = new URL("./worker-fixture.ts", import.meta.url).href;
@@ -117,4 +120,96 @@ test("a Summary Model naming session starts in the shared VM", async (t) => {
   assert.deepEqual(errors.map(String), []);
   assert.equal(f.calls()[0], "create");
   await vm.close();
+});
+
+function hosted(t: import("node:test").TestContext) {
+  const { f, dir } = shared(t);
+  const root = join(f.stateRoot, "..");
+  const claude = fakeHostClaude(join(root, "native"), "1.0.0");
+  const paths = { claudeSkills: dir(join(root, "claude", "skills")), piSkills: dir(join(root, "pi", "skills")), piPackage: dir(join(root, "pi-package")) };
+  delete f.support.provider.claudePath;
+  const store = new TranscriptStore(f.stateRoot);
+  const host = new SessionHost({ store, projectRoot: () => f.scope, filesystemIsolationMode: () => "sandbox", sandboxSharing: () => "shared" });
+  const register = (backend: "claude" | "pi", options: { piPackage?: string; readablePaths?: string[] } = {}) => host.registerBackend(new WorkerBackend({
+    backend, backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox", sandbox: () => f.support, sharedSandbox: () => host.sharedSandbox(),
+    env: { CLAUDE_CONFIG_DIR: join(root, "claude"), PI_CODING_AGENT_DIR: join(root, "pi") },
+    backendRuntime: () => backend === "claude" ? { claudePath: claude.link } : { piPackage: options.piPackage ?? paths.piPackage },
+    ...(options.readablePaths ? { readablePaths: options.readablePaths } : {}) }));
+  const count = (call: string) => f.calls().filter((line) => line.startsWith(call)).length;
+  return { f, host, register, claude, paths, count };
+}
+
+for (const order of [["claude", "pi"], ["pi", "claude"]] as const) {
+  test(`${order.join(" then ")} start in one VM that mounts what both need`, async (t) => {
+    const { f, host, register, claude, paths, count } = hosted(t);
+    register("claude");
+    register("pi");
+    try {
+      for (const backend of order) await host.create({ scope: f.scope, backend });
+      assert.deepEqual([count("create"), count("remove")], [1, 0]);
+      for (const path of [claude.versions, ...Object.values(paths)]) {
+        assert.deepEqual(f.spec().additionalWorkspaces.filter((mount) => mount.path === path), [{ path, readOnly: true }]);
+      }
+    } finally { await host.shutdown(); }
+    assert.deepEqual([count("create"), count("remove")], [1, 1]);
+  });
+}
+
+const broken: [string, { piPackage?: string; readablePaths?: string[] }][] = [["package", { piPackage: "/missing/pi" }], ["asset", { readablePaths: ["/missing/asset"] }]];
+for (const [name, options] of broken) {
+  test(`a missing Pi ${name} does not stop Claude`, async (t) => {
+    const { f, host, register, count } = hosted(t);
+    t.mock.method(console, "error", () => {});
+    register("claude");
+    register("pi", options);
+    try {
+      await host.create({ scope: f.scope, backend: "claude" });
+      await assert.rejects(host.create({ scope: f.scope, backend: "pi" }), /ENOENT/);
+      assert.deepEqual([count("create"), count("remove")], [1, 0]);
+    } finally { await host.shutdown(); }
+  });
+}
+
+test("a mount change evicts the idle Summary Model spare", async (t) => {
+  const { f, vm, backend, stateDir, dir, setProjectRoot } = shared(t);
+  const spare = new SummaryModelSpare();
+  spare.warm(backend, { backend: "pi", modelId: "fixture-model" });
+  await settle();
+  const next = dir(join(f.stateRoot, "..", "next"));
+  setProjectRoot(next);
+  await (await backend.create({ scope: next, stateDir: stateDir("s1"), emit: () => {} })).dispose();
+  spare.dispose();
+  await vm.close();
+  assert.deepEqual(f.calls().filter((call) => !call.startsWith("exec")).map((call) => call.split(" ")[0]), ["create", "remove", "create", "remove"]);
+});
+
+test("a mount change waits for a naming in progress", async (t) => {
+  const { f, vm, backend, stateDir, dir, setProjectRoot } = shared(t);
+  let prompted!: () => void, answer!: () => void;
+  const prompting = new Promise<void>((resolve) => { prompted = resolve; }), answered = new Promise<void>((resolve) => { answer = resolve; });
+  const naming: AgentBackend = { name: "pi", create: async (options) => {
+    const session = await backend.create(options);
+    session.prompt = async () => {
+      prompted();
+      await answered;
+      options.emit({ type: "message", id: "name", text: "Add retry to the uploader", final: true });
+      options.emit({ type: "turn_ended", turnId: "name", reason: "complete" });
+    };
+    return session;
+  } };
+  const model = { backend: "pi", modelId: "fixture-model" }, spare = new SummaryModelSpare();
+  spare.warm(naming, model);
+  const name = spare.name(naming, model, "hello");
+  await prompting;
+  const next = dir(join(f.stateRoot, "..", "next"));
+  setProjectRoot(next);
+  const session = backend.create({ scope: next, stateDir: stateDir("s1"), emit: () => {} });
+  await settle();
+  assert.equal(f.calls().filter((call) => call.startsWith("remove")).length, 0);
+  answer();
+  assert.equal(await name, "Add retry to the uploader");
+  await (await session).dispose();
+  spare.dispose();
+  await vm.close();
+  assert.deepEqual(f.calls().filter((call) => !call.startsWith("exec")).map((call) => call.split(" ")[0]), ["create", "remove", "create", "remove"]);
 });
