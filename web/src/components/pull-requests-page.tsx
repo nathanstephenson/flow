@@ -165,7 +165,7 @@ function PullRequestRows({ label, items, onOpen, onSession }: { label: string; i
             {item.mine ? null : <span className="max-w-24 shrink-0 truncate">{item.author}</span>}
             <ReviewIcon item={item} />
             <span className="hidden min-w-20 shrink-0 text-right tabular-nums @lg/pull-requests:inline"><span className="text-diff-added">+{item.additions}</span> <span className="text-destructive">−{item.deletions}</span></span>
-            <time className="min-w-8 shrink-0 text-right tabular-nums @lg/pull-requests:w-18" dateTime={item.updatedAt} title={`Updated ${new Date(item.updatedAt).toLocaleString()}`}>{relativeTime(item.updatedAt)}</time>
+            <time className="min-w-8 shrink-0 text-right whitespace-nowrap tabular-nums @lg/pull-requests:w-20" dateTime={item.updatedAt} title={`Updated ${new Date(item.updatedAt).toLocaleString()}`}>{relativeTime(item.updatedAt)}</time>
           </button>
           {linked ? (
             <span className="flex w-8 shrink-0">
