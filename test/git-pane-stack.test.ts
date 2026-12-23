@@ -38,6 +38,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
     if (name === "@/git-pane-memory.ts") return { gitPaneMemory: (sessionId: string) => memories.get(sessionId) ?? memories.set(sessionId, {}).get(sessionId) };
     if (name === "@/git-state.ts") return { useGitState: () => ({ git: gitState, repository: repositoryState }) };
     if (name === "@/presentation/git.ts") return require("../web/src/presentation/git.ts");
+    if (name === "@/presentation/projects.ts") return require("../web/src/presentation/projects.ts");
     if (name === "@/presentation/pull-request.ts") return require("../web/src/presentation/pull-request.ts");
     if (name === "../../../src/protocol/stack.ts") return require("../src/protocol/stack.ts");
     if (name === "../../../src/client/relative-time.ts") return require("../src/client/relative-time.ts");
@@ -1706,7 +1707,7 @@ it("Pull Requests page uses a live Agent Session of the pull request for Add to 
   assert.equal(find(render(), "PullRequestPane").props.onAddToDraft, undefined);
   assert.equal(find(render(), "PullRequestPane").props.stack.sessionId, undefined);
   findButton(find(render(), "PullRequestPane").props.headerAction, "Start Agent Session");
-  agentSessions = [{ id: "live", git: { changed: 2, pr: { number: 1, url: "https://github.com/test/repo/pull/1" } } }];
+  agentSessions = [{ id: "older", restingAt: "2025-01-01", git: { pr: { number: 1, url: "https://github.com/test/repo/pull/1" } } }, { id: "live", restingAt: "2025-01-02", git: { changed: 2, pr: { number: 1, url: "https://github.com/test/repo/pull/1" } } }];
   assert.equal(typeof find(render(), "PullRequestPane").props.onAddToDraft, "function");
   assert.deepEqual(JSON.parse(JSON.stringify(find(render(), "PullRequestPane").props.stack)), { sessionId: "live", changed: true });
   findButton(find(render(), "PullRequestPane").props.headerAction, "Open Agent Session").props.onClick();
@@ -1740,4 +1741,89 @@ it("counts the current pull request of the Stack from the trunk", () => {
     const heading = find(tree, "AccordionTrigger").props.children.props.children[0];
     assert.match(textContent(heading.type(heading.props)), new RegExp(text));
   }
+});
+
+function findNamed(element: any, name: string, matches: (element: Element) => boolean = () => true): any {
+  if (element?.type?.name === name && matches(element)) return element;
+  for (const child of [element?.props?.children].flat(Infinity)) {
+    const found = child && typeof child === "object" ? findNamed(child, name, matches) : undefined;
+    if (found) return found;
+  }
+}
+function listPage(command: (input: any) => unknown) {
+  const opened: unknown[] = [];
+  const calls: any[] = [];
+  const page = component("pull-requests-page", async input => { calls.push(JSON.parse(JSON.stringify(input))); return command(input); }, { setTimeout: (run: () => void) => { run(); }, clearTimeout() {} });
+  const render = (): Element => {
+    const list = findNamed(page.render("PullRequestsPage", { project: "/repo", drafts: {}, onNavigate: (_: string, number: number) => opened.push(number), onSession: (id: string) => opened.push(id) }), "PullRequestList");
+    return list.type(list.props);
+  };
+  const load = async () => { render(); page.effects.at(-1)!(); for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const rows = (label: string): Element => { const found = findNamed(render(), "PullRequestRows", node => node.props.label === label); return found.type(found.props); };
+  const type = (value: string) => find(render(), "Input").props.onChange({ target: { value } });
+  return { calls, opened, render, load, rows, type };
+}
+const listItem = (number: number, extra: object = {}) => ({ repo: "test/repo", number, id: `PR_${number}`, title: `T${number}`, author: "me", mine: true, state: "OPEN", isDraft: false, updatedAt: "2025-01-01T00:00:00Z", checks: "none", reviewDecision: null, reviewRequested: false, additions: 12, deletions: 4, ...extra });
+
+it("lists open pull requests with the Base Branch, diff size and the author when it is not the viewer", async () => {
+  const page = listPage(() => [listItem(1), listItem(2, { author: "octocat", mine: false, baseBranch: "feature" })]);
+  await page.load();
+  assert.deepEqual(page.calls, [{ type: "project_pull_requests", project: "/repo", state: "open" }]);
+  const [mine, other] = findAll(page.rows("Pull requests"), "li");
+  assert.equal(textContent(mine), "#1T1+12 −42025-01-01");
+  assert.equal(textContent(other), "#2T2featureoctocat+12 −42025-01-01");
+  find(other, "button").props.onClick();
+  assert.deepEqual(page.opened, [2]);
+});
+
+it("opens the Agent Session of a pull request that was active last", async () => {
+  const session = (id: string, restingAt: string) => ({ id, restingAt, git: { pr: { number: 1, url: "https://github.com/test/repo/pull/1" } } });
+  agentSessions = [session("older", "2025-01-01"), session("newer", "2025-01-03"), session("middle", "2025-01-02")];
+  const page = listPage(() => [listItem(1), listItem(2)]);
+  await page.load();
+  const [linked, plain] = findAll(page.rows("Pull requests"), "li");
+  find(linked, "TooltipTrigger").props.render.props.onClick();
+  assert.deepEqual(page.opened, ["newer"]);
+  assert.throws(() => find(plain, "TooltipTrigger"));
+  agentSessions = [];
+});
+
+it("shows recently closed pull requests when none is open", async () => {
+  const page = listPage(input => input.state === "open" ? [] : Array.from({ length: 12 }, (_, index) => listItem(index + 1, { state: "MERGED" })));
+  await page.load();
+  assert.deepEqual(page.calls.map(call => call.state), ["open", "closed"]);
+  assert.match(textContent(page.render()), /No open pull requests\. Recently closed:/);
+  assert.equal(findAll(page.rows("Recently closed pull requests"), "li").length, 10);
+});
+
+it("shows no checks for a pull request that is no longer open", async () => {
+  const page = listPage(() => [listItem(1, { checks: "failing" }), listItem(2, { state: "MERGED", checks: "failing" })]);
+  await page.load();
+  const [open, merged] = findAll(page.rows("Pull requests"), "li");
+  assert.equal(find(open, "PullRequestIndicators").props.pr.checks, "failing");
+  assert.equal(find(merged, "PullRequestIcon").props.indicator.label, "Merged");
+  assert.throws(() => find(merged, "PullRequestIndicators"));
+});
+
+it("searches every state, and a state tab clears the search", async () => {
+  const page = listPage(() => []);
+  page.type("rail");
+  await page.load();
+  assert.deepEqual(page.calls, [{ type: "project_pull_requests", project: "/repo", query: "rail" }]);
+  assert.match(textContent(page.render()), /No pull requests match\./);
+  assert.equal(find(page.render(), "Tabs").props.value, null);
+  find(page.render(), "Tabs").props.onValueChange("closed");
+  assert.equal(find(page.render(), "Input").props.value, "");
+  await page.load();
+  assert.deepEqual(page.calls.at(-1), { type: "project_pull_requests", project: "/repo", state: "closed" });
+  assert.match(textContent(page.render()), /No closed pull requests\./);
+});
+
+it("offers Open only for a number or a URL, and opens it on submit", () => {
+  const page = listPage(() => []);
+  assert.throws(() => find(page.render(), "Button"));
+  page.type("https://github.com/test/repo/pull/283");
+  assert.match(textContent(find(page.render(), "Button")), /^Open #283/);
+  find(page.render(), "form").props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(page.opened, [283]);
 });

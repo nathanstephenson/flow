@@ -1,20 +1,23 @@
-import { ChevronLeft } from "lucide-react";
+import { AlertCircle, ArrowRight, Bot, CheckCheck, ChevronLeft, Eye, GitBranch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { PullRequestDetails, PullRequestListItem } from "../../../src/protocol/pull-request.ts";
+import { relativeTime } from "../../../src/client/relative-time.ts";
+import type { PullRequestDetails, PullRequestListItem, PullRequestListState } from "../../../src/protocol/pull-request.ts";
 import type { StackView } from "../../../src/protocol/stack.ts";
 import { useAgentSessions } from "@/agent-sessions.tsx";
 import type { DraftStash } from "@/drafts.ts";
 import { useHost } from "@/host.tsx";
+import { Kbd } from "@/components/agent-session-nav.tsx";
 import { appendToComposer } from "@/components/composer.tsx";
 import { CreatingAgentSession, ProjectPicker, type Creating } from "@/components/new-agent-session-page.tsx";
+import { PullRequestIcon, PullRequestIndicators } from "@/components/pull-request-indicators.tsx";
 import { PullRequestPane } from "@/components/pull-request-pane.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.tsx";
-import { failureText } from "@/presentation/git.ts";
+import { failureText, pullRequestIndicators } from "@/presentation/git.ts";
 import { groupProjects } from "@/presentation/projects.ts";
-import { pullRequestNumber } from "@/presentation/pull-request.ts";
+import { pullRequestNumber, pullRequestSession } from "@/presentation/pull-request.ts";
 import { cn } from "@/lib/utils.ts";
 
 type Props = {
@@ -71,57 +74,121 @@ export function PullRequestsPage({ project, pullRequest, drafts, onNavigate, onS
             onCreating={(text) => setCreating(text === undefined ? undefined : { text, attachments: [], from: document.activeElement?.getBoundingClientRect(), scrolled: main.current?.scrollTop ?? 0 })}
           />
         ) : (
-          <PullRequestList key={project} project={project} onOpen={(number) => onNavigate(project, number)} />
+          <PullRequestList key={project} project={project} onOpen={(number) => onNavigate(project, number)} onSession={onSession} />
         )}
       </div>
     </main>
   );
 }
 
-function PullRequestList({ project, onOpen }: { project: string; onOpen: (number: number) => void }) {
+type Listing = { list: PullRequestListItem[]; closed?: PullRequestListItem[] } | { error: string };
+
+function PullRequestList({ project, onOpen, onSession }: { project: string; onOpen: (number: number) => void; onSession: (sessionId: string) => void }) {
   const { connection } = useHost();
-  const [read, setRead] = useState<{ query: string; list: PullRequestListItem[] } | { query: string; error: string }>();
+  const [read, setRead] = useState<{ view: string; listing: Listing }>();
   const [text, setText] = useState("");
+  const [state, setState] = useState<PullRequestListState>("open");
   const number = pullRequestNumber(text);
   const query = number ? "" : text.trim();
+  const view = query ? `search:${query}` : state;
 
   useEffect(() => {
     let cancelled = false;
-    const timer = setTimeout(() => void connection.command<PullRequestListItem[]>({ type: "project_pull_requests", project, ...(query ? { query } : {}) }).then(
-      (list) => { if (!cancelled) setRead({ query, list }); },
-      (failure: unknown) => { if (!cancelled) setRead({ query, error: failureText(failure) }); },
-    ), query ? 300 : 0);
+    const list = (input: { query: string } | { state: PullRequestListState }) => connection.command<PullRequestListItem[]>({ type: "project_pull_requests", project, ...input });
+    async function load(): Promise<Listing> {
+      if (query) return { list: await list({ query }) };
+      const found = await list({ state });
+      return state === "open" && found.length === 0 ? { list: found, closed: (await list({ state: "closed" })).slice(0, 10) } : { list: found };
+    }
+    const timer = setTimeout(() => void load().catch((failure: unknown) => ({ error: failureText(failure) })).then((listing) => {
+      if (!cancelled) setRead({ view, listing });
+    }), query ? 300 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [connection, project, query]);
+  }, [connection, project, query, state, view]);
 
+  const listing = read?.listing;
+  const rows = (label: string, items: PullRequestListItem[]) => <PullRequestRows label={label} items={items} onOpen={onOpen} onSession={onSession} />;
   return (
-    <>
-      <form aria-label="Open pull request" className="flex gap-2" onSubmit={(event) => {
+    <div className="grid gap-4">
+      <form aria-label="Find pull request" className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
         event.preventDefault();
         if (number) onOpen(number);
       }}>
-        <Input aria-label="Search, or open by number or URL" placeholder="Search, or open by number or URL" value={text} onChange={(event) => setText(event.target.value)} />
-        <Button type="submit" disabled={!number}>Open</Button>
+        <Tabs value={text.trim() ? null : state} onValueChange={(value: PullRequestListState) => { setText(""); setState(value); }}>
+          <TabsList aria-label="Pull request state">
+            <TabsTrigger value="open">Open</TabsTrigger>
+            <TabsTrigger value="closed">Closed</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <Input className="min-w-48 flex-1" aria-label="Search, or open by number or URL" placeholder="Search, or open by number or URL" value={text} onChange={(event) => setText(event.target.value)} />
+        {number ? (
+          <Button type="submit" variant="secondary" className="w-full justify-start">
+            <ArrowRight aria-hidden />Open #{number}
+            <span className="ml-auto"><Kbd>Enter</Kbd></span>
+          </Button>
+        ) : null}
       </form>
-      {!read ? <p>Reading pull requests…</p> : "error" in read ? <p role="alert">{read.error}</p> : read.list.length === 0 ? (
-        <p className="text-muted-foreground">{read.query ? "No pull requests match." : "No open pull requests."}</p>
-      ) : (
-        <section aria-label={read.query ? "Matching pull requests" : "Open pull requests"} aria-busy={read.query !== query} className="grid gap-3">
-          {read.list.map((item) => (
-            <button key={item.id} className="rounded-lg border p-4 text-left hover:bg-muted focus-visible:outline-2" onClick={() => onOpen(item.number)}>
-              <span className="flex flex-wrap items-center gap-2">
-                <strong>#{item.number} {item.title}</strong>
-                {item.state === "MERGED" ? <Badge variant="outline">Merged</Badge> : item.state === "CLOSED" ? <Badge variant="outline">Closed</Badge> : null}
-                {item.isDraft ? <Badge variant="outline">Draft</Badge> : null}
-                {item.reviewRequested ? <Badge variant="secondary">Review requested</Badge> : null}
-              </span>
-              <span className="block text-sm text-muted-foreground">by {item.author}</span>
-            </button>
-          ))}
-        </section>
+      {number ? null : !listing ? <p>Reading pull requests…</p> : (
+        <div aria-busy={read.view !== view} className="grid gap-3 transition-opacity aria-busy:opacity-60">
+          {"error" in listing ? <p role="alert">{listing.error}</p> : listing.list.length ? rows("Pull requests", listing.list) : (
+            <p className="text-muted-foreground">
+              {read.view === "open" ? "No open pull requests." : read.view === "closed" ? "No closed pull requests." : "No pull requests match."}
+              {"closed" in listing && listing.closed?.length ? " Recently closed:" : null}
+            </p>
+          )}
+          {"closed" in listing && listing.closed?.length ? rows("Recently closed pull requests", listing.closed) : null}
+        </div>
       )}
-    </>
+    </div>
   );
+}
+
+function PullRequestRows({ label, items, onOpen, onSession }: { label: string; items: PullRequestListItem[]; onOpen: (number: number) => void; onSession: (sessionId: string) => void }) {
+  const { sessions } = useAgentSessions();
+  const rows = items.map((item) => ({ item, session: pullRequestSession(sessions, item) }));
+  const linked = rows.some(({ session }) => session);
+  return (
+    <ul aria-label={label} className="divide-y overflow-hidden rounded-lg border bg-card">
+      {rows.map(({ item, session }) => (
+        <li key={item.id} className="flex items-center hover:bg-muted">
+          <button type="button" className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2" onClick={() => onOpen(item.number)}>
+            {item.state === "OPEN" ? <PullRequestIndicators pr={item} className="w-6.5" /> : (
+              <span className="w-6.5 shrink-0"><PullRequestIcon indicator={pullRequestIndicators(item).state} className="size-3" /><span className="sr-only">{pullRequestIndicators(item).state.label}</span></span>
+            )}
+            <span className="shrink-0 tabular-nums">#{item.number}</span>
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground" title={item.title}>{item.title}</span>
+            {item.baseBranch ? (
+              <span className="hidden max-w-40 min-w-0 shrink-0 items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 font-mono @2xl/pull-requests:flex" title={`Base Branch: ${item.baseBranch}`}>
+                <GitBranch aria-hidden className="size-3 shrink-0" /><span className="truncate">{item.baseBranch}</span>
+              </span>
+            ) : null}
+            {item.mine ? null : <span className="max-w-24 shrink-0 truncate">{item.author}</span>}
+            <ReviewIcon item={item} />
+            <span className="hidden min-w-20 shrink-0 text-right tabular-nums @lg/pull-requests:inline"><span className="text-diff-added">+{item.additions}</span> <span className="text-destructive">−{item.deletions}</span></span>
+            <time className="min-w-8 shrink-0 text-right whitespace-nowrap tabular-nums @lg/pull-requests:w-20" dateTime={item.updatedAt} title={`Updated ${new Date(item.updatedAt).toLocaleString()}`}>{relativeTime(item.updatedAt)}</time>
+          </button>
+          {linked ? (
+            <span className="flex w-8 shrink-0">
+              {session ? (
+                <Tooltip>
+                  <TooltipTrigger render={<Button size="icon-xs" variant="ghost" aria-label={`Open Agent Session of #${item.number}`} onClick={() => onSession(session.id)} />}><Bot aria-hidden /></TooltipTrigger>
+                  <TooltipContent>Open Agent Session</TooltipContent>
+                </Tooltip>
+              ) : null}
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ReviewIcon({ item }: { item: PullRequestListItem }) {
+  const [Icon, label, tone] = item.reviewRequested ? [Eye, "Your review is requested", "text-status-active"] as const
+    : item.reviewDecision === "APPROVED" ? [CheckCheck, "Approved", "text-diff-added"] as const
+    : item.reviewDecision === "CHANGES_REQUESTED" ? [AlertCircle, "Changes requested", "text-status-active"] as const
+    : [];
+  return Icon ? <span title={label} className={cn("shrink-0", tone)}><Icon aria-hidden className="size-3.5" /><span className="sr-only">{label}</span></span> : null;
 }
 
 function PullRequestDetail({ project, number, drafts, onSession, onCreating, onOpen }: {
@@ -140,7 +207,7 @@ function PullRequestDetail({ project, number, drafts, onSession, onCreating, onO
   const [error, setError] = useState("");
   const ref = pr ? { repo: pr.repo, number: pr.number, id: pr.id } : undefined;
   const fork = Boolean(pr && pr.headRepository?.toLowerCase() !== pr.repo.toLowerCase());
-  const session = pr ? sessions.find(({ git }) => git?.pr?.number === pr.number && git.pr.url.toLowerCase().startsWith(`https://github.com/${pr.repo.toLowerCase()}/pull/`)) : undefined;
+  const session = pr ? pullRequestSession(sessions, pr) : undefined;
 
   useEffect(() => {
     if (started && sessions.some((session) => session.id === started)) onSession(started);

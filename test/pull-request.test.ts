@@ -559,23 +559,44 @@ test("a Project target reads a pull request by number, without the branch, and r
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
+const listNode = (number: number, extra: object = {}) => ({ id: `PR_${number}`, number, title: `T${number}`, state: "OPEN", isDraft: false, updatedAt: "2025-01-01", author: { login: "user" }, baseRefName: "main", additions: 3, deletions: 1, reviewDecision: null, reviewRequests: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] }, ...extra });
+const requested = (login: string) => ({ reviewRequests: { nodes: [{ requestedReviewer: { login } }, { requestedReviewer: {} }] } });
+
 test("lists open pull requests of the base repository, review requests first", async () => {
   const path = await scope();
   try {
-    const node = (number: number, login?: string) => ({ id: `PR_${number}`, number, title: `T${number}`, isDraft: false, updatedAt: "2025-01-01", author: { login: "user" }, reviewRequests: { nodes: login ? [{ requestedReviewer: { login } }, { requestedReviewer: {} }] : [] } });
-    const list = await listPullRequests(path, mock({ list: [node(1), node(2, "me"), node(3, "other")] }).github);
+    const list = await listPullRequests(path, mock({ list: [listNode(1), listNode(2, requested("me")), listNode(3, requested("other"))] }).github);
     assert.deepEqual(list.map(item => [item.number, item.reviewRequested, item.repo]), [[2, true, "base/repo"], [1, false, "base/repo"], [3, false, "base/repo"]]);
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+test("lists checks, the author, and the Base Branch only when it is not the default branch", async () => {
+  const path = await scope();
+  try {
+    const failing = { commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] } };
+    const list = await listPullRequests(path, mock({ list: [listNode(1), listNode(2, { ...failing, author: { login: "me" }, baseRefName: "feature" })] }).github);
+    assert.deepEqual(list.map(item => [item.checks, item.mine, item.baseBranch]), [["none", false, undefined], ["failing", true, "feature"]]);
+    assert.ok(list.every(item => !("commits" in item) && !("reviewRequests" in item) && !("baseRefName" in item)));
+  } finally { await rm(path, { recursive: true, force: true }); }
+});
+
+test("lists closed and merged pull requests on request", async () => {
+  const path = await scope();
+  try {
+    const { github, calls } = mock({ list: [listNode(4, { state: "MERGED" })] });
+    assert.deepEqual((await listPullRequests(path, github, { state: "closed" })).map(item => [item.number, item.state]), [[4, "MERGED"]]);
+    assert.match(calls.at(-1)!.join(" "), /states:\[CLOSED,MERGED\]/);
   } finally { await rm(path, { recursive: true, force: true }); }
 });
 
 test("searches all pull requests of the base repository by title, and drops other repositories", async () => {
   const path = await scope();
   try {
-    const node = (number: number, state: string, repo = "base/repo") => ({ id: `PR_${number}`, number, title: `T${number}`, state, isDraft: false, updatedAt: "2025-01-01", author: null, reviewRequests: { nodes: [] }, repository: { nameWithOwner: repo } });
-    const { github, calls } = mock({ list: [node(5, "MERGED"), node(6, "OPEN", "other/repo"), {}, node(7, "CLOSED", "Base/Repo")] });
-    const found = await listPullRequests(path, github, "read only");
-    assert.deepEqual(found.map(item => [item.number, item.state, item.author]), [[5, "MERGED", "[deleted]"], [7, "CLOSED", "[deleted]"]]);
-    assert.ok(found.every(item => !("repository" in item)));
+    const found = (number: number, state: string, repo = "base/repo") => listNode(number, { state, author: null, repository: { nameWithOwner: repo } });
+    const { github, calls } = mock({ list: [found(5, "MERGED"), found(6, "OPEN", "other/repo"), {}, found(7, "CLOSED", "Base/Repo")] });
+    const list = await listPullRequests(path, github, { query: "read only" });
+    assert.deepEqual(list.map(item => [item.number, item.state, item.author]), [[5, "MERGED", "[deleted]"], [7, "CLOSED", "[deleted]"]]);
+    assert.ok(list.every(item => !("repository" in item)));
     assert.ok(calls.at(-1)!.includes("q=repo:base/repo is:pr in:title sort:updated-desc read only"));
     assert.equal(calls.at(-1)!.filter(arg => arg.startsWith("query=")).length, 1);
   } finally { await rm(path, { recursive: true, force: true }); }
@@ -725,7 +746,7 @@ function mock(options: Options = {}) {
     } else if (query.includes("states:PENDING")) data = { node: { reviews: { nodes: options.pending ? [{ id: options.pending }] : [] } } };
     else if (query.includes("pullRequest(number:$number)")) data = { repository: { pullRequest: args.includes("number=1") ? { ...open, headRefName: "feature", baseRefOid: options.baseOid ?? "b".repeat(40), headRefOid: options.headOid ?? open.headRefOid } : null } };
     else if (query.includes("search(type:ISSUE")) data = { viewer: { login: "me" }, search: { nodes: options.list ?? [] } };
-    else if (query.includes("pullRequests(states:OPEN")) data = { viewer: { login: "me" }, repository: { pullRequests: { nodes: options.list ?? [] } } };
+    else if (/pullRequests\(states:(OPEN|\[CLOSED)/.test(query)) data = { viewer: { login: "me" }, repository: { pullRequests: { nodes: options.list ?? [] } } };
     else if (query.includes("headRefName:$branch")) data = { repository: { pullRequests: { nodes: options.candidates ?? [{ ...open, state: options.state ?? "OPEN", isDraft: options.draft ?? false, headRefOid: options.headOid ?? open.headRefOid, baseRefName: options.baseBranch ?? "main", ...(resolved++ && options.later) }] } } };
     else if (query.includes("PullRequestReviewThread{pullRequest")) data = { node: { pullRequest: { id: options.threadPr ?? ref.id } } };
     else if (query.includes("after:$cursor")) {
