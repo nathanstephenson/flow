@@ -50,8 +50,9 @@
   min-width: 0;
   align-content: start;
 }
-.workflow-instructions .cm-content {
+.workflow-instructions .cm-editor .cm-content {
   min-height: 11rem;
+  padding-block: 0.5rem;
 }
 .workflow-instructions .cm-scroller {
   max-height: 22rem;
