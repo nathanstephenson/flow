@@ -1,5 +1,5 @@
 import { CalendarClock, ChartColumn, ChevronDown, ChevronRight, CircleCheck, FolderGit2, GitBranch, GitPullRequest, Lock, MoreHorizontal, Plus, Settings } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 import type { SessionStatus, SessionSummary } from "../../../src/protocol/commands.ts";
 import { relativeTime } from "@client/relative-time.ts";
@@ -118,7 +118,8 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
     },
   };
   const trees = railTrees(props.sessions, props.pinned, props.closedParents, props.unfoldedParents);
-  const attentionSections = trees.filter(({ section }) => !collapsible(section));
+  const needsYou = trees.filter(({ section }) => section === "needs-input" || section === "unread");
+  const pinned = trees.find(({ section }) => section === "pinned");
   const collapsibleSections = trees.filter(
     (tree): tree is RailTree & { section: CollapsibleRailSection } => collapsible(tree.section),
   );
@@ -162,7 +163,7 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
        */}
       <SidebarContent
         ref={list}
-        className="gap-0 overflow-hidden pt-1"
+        className="transcript-scroller gap-0 overflow-y-auto pt-1"
         onKeyDown={moveWithinRow}
         onFocusCapture={(event) => {
           rowHasFocus.current = event.target.closest('[data-sidebar="menu-item"]') !== null;
@@ -173,29 +174,29 @@ export function AgentSessionNav(props: AgentSessionNavProps) {
           if (event.target.isConnected) rowHasFocus.current = false;
         }}
       >
-        <div className="transcript-scroller max-h-1/2 shrink-0 overflow-y-auto">
-          {attentionSections.map((tree) => (
-            <SidebarGroup key={tree.section} className="p-0">
-              <SidebarGroupContent>{menu(tree)}</SidebarGroupContent>
-            </SidebarGroup>
-          ))}
-        </div>
-
-        {collapsibleSections.length > 0 ? (
-          <div className="mt-auto flex min-h-0 flex-col border-t border-sidebar-border">
-            {collapsibleSections.map((tree) => (
-              <CollapsibleGroup
-                key={tree.section}
-                label={sectionLabel(tree.section, tree.sessions)}
-                count={tree.sessions.length}
-                open={props.openSections.has(tree.section)}
-                onOpenChange={(open) => props.onSectionOpenChange(tree.section, open)}
-              >
-                {menu(tree)}
-              </CollapsibleGroup>
-            ))}
-          </div>
+        {needsYou.length > 0 ? (
+          <SidebarGroup className="p-0">
+            <SidebarGroupLabel className={STICKY_LABEL}>Needs you · {needsYou.reduce((sum, { sessions }) => sum + sessions.length, 0)}</SidebarGroupLabel>
+            <SidebarGroupContent>{needsYou.map((tree) => <div key={tree.section}>{menu(tree)}</div>)}</SidebarGroupContent>
+          </SidebarGroup>
         ) : null}
+        {pinned ? (
+          <SidebarGroup className="p-0">
+            <SidebarGroupLabel className={STICKY_LABEL}>Pinned · {pinned.sessions.length}</SidebarGroupLabel>
+            <SidebarGroupContent>{menu(pinned)}</SidebarGroupContent>
+          </SidebarGroup>
+        ) : null}
+        {collapsibleSections.map((tree) => (
+          <CollapsibleGroup
+            key={tree.section}
+            label={sectionLabel(tree.section, tree.sessions)}
+            count={tree.sessions.length}
+            open={props.openSections.has(tree.section)}
+            onOpenChange={(open) => props.onSectionOpenChange(tree.section, open)}
+          >
+            {menu(tree)}
+          </CollapsibleGroup>
+        ))}
 
         {props.sessions.length === 0 ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">No Agent Sessions yet.</p>
@@ -522,16 +523,16 @@ function sectionLabel(section: RailSection, sessions: SessionSummary[]): string 
   return sessions.some((summary) => summary.status === "ended") ? "Settled / Ended" : "Settled";
 }
 
+const STICKY_LABEL = "sticky top-0 z-10 bg-sidebar text-muted-foreground";
+
 /**
  * A native `<details>` for the toggle, keyboard-accessible for free, wearing `SidebarGroupLabel` on its `<summary>`, which is upstream shadcn's own
  * shape for a collapsible group. It keeps its own tab stop, deliberately: it is one control whose
  * cost does not grow with the list, and it is not an Agent Session, so it has no place in the row
  * cursor. Because a flex `<summary>` loses its native marker, the chevron is drawn.
  *
- * The rows sit outside `<details>`, so each open group is a flex child that scrolls when it would
- * otherwise make the rail too tall. They stay mounted but `inert` while closed, so they can animate
- * both ways. Open groups take equal shares of the space, each capped at its measured height, so a
- * short group keeps all of its rows and the tall groups share what is left.
+ * The rows sit outside `<details>` and share the rail's one scroll area. The label stays at the
+ * top of the rail while its rows scroll past.
  */
 function CollapsibleGroup({
   label,
@@ -546,26 +547,9 @@ function CollapsibleGroup({
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }) {
-  const rows = useRef<HTMLDivElement>(null);
-  const [rowsHeight, setRowsHeight] = useState<number>();
-
-  useLayoutEffect(() => {
-    const element = rows.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => setRowsHeight(element.offsetHeight));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   return (
-    <SidebarGroup
-      style={{
-        maxHeight: open ? (rowsHeight === undefined ? "none" : `calc(2rem + ${rowsHeight}px)`) : "2rem",
-        transitionDuration: `${Math.min(500, 250 + (rowsHeight ?? 0) / 2)}ms`,
-      }}
-      className="min-h-0 flex-1 overflow-hidden p-0 transition-[max-height] ease-out motion-reduce:transition-none"
-    >
-      <details className="shrink-0" open={open} onToggle={(event) => onOpenChange(event.currentTarget.open)}>
+    <SidebarGroup className="p-0">
+      <details className={cn(STICKY_LABEL, "shrink-0")} open={open} onToggle={(event) => onOpenChange(event.currentTarget.open)}>
         <SidebarGroupLabel
           render={<summary className="cursor-default gap-1 text-muted-foreground select-none" />}
         >
@@ -573,9 +557,7 @@ function CollapsibleGroup({
           {label} · {count}
         </SidebarGroupLabel>
       </details>
-      <SidebarGroupContent inert={!open} className="transcript-scroller min-h-0 flex-1 overflow-y-auto">
-        <div ref={rows}>{children}</div>
-      </SidebarGroupContent>
+      <SidebarGroupContent hidden={!open}>{children}</SidebarGroupContent>
     </SidebarGroup>
   );
 }
