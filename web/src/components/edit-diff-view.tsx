@@ -1,9 +1,13 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
 import type { Entry } from "@client/reduce.ts";
 import { lineDiff, toolDiffs, textDiff, type DiffLineKind, type EditDiff } from "@client/diff.ts";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { Highlighted } from "@/components/highlighted.tsx";
 import { DiffText, diffLineClass } from "@/components/diff-text.tsx";
 import { cn } from "@/lib/utils.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { toolHead } from "@/presentation/tool-display.ts";
 
 /**
  * A file-editing tool call, shown as the change it makes: one block per file change — the call's
@@ -89,15 +93,27 @@ function DiffLine({
  * the diff is the readable half. `update` is shown because a long-running tool's progress is often
  * the only thing worth watching. Typed `content` text and images — which an ACP agent may send in
  * place of a raw result — are shown as what they are; its diffs are the blocks above.
+ *
+ * A tool known well enough to have a head line (a shell command, a read path) shows that line, and
+ * its raw input waits behind a toggle.
  */
 export function ToolPayloadView({ entry, query }: { entry: Extract<Entry, { kind: "tool" }>; query: string }) {
   const hasDiff = toolDiffs(entry).length > 0;
   const blocks = (entry.content ?? []).flatMap((item) => item.type === "content" ? [item.content] : []);
   const texts = blocks.flatMap((block) => block.type === "text" ? [block.text] : []);
   const images = blocks.flatMap((block) => block.type === "image" ? [block] : []);
+  const head = hasDiff ? undefined : toolHead(entry);
   return (
     <>
-      {hasDiff ? null : <Payload label="input" value={entry.input} query={query} />}
+      {hasDiff ? null : head === undefined ? <Payload label="input" value={entry.input} query={query} /> : (
+        <>
+          <ClampedPre><DiffText text={head} query={query} /></ClampedPre>
+          <details className="mt-1.5">
+            <summary className="w-fit cursor-default text-xs text-muted-foreground select-none hover:text-foreground">Raw input</summary>
+            <Payload label="input" value={entry.input} query={query} />
+          </details>
+        </>
+      )}
       {texts.map((text, index) => <Payload key={index} label="content" value={text} query={query} />)}
       {images.length === 0 ? null : (
         <div className="mt-1.5 first:mt-0">
@@ -135,15 +151,57 @@ function Payload({ label, value, query }: { label: string; value: unknown; query
       {parts ? parts.map((part) => (
         <Payload key={part.label} label={part.label} value={part.text} query={query} />
       )) : (
-        <pre className="m-0 max-h-72 overflow-auto rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+        <ClampedPre>
           {/*
            * A megabyte of tool output split into per-match segments is tens of thousands of DOM nodes
            * on a keystroke. Past the limit the text is still all there and find-in-page still finds it
            * — only the `<mark>` is dropped.
            */}
           {text.length > HIGHLIGHT_LIMIT ? text : <DiffText text={text} query={query} />}
-        </pre>
+        </ClampedPre>
       )}
+    </div>
+  );
+}
+
+/**
+ * Eight lines, then a fade and "Show all". The text stays in the DOM either way, so find-in-page
+ * still reaches it; only the box is shorter.
+ */
+function ClampedPre({ children }: { children: ReactNode }) {
+  const pre = useRef<HTMLPreElement | null>(null);
+  const [overflows, setOverflows] = useState(false);
+  const [all, setAll] = useState(false);
+  useLayoutEffect(() => {
+    const element = pre.current;
+    if (!element) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const clamped = overflows && !all;
+
+  return (
+    <div>
+      <div className="relative">
+        <pre
+          ref={pre}
+          className={cn(
+            "m-0 rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]",
+            all ? "max-h-72 overflow-auto" : "max-h-[calc(8lh+1rem+2px)] overflow-hidden",
+          )}
+        >
+          {children}
+        </pre>
+        {clamped ? <div aria-hidden className="pointer-events-none absolute inset-x-px bottom-px h-8 rounded-b-md bg-gradient-to-t from-muted" /> : null}
+      </div>
+      {overflows || all ? (
+        <Button variant="ghost" size="xs" className="mt-0.5 text-muted-foreground" onClick={() => setAll(!all)}>
+          {all ? "Show less" : "Show all"}
+        </Button>
+      ) : null}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Entry } from "../../../src/client/reduce.ts";
-import { chainSummary, resultText, toolKind, toolOutcome } from "./tool-display.ts";
+import { chainSummary, resultText, toolHead, toolKind, toolOutcome } from "./tool-display.ts";
 
 type Tool = Extract<Entry, { kind: "tool" }>;
 const tool = (patch: Partial<Tool>): Tool => ({ kind: "tool", id: "t", name: "Bash", input: {}, status: "complete", ...patch });
@@ -108,5 +108,22 @@ describe("what a Tool Chain did", () => {
       [2, false],
     );
     assert.equal(chainSummary([tool({}), tool({ status: "error" })]).lastFailed, true);
+  });
+});
+
+describe("the head line of a tool card", () => {
+  it("shows a shell command as a prompt line", () => {
+    assert.equal(toolHead(tool({ name: "Bash", input: { command: "npm test", description: "Run tests" } })), "$ npm test");
+  });
+
+  it("shows a read path and a search pattern with its place", () => {
+    assert.equal(toolHead(tool({ name: "Read", input: { file_path: "/a/b.ts" } })), "/a/b.ts");
+    assert.equal(toolHead(tool({ name: "Grep", input: { pattern: "foo", path: "src" } })), "foo in src");
+    assert.equal(toolHead(tool({ name: "Glob", input: { pattern: "**/*.ts" } })), "**/*.ts");
+  });
+
+  it("has nothing for other tools or missing fields", () => {
+    assert.equal(toolHead(tool({ name: "Edit", input: { file_path: "/a" } })), undefined);
+    assert.equal(toolHead(tool({ name: "Bash", input: {} })), undefined);
   });
 });
