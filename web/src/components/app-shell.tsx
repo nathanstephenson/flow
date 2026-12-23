@@ -317,6 +317,10 @@ export function AppShell() {
       // `?` now lands somewhere, which is what it was resolving to nothing for.
       "keyboard-settings": () => openSettings("keyboard"),
       "blur-or-abort": () => {
+        if (focusedId !== undefined && route.artifact) {
+          openArtifact(focusedId);
+          return;
+        }
         // Escape with nothing typing means abort — and aborting discards the Steering Queue, so it
         // says what it dropped rather than leaving the reader to notice.
         // Awaiting counts: a turn stuck on a prompt is exactly when Escape has to still abort.
@@ -340,6 +344,8 @@ export function AppShell() {
       openNew,
       openSettings,
       moveCursor,
+      openArtifact,
+      route.artifact,
       run,
       visible,
     ],
@@ -402,7 +408,7 @@ export function AppShell() {
         {/* A single-row grid rather than upstream's flex column: the pane inside is itself a grid
             sized to its row, and a flex parent would need `flex-1` threading down into it. One row
             of `minmax(0,1fr)` is what the frame's outer grid used to give it, unchanged. */}
-        <SidebarInset className="mobile-safe-frame grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
+        <SidebarInset className="mobile-safe-frame isolate grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)] overflow-hidden">
           {/*
            * The only way back to the rail on a narrow window. Upstream hides the whole rail below
            * `lg` and offers it as a Sheet instead, which takes the resize handle with it — so
@@ -434,17 +440,17 @@ export function AppShell() {
               onOpenArtifact={openFocusedArtifact}
             />
           )}
+          {focusedId !== undefined && route.artifact ? (
+            <ArtifactFullView
+              sessionId={focusedId}
+              artifactId={route.artifact.artifactId}
+              revision={route.artifact.revision}
+              onRevision={(revision) => openArtifact(focusedId, route.artifact!.artifactId, revision)}
+              onClose={() => openArtifact(focusedId)}
+            />
+          ) : null}
         </SidebarInset>
       </SidebarProvider>
-      {focusedId !== undefined && route.artifact ? (
-        <ArtifactFullView
-          sessionId={focusedId}
-          artifactId={route.artifact.artifactId}
-          revision={route.artifact.revision}
-          onRevision={(revision) => openArtifact(focusedId, route.artifact!.artifactId, revision)}
-          onClose={() => openArtifact(focusedId)}
-        />
-      ) : null}
       <SetupContext value={setup}>
         <SettingsDialog section={route.settings} onSelect={openSettings} onClose={leaveSettings} />
         {route.settings === undefined ? <SetupCard section={undefined} className="fixed right-4 bottom-4" /> : null}
