@@ -16,7 +16,7 @@ import { workflowScheduleRoutes } from './workflow-schedule-routes.ts';
 import { workflowBuilderRoutes } from './workflow-builder-routes.ts';
 import { workflowMcpAuthoringRoutes } from './workflow-mcp-authoring-routes.ts';
 import { hostControlRoute, type HostControl } from './host-control-routes.ts';
-import { readBody, readBytes, send } from './http.ts';
+import { readBody, readBytes, send, sendRevalidated } from './http.ts';
 import { WhisperNotReady, type WhisperService } from './whisper.ts';
 import { workflowExecutionRoutes } from './workflow-execution-routes.ts';
 import type { WorkflowExecutionService } from './workflow-executions.ts';
@@ -446,7 +446,7 @@ ${ICON_LINKS}</head><body><script>window.location.replace(${JSON.stringify(locat
   }
 
   if (request.method === "GET" && url.pathname === "/api/sessions") {
-    send(response, 200, options.host.list());
+    await sendRevalidated(request, response, options.host.list());
     return;
   }
 
