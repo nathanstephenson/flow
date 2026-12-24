@@ -249,7 +249,7 @@ export class WorkflowBuilderService {
     const files = await WorkflowBuilderFiles.create(root, stateRoot);
     if (entry.closed) { await files.close(); this.check(entry); }
     entry.files = files; entry.view.scope = files.scope;
-    const directory = await mkdtemp(join(workflowBuilderFolder(), 'flow-workflow-builder-'));
+    const directory = await mkdtemp(join(workflowBuilderFolder(stateRoot), 'flow-workflow-builder-'));
     if (entry.closed) { await rm(directory, { recursive: true, force: true }); this.check(entry); }
     entry.directory = directory;
     files.protect(directory);

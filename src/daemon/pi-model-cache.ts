@@ -6,11 +6,13 @@ import { workflowBuilderFolder } from '../isolation/shared-sandbox.ts';
 export class PiModelProbeCache {
   private catalog: Buffer | undefined;
   private generation = 0;
+  private readonly stateRoot: string | undefined;
+  constructor(stateRoot?: string) { this.stateRoot = stateRoot; }
 
   wrap(backend: AgentBackend): AgentBackend {
     return { name: backend.name, create: async options => {
       const generation = ++this.generation;
-      const root = mkdtempSync(join(workflowBuilderFolder(), 'flow-model-probe-'));
+      const root = mkdtempSync(join(workflowBuilderFolder(this.stateRoot), 'flow-model-probe-'));
       const stateDir = join(root, 'backend');
       const path = join(stateDir, 'models-store.json');
       let session: BackendSession | undefined;

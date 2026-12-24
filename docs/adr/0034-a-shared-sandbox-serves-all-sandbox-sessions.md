@@ -16,7 +16,8 @@ starts.
 sbx cannot add mounts to a VM after create. Thus the Shared Sandbox mounts fixed roots at create:
 
 - writable: the Project Root, `<state root>/worktrees`, `<state root>/sessions`, and the Workflow
-  builder folder `<tmpdir>/flow-workflow-builders`;
+  builder folder: `<tmpdir>/flow-workflow-builders` for the default state root `~/.flow`, and
+  `<tmpdir>/flow-workflow-builders-<hash of state root>` for any other state root;
 - writable: `claudeAuthDir`, if the Sandbox Provider sets it;
 - read-only: the versions directory of `hostClaudePath`, if the Sandbox Provider sets it (ADR 0042);
 - read-only: the assets that a per-session VM mounts (the Flow package, `node_modules`, Claude
@@ -28,9 +29,9 @@ Flow refuses a session whose Scope is not under the Project Root, the Worktrees 
 folder. Flow also refuses all shared sessions when no Project Root is set. The error names the
 Project Root. Flow never falls back to a per-session VM.
 
-Throwaway Summary Model sessions (ADR 0020) use the empty folder `flow-workflow-builders/summary` as
-their Scope. Thus they run in the shared VM with no new mount. The old Scope, the temporary
-directory, failed in both modes: `/tmp` is a reserved isolation path.
+Throwaway Summary Model sessions (ADR 0020) use the empty folder `summary` in the Workflow
+builder folder as their Scope. Thus they run in the shared VM with no new mount. The old Scope, the
+temporary directory, failed in both modes: `/tmp` is a reserved isolation path.
 
 Flow creates the VM for the first shared session and keeps it while the Session Host runs. Each
 session holds the VM and releases it when its work stops. When the Session Host stops, Flow removes
