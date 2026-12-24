@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { before } from "node:test";
 import { WorkerBackend } from "../../src/backend/worker/index.ts";
+import { FakeBackend } from "../../src/backend/fake/index.ts";
 import { SharedSandbox, workflowBuilderFolder } from "../../src/isolation/shared-sandbox.ts";
 import { fakeHostClaude, fakeProvider } from "./sandbox-fixture.ts";
 import { SessionHost } from "../../src/daemon/host.ts";
@@ -17,8 +19,19 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 before(() => { execFileSync(process.execPath, ["scripts/build-worker.mjs"]); });
 
+function environment(t: import("node:test").TestContext, values: Record<string, string | undefined>) {
+  for (const [key, value] of Object.entries(values)) {
+    const previous = process.env[key];
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+}
+
 function shared(t: import("node:test").TestContext) {
   const f = fakeProvider(t);
+  const temporary = join(f.stateRoot, "..", "tmp");
+  mkdirSync(temporary);
+  environment(t, { TMPDIR: temporary });
   let projectRoot: string | undefined = f.scope;
   const vm = new SharedSandbox(f.stateRoot, () => projectRoot);
   const backend = new WorkerBackend({ backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const, sandbox: () => f.support, sharedSandbox: () => vm });
@@ -26,6 +39,51 @@ function shared(t: import("node:test").TestContext) {
   const dir = (path: string) => { mkdirSync(path, { recursive: true }); return path; };
   return { f, vm, backend, stateDir, dir, setProjectRoot: (path: string | undefined) => { projectRoot = path; } };
 }
+
+test("each state root has its own builder folder, and the default root keeps the fixed one", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "flow-builder-roots-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = (name: string) => { const path = join(root, name); mkdirSync(path); return path; };
+  const temporary = dir("tmp"), home = dir("home"), target = dir("target"), a = dir("a"), b = dir("b");
+  symlinkSync(a, join(root, "link"));
+  environment(t, { TMPDIR: temporary, HOME: home, FLOW_STATE_DIR: undefined });
+  const fixed = join(temporary, "flow-workflow-builders");
+  assert.equal(workflowBuilderFolder(), fixed);
+  symlinkSync(target, join(home, ".flow"));
+  for (const path of [join(home, ".flow"), target]) {
+    process.env.FLOW_STATE_DIR = path;
+    assert.equal(workflowBuilderFolder(), fixed);
+    assert.equal(workflowBuilderFolder(path), fixed);
+  }
+  process.env.FLOW_STATE_DIR = a;
+  const forA = workflowBuilderFolder(a), forB = workflowBuilderFolder(b);
+  assert.equal(workflowBuilderFolder(), forA);
+  assert.equal(workflowBuilderFolder(join(root, "link")), forA);
+  assert.notEqual(forA, forB);
+  for (const path of [forA, forB]) {
+    assert.match(path.slice(fixed.length), /^-[0-9a-f]{16}$/);
+    assert.equal(statSync(path).mode & 0o777, 0o700);
+  }
+  const [ofA, ofB] = [a, b].map((path) => new SharedSandbox(path, () => home).roots()) as [string[], string[]];
+  assert.ok(ofA.includes(forA) && ofB.includes(forB));
+  assert.deepEqual(ofA.filter((path) => ofB.includes(path)), [home]);
+});
+
+test("a host uses the builder folder of its own state root, not of FLOW_STATE_DIR", async (t) => {
+  const { f, dir } = shared(t);
+  const folder = workflowBuilderFolder(f.stateRoot);
+  environment(t, { FLOW_STATE_DIR: dir(join(f.stateRoot, "..", "other")) });
+  assert.notEqual(workflowBuilderFolder(), folder);
+  const created: { scope: string; stateDir?: string }[] = [];
+  const host = new SessionHost({ store: new TranscriptStore(f.stateRoot), summaryModel: () => ({ backend: "pi", modelId: "fixture-model", automatic: true }) });
+  host.registerBackend({ name: "pi", create: async (options) => { created.push(options); throw new Error("stop"); } });
+  host.registerBackend(new FakeBackend());
+  await host.create({ scope: f.scope, backend: "fake" });
+  await host.models(f.scope, false, "pi");
+  await host.shutdown();
+  assert.ok(created.some((options) => options.scope === join(folder, "summary")));
+  assert.ok(created.some((options) => options.stateDir?.startsWith(join(folder, "flow-model-probe-"))));
+});
 
 test("two sessions under the Project Root share one VM, which is removed only when the host closes it", async (t) => {
   const { f, vm, backend, stateDir, dir } = shared(t);
@@ -37,7 +95,7 @@ test("two sessions under the Project Root share one VM, which is removed only wh
   assert.match(name, /^flow-shared-[0-9a-f]{16}$/);
   assert.equal(a.sandbox, b.sandbox);
   const writable = f.spec().additionalWorkspaces.filter((mount) => !mount.readOnly).map((mount) => mount.path);
-  for (const path of [join(f.stateRoot, "worktrees"), join(f.stateRoot, "sessions"), workflowBuilderFolder()]) assert.ok(writable.includes(path), path);
+  for (const path of [join(f.stateRoot, "worktrees"), join(f.stateRoot, "sessions"), workflowBuilderFolder(f.stateRoot)]) assert.ok(writable.includes(path), path);
   assert.equal(f.spec().workspace, f.scope);
   await a.dispose();
   await settle();
@@ -62,8 +120,7 @@ test("a shared session outside the Project Root, or with no Project Root, is ref
 test("a Worktree Scope and a builder Scope use the shared VM", async (t) => {
   const { f, vm, backend, stateDir, dir } = shared(t);
   const worktree = dir(join(f.stateRoot, "worktrees", "repo", "branch"));
-  const builder = mkdtempSync(join(workflowBuilderFolder(), "test-"));
-  t.after(() => rmSync(builder, { recursive: true, force: true }));
+  const builder = mkdtempSync(join(workflowBuilderFolder(f.stateRoot), "test-"));
   const a = await backend.create({ scope: worktree, stateDir: stateDir("s1"), emit: () => {} });
   const b = await backend.create({ scope: builder, tools: "none", emit: () => {} });
   await Promise.all([a.dispose(), b.dispose()]);
@@ -116,7 +173,7 @@ test("a Summary Model naming session starts in the shared VM", async (t) => {
   const errors: unknown[] = [];
   const create = backend.create.bind(backend);
   backend.create = (options) => create(options).catch((error: unknown) => { errors.push(error); throw error; });
-  await summariseToName({ backend, modelId: "fixture-model", text: "hello", timeoutMs: 10_000 });
+  await summariseToName({ backend, modelId: "fixture-model", text: "hello", timeoutMs: 10_000, stateRoot: f.stateRoot });
   assert.deepEqual(errors.map(String), []);
   assert.equal(f.calls()[0], "create");
   await vm.close();
@@ -172,7 +229,7 @@ for (const [name, options] of broken) {
 
 test("a mount change evicts the idle Summary Model spare", async (t) => {
   const { f, vm, backend, stateDir, dir, setProjectRoot } = shared(t);
-  const spare = new SummaryModelSpare();
+  const spare = new SummaryModelSpare(f.stateRoot);
   spare.warm(backend, { backend: "pi", modelId: "fixture-model" });
   await settle();
   const next = dir(join(f.stateRoot, "..", "next"));
@@ -197,7 +254,7 @@ test("a mount change waits for a naming in progress", async (t) => {
     };
     return session;
   } };
-  const model = { backend: "pi", modelId: "fixture-model" }, spare = new SummaryModelSpare();
+  const model = { backend: "pi", modelId: "fixture-model" }, spare = new SummaryModelSpare(f.stateRoot);
   spare.warm(naming, model);
   const name = spare.name(naming, model, "hello");
   await prompting;

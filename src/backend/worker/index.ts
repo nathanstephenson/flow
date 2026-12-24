@@ -115,7 +115,7 @@ export class WorkerBackend implements AgentBackend {
     if (roots && !roots.slice(0, 3).some((root) => scope === root || scope.startsWith(root + sep))) {
       throw new Error(`${sandboxUnavailable().message}: Scope ${scope} is not under the Project Root ${roots[0]}`);
     }
-    const temp = options.stateDir ? undefined : realpathSync(mkdtempSync(join(shared ? workflowBuilderFolder() : tmpdir(), "flow-sandbox-")));
+    const temp = options.stateDir ? undefined : realpathSync(mkdtempSync(join(shared ? workflowBuilderFolder(this.options.stateRoot) : tmpdir(), "flow-sandbox-")));
     const stateDir = options.stateDir ?? temp!;
     const plan = workerCommand({ ...this.options, entry: bundle });
     const assets = [packageRoot, bundle, ...(this.options.readablePaths ?? [])];

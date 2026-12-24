@@ -361,7 +361,7 @@ export class SessionHost {
   private readonly modelProbes = new Map<string, Promise<BackendModels>>();
   /** The binary each model probe ran, so an update made outside Flow starts a new probe. */
   private readonly probeKeys = new Map<string, string | undefined>();
-  private readonly piModelProbeCache = new PiModelProbeCache();
+  private readonly piModelProbeCache: PiModelProbeCache;
   /** One warm Skills session per Backend Adapter, for the last Scope asked — see `skillsFor` (ADR 0035). */
   private readonly skillSessions = new Map<string, HeldSession>();
   /**
@@ -379,7 +379,7 @@ export class SessionHost {
    * Belongs to no Agent Session, and is deliberately not wired to `announceClosed`, the reaper or
    * `settle` — it is a throwaway that outlives any one of them, in the same way `modelProbes` is.
    */
-  private readonly summarySpare = new SummaryModelSpare();
+  private readonly summarySpare: SummaryModelSpare;
   private readonly spendLedger: SpendLedger | undefined;
   private readonly stackReviews = new Map<string, { review: StackReview; fingerprint: string; expires: number }>();
   private readonly gitOperations = new Set<string>();
@@ -615,7 +615,7 @@ export class SessionHost {
     if (!model) throw new CommandRefused("No Summary Model is configured. Choose one in Settings, or enter the text.");
     return this.readGit(async () => {
       const text = await changesText(record.scope, kind === "pull_request" ? "branch" : "uncommitted", paths, branch => this.gitStates.pullRequestBase(record.scope, branch));
-      return await suggestGitText({ backend: this.backendFor(model.backend), modelId: model.modelId, text, kind,
+      return await suggestGitText({ backend: this.backendFor(model.backend), modelId: model.modelId, text, kind, stateRoot: this.store?.root,
         spent: (spend) => this.recordSpend("publish", randomUUID(), this.spendScope(this.record(sessionId)), spend) });
     });
   }
@@ -823,6 +823,8 @@ export class SessionHost {
     this.mcpAuth = options.mcpAuth;
     this.resolveSecret = options.resolveSecret;
     this.store = options.store;
+    this.piModelProbeCache = new PiModelProbeCache(options.store?.root);
+    this.summarySpare = new SummaryModelSpare(options.store?.root);
     this.spendLedger = options.store ? new SpendLedger(options.store.root) : undefined;
     this.retention = options.retention ?? "never";
     this.standingAuthorisations = options.standingAuthorisations;

@@ -79,7 +79,7 @@ export async function suggestGitText(request: SummaryRequest & { kind: GitTextKi
   void answered.catch(() => {});
   const work = async (): Promise<GitText> => {
     session = await request.backend.create({
-      scope: SUMMARY_SCOPE(), modelId: request.modelId, tools: "none",
+      scope: SUMMARY_SCOPE(request.stateRoot), modelId: request.modelId, tools: "none",
       emit: (event) => {
         if (event.type === "message" && event.producer === undefined) messages.set(event.id, event.text);
         if (event.type === "turn_ended") finish();
@@ -189,6 +189,7 @@ export type SummaryRequest = {
   /** What to name. The user's first message, or `nameInput` over a whole transcript. */
   text: string;
   timeoutMs?: number;
+  stateRoot?: string | undefined;
   /** Told why no name came back, so a refusal somebody reads can say it. */
   problem?: (reason: string) => void;
   /** Told what the call cost, so the Spend Ledger can count it. */
@@ -262,6 +263,8 @@ export class SummaryModelSpare {
   private held: Held | undefined;
   /** Set by `dispose`. Checked before a boot starts *and* after it resolves — see `keep`. */
   private closed = false;
+  private readonly stateRoot: string | undefined;
+  constructor(stateRoot?: string) { this.stateRoot = stateRoot; }
 
   /**
    * Boot a spare for this model, unless a matching one is already booting or ready.
@@ -298,7 +301,7 @@ export class SummaryModelSpare {
       modelId: model.modelId,
       sink,
       session: backend
-        .create({ scope: SUMMARY_SCOPE(), modelId: model.modelId, tools: "none", emit: (event) => sink.deliver(event),
+        .create({ scope: SUMMARY_SCOPE(this.stateRoot), modelId: model.modelId, tools: "none", emit: (event) => sink.deliver(event),
           evict: () => { if (this.held?.sink === sink) this.drop(); } })
         .then((session) => this.keep(session))
         .catch(() => undefined),
@@ -338,6 +341,7 @@ export class SummaryModelSpare {
         backend,
         modelId: model.modelId,
         text,
+        stateRoot: this.stateRoot,
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         ...(problem === undefined ? {} : { problem }),
         ...(spent === undefined ? {} : { spent }),
@@ -441,7 +445,7 @@ export async function summariseToName(request: SummaryRequest): Promise<string |
     // `resume`, no `priorSpend`, and no `standingAuthorisations` — nobody granted a tool for a
     // session no human is watching, and `tools: "none"` would make the list meaningless anyway.
     session = await backend.create({
-      scope: SUMMARY_SCOPE(),
+      scope: SUMMARY_SCOPE(request.stateRoot),
       modelId,
       tools: "none",
       emit: (event) => sink.deliver(event),
