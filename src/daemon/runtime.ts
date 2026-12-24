@@ -85,7 +85,6 @@ export async function startRuntime(options: {
     let oidc: OidcGate | undefined;
     let sweep: ReturnType<typeof setInterval> | undefined;
     let gitPoll: ReturnType<typeof setInterval> | undefined;
-    let gitPolling: Promise<void> | undefined;
     let reaping = Promise.resolve();
     let stopping: Promise<void> | undefined;
     const stop = (): Promise<void> => stopping ??= (async () => {
@@ -147,9 +146,7 @@ export async function startRuntime(options: {
       });
     }, 60 * 60 * 1000);
     sweep.unref();
-    gitPoll = setInterval(() => {
-      gitPolling ??= host.pollGitState().finally(() => { gitPolling = undefined; });
-    }, 30_000);
+    gitPoll = setInterval(() => { void host.pollGitState(); }, 30_000);
     gitPoll.unref();
     host.onSessionClosed(sessionId => shells.killFor(sessionId));
     const token = readOrCreateToken(root);

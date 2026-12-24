@@ -19,18 +19,29 @@ on the `refresh_git` command, at each 30 s poll tick for a Scope that a client w
 each tool call during a turn. Tool calls cause at most one read each 3 s, with one trailing read.
 The host does not watch the file system.
 
-The daemon polls the Pull Request with one GraphQL query for each distinct base repository, head
-repository and branch across Live and Dormant Agent Sessions. A group is due each 30 s when a client
+The daemon groups Live and Dormant Agent Sessions by head repository and branch, and polls the Pull
+Request of each group. One GraphQL query asks for up to 10 due groups of one head repository, and so
+of one base repository, with one alias for each branch. A branch that GitHub does not answer keeps
+its last value and does not affect the others. The host reads the local state of at most 6 Scopes at
+a time, and then queries all repositories at the same time. A tick does not wait for the queries of
+an earlier tick, and does not ask again for a group whose query still runs, so a `gh` call that
+hangs delays only its own repository. A group is due each 30 s when a client
 has the stream of one of its sessions open, and each 5 min otherwise. The due test allows 5 s for
 timer delay, so each 30 s tick polls a watched group. A Scope that no client watches reads its
 branch and remote again only when its 5 min interval is due, when a poll is forced for it, or when
 a local read finds a new branch. Settled and Ended sessions are not polled and keep the last value.
 A failed poll keeps the last value.
 
+A write to a Pull Request forces a poll of its Scope only. The write waits for that query and no
+other. All Scopes in the same group get the result, and an answer to an earlier query is dropped.
+
 One resolver maps a Scope to its push remote, head repository, base repository and Pull Request.
 The order of remotes is: branch pushRemote, `remote.pushDefault`, branch remote, `origin`, the sole
 remote. For a fork, the base repository is its parent. Only github.com is supported. Repository
-identity is cached for each Scope, remote and push URL.
+identity is cached for each GitHub repository that a push URL names, for 10 min, and concurrent
+lookups are shared. The limit covers a new default branch, a repository replaced under the same name
+and a new `gh` login. A changed remote names another repository. A failed lookup is not cached; when
+an expired identity cannot be read again, the last one stays in use.
 
 ## Considered options
 

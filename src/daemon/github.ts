@@ -21,19 +21,25 @@ export const gh: Gh = async (scope, args) => {
     if ((failure.code === 4 && args[0] !== "stack") || (args[0] === "auth" && !requestFailed)) {
       throw new Error(`GitHub authentication failed. Run gh auth login on the Session Host. ${detail}`);
     }
-    throw new Error(`GitHub request failed: ${detail}`);
+    throw Object.assign(new Error(`GitHub request failed: ${detail}`), { stdout: failure.stdout });
   }
 };
 
 export type Connection<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 export const page = "pageInfo { hasNextPage endCursor }";
 
-export async function api<T>(scope: string, github: Gh, query: string, variables: Record<string, string | number | boolean | null>): Promise<T> {
+type Variables = Record<string, string | number | boolean | null>;
+
+export function graphqlArguments(query: string, variables: Variables): string[] {
   const args = ["api", "graphql", "-f", `query=${query}`];
   for (const [key, value] of Object.entries(variables)) {
     if (value !== null) args.push(typeof value === "string" ? "-f" : "-F", `${key}=${value}`);
   }
-  const result = JSON.parse(await github(scope, args)) as { data?: T; errors?: { message: string }[] };
+  return args;
+}
+
+export async function api<T>(scope: string, github: Gh, query: string, variables: Variables): Promise<T> {
+  const result = JSON.parse(await github(scope, graphqlArguments(query, variables))) as { data?: T; errors?: { message: string }[] };
   if (result.errors?.length || !result.data) throw new Error(result.errors?.map(error => error.message).join("; ") || "GitHub returned no data.");
   return result.data;
 }

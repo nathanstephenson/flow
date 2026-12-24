@@ -11,14 +11,17 @@ let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "flow-git-state-")); });
 afterEach(() => { mock.timers.reset(); rmSync(root, { recursive: true, force: true }); });
 
-function scope(name: string): string {
+function scope(name: string, repo = "repo"): string {
   const path = repository(root, name);
-  git(path, "remote", "add", "origin", "git@github.com:test/repo.git");
+  git(path, "remote", "add", "origin", `git@github.com:test/${repo}.git`);
   return path;
 }
 
 const pull = { id: "PR_1", number: 4, url: "https://github.com/test/repo/pull/4", title: "Change", baseRefName: "parent", state: "OPEN", isDraft: false, reviewDecision: null, updatedAt: "2025-01-01", closedAt: null, headRepository: { id: "R_repo" }, commits: { nodes: [{ commit: { statusCheckRollup: { state: "PENDING" } } }] }, reviewThreads: { nodes: [{ isResolved: false }] } };
 const summary = { number: 4, url: pull.url, state: "OPEN", isDraft: false, checks: "pending", checksCompleted: 0, reviewDecision: null, unresolvedThreads: 1, updatedAt: "2025-01-01" };
+
+const branches = (args: string[]) => args.flatMap(arg => /^b\d+=(.*)$/.exec(arg)?.[1] ?? []);
+const respond = (args: string[], pulls: (branch: string) => unknown[]) => JSON.stringify({ data: Object.fromEntries(branches(args).map((branch, index) => [`b${index}`, { pullRequests: { nodes: pulls(branch) } }])) });
 
 function github() {
   const queries: string[][] = [];
@@ -30,7 +33,7 @@ function github() {
     if (args[0] === "repo") return JSON.stringify({ id: "R_repo", defaultBranchRef: { name: "main" }, isFork: false });
     queries.push(args);
     if (state.fail) throw new Error("GitHub request failed: offline");
-    return JSON.stringify({ data: { repository: { pullRequests: { nodes: state.pulls } } } });
+    return respond(args, () => state.pulls);
   };
   return { queries, views, state, run };
 }
@@ -257,17 +260,14 @@ describe("GitStates", () => {
     assert.deepEqual(states.summary(second)?.pr, summary);
   });
 
-  it("releases a Scope and its repository identity at the next poll without an Agent Session on it", async () => {
+  it("releases a Scope at the next poll without an Agent Session on it", async () => {
     const fake = github();
     const states = new GitStates(fake.run);
     const path = scope("repo");
     await states.poll([{ scope: path, lifecycle: "live", watched: false }]);
-    await states.poll([{ scope: path, lifecycle: "live", watched: false }]);
-    assert.equal(fake.views.length, 1);
+    assert.notEqual(states.summary(path), undefined);
     await states.poll([]);
     assert.equal(states.summary(path), undefined);
-    await states.poll([{ scope: path, lifecycle: "live", watched: false }]);
-    assert.equal(fake.views.length, 2);
   });
 
   it("releases a Scope that a poll in flight at its removal put back", async () => {
@@ -303,7 +303,7 @@ describe("GitStates", () => {
     await states.refresh(other);
     await states.poll([{ scope: path, lifecycle: "settled", watched: false }, { scope: other, lifecycle: "ended", watched: false }]);
     assert.notEqual(states.summary(other), undefined);
-    assert.equal(fake.views.length, 1);
+    assert.equal(fake.queries.length, 1);
   });
 
   it("releases the poll target of a Scope with no Agent Session", async () => {
@@ -476,5 +476,141 @@ describe("GitStates", () => {
       assert.equal(existsSync(log), false);
       assert.equal(reads, 1);
     } finally { process.env.PATH = environment; }
+  });
+
+  function scopes(repo: string, count: number) {
+    return Array.from({ length: count }, (_, index) => {
+      const path = scope(`${repo}-${index}`, repo);
+      git(path, "switch", "--quiet", "-c", `branch-${index}`);
+      return { scope: path, lifecycle: "live" as const, watched: false };
+    });
+  }
+
+  function gated() {
+    const fake = github();
+    const held = new Set<string>();
+    const waiting: (() => void)[] = [];
+    const run: Gh = async (path, args) => {
+      if (held.has(args[0] === "repo" ? args[2]!.split("/")[1]! : args.find(arg => arg.startsWith("name="))?.slice(5) ?? "")) await new Promise<void>(resolve => waiting.push(resolve));
+      return fake.run(path, args);
+    };
+    return { ...fake, held, waiting, run };
+  }
+
+  const until = async (done: () => boolean) => { while (!done()) await new Promise(resolve => setTimeout(resolve, 5)); };
+
+  it("asks for 12 branches of one repository in 2 queries after one identity lookup", async () => {
+    const calls: string[][] = [];
+    const states = new GitStates(async (_scope, args) => {
+      calls.push(args);
+      if (args[0] === "auth") return "";
+      if (args[0] === "repo") return JSON.stringify({ id: "R_repo", defaultBranchRef: { name: "main" }, isFork: false });
+      return respond(args, branch => [{ ...pull, number: Number(branch.split("-")[1]) }]);
+    });
+    const sessions = scopes("batched", 12);
+    await states.poll(sessions);
+    assert.deepEqual(calls.map(args => args[0]), ["auth", "repo", "api", "api"]);
+    assert.deepEqual(calls.slice(2).map(args => branches(args).length), [10, 2]);
+    assert.deepEqual(sessions.map(session => states.summary(session.scope)?.pr?.number), sessions.map((_, index) => index));
+  });
+
+  it("keeps the last value of the one branch that GitHub did not answer", async () => {
+    mock.timers.enable({ apis: ["Date"], now: 0 });
+    const fake = github();
+    let failed: string | undefined;
+    const states = new GitStates(async (path, args) => {
+      const output = await fake.run(path, args);
+      const alias = `b${branches(args).indexOf(failed ?? "")}`;
+      if (args[0] !== "api" || alias === "b-1") return output;
+      const { data } = JSON.parse(output) as { data: Record<string, unknown> };
+      throw Object.assign(new Error("GitHub request failed"), { stdout: JSON.stringify({ data: { ...data, [alias]: null }, errors: [{ message: "failed", path: [alias] }] }) });
+    });
+    const sessions = scopes("partial", 3);
+    await states.poll(sessions);
+    failed = "branch-1";
+    fake.state.pulls = [{ ...pull, number: 9 }];
+    mock.timers.tick(5 * 60_000);
+    await states.poll(sessions);
+    assert.equal(fake.queries.length, 2);
+    assert.deepEqual(sessions.map(session => states.summary(session.scope)?.pr?.number), [9, 4, 9]);
+  });
+
+  it("polls other repositories while the calls for one hang, without repeating those calls", async () => {
+    mock.timers.enable({ apis: ["Date"], now: 0 });
+    const fake = gated();
+    const states = new GitStates(fake.run);
+    const hanging = scopes("hanging", 7);
+    const healthy = scopes("healthy", 1);
+    const sessions = [...hanging, ...healthy].map(session => ({ ...session, watched: true }));
+    fake.held.add("hanging");
+    const first = states.poll(sessions);
+    await until(() => states.summary(healthy[0]!.scope)?.pr !== undefined);
+    fake.state.pulls = [{ ...pull, number: 5 }];
+    mock.timers.tick(30_000);
+    await states.poll(sessions);
+    assert.equal(states.summary(healthy[0]!.scope)?.pr?.number, 5);
+    assert.equal(fake.waiting.length, 1);
+    assert.equal(states.summary(hanging[0]!.scope)?.pr, undefined);
+    fake.held.clear();
+    fake.waiting[0]!();
+    await first;
+    assert.equal(states.summary(hanging[6]!.scope)?.pr?.number, 5);
+    assert.equal(fake.queries.length, 3);
+  });
+
+  it("reads at most 6 Scopes at a time", async () => {
+    let reading = 0;
+    let most = 0;
+    const states = new GitStates(github().run, async (path) => {
+      most = Math.max(most, reading += 1);
+      const local = await readLocal(path);
+      reading -= 1;
+      return local;
+    });
+    await states.poll(scopes("limited", 8));
+    assert.equal(most, 6);
+  });
+
+  it("refreshes only the forced Scope, and the other Scopes on its branch", async () => {
+    mock.timers.enable({ apis: ["Date"], now: 0 });
+    const fake = github();
+    const reads: string[] = [];
+    const states = new GitStates(fake.run, async (path) => { reads.push(path); return readLocal(path); });
+    const [written, other] = scopes("written", 2);
+    const sharing = { ...written!, scope: scope("sharing", "written") };
+    git(sharing.scope, "switch", "--quiet", "-c", "branch-0");
+    const sessions = [{ ...written!, watched: true }, { ...other!, watched: true }, sharing];
+    await states.poll(sessions);
+    fake.state.pulls = [{ ...pull, number: 5 }];
+    reads.length = 0;
+    fake.queries.length = 0;
+    mock.timers.tick(5 * 60_000);
+    await states.poll(sessions, written!.scope);
+    assert.deepEqual(reads, [written!.scope]);
+    assert.deepEqual(fake.queries.map(branches), [["branch-0"]]);
+    assert.deepEqual(sessions.map(session => states.summary(session.scope)?.pr?.number), [5, 4, 5]);
+    await states.poll(sessions, "/elsewhere");
+    assert.equal(fake.queries.length, 1);
+    await states.poll(sessions);
+    assert.deepEqual(fake.queries.slice(1).map(branches), [["branch-1"]]);
+  });
+
+  it("does not replace the result after a write with an older answer", async () => {
+    const fake = github();
+    const states = new GitStates(async (path, args) => {
+      const output = await fake.run(path, args);
+      if (args[0] === "api" && fake.queries.length === 1) await new Promise<void>(resolve => { answer = resolve; });
+      return output;
+    });
+    let answer: (() => void) | undefined;
+    const sessions = scopes("ordered", 1);
+    const tick = states.poll(sessions);
+    await until(() => answer !== undefined);
+    fake.state.pulls = [{ ...pull, number: 5 }];
+    await states.poll(sessions, sessions[0]!.scope);
+    answer!();
+    await tick;
+    assert.equal(states.summary(sessions[0]!.scope)?.pr?.number, 5);
+    assert.equal(fake.queries.length, 2);
   });
 });
