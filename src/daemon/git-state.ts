@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Stats } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { head, isRepository, run, GIT_READ_TIMEOUT_MS } from "./git.ts";
@@ -17,9 +18,20 @@ const UNWATCHED_POLL_MS = 5 * 60_000;
 const POLL_JITTER_MS = 5_000;
 const READ_CONCURRENCY = 6;
 const BATCH_SIZE = 10;
+const STAT_BATCH = 1_000;
 const pathOffsets: Record<string, number> = { "1": 8, u: 10, "?": 1 };
 
 type StatusRead = { local: LocalGitState; fingerprint: string; files: GitFile[] };
+
+function changedPath(record: string): string | undefined {
+  const offset = pathOffsets[record[0] ?? ""];
+  return offset === undefined || record[1] !== " " ? undefined : record.split(" ").slice(offset).join(" ");
+}
+
+async function statOf(scope: string, record: string): Promise<Stats | undefined> {
+  const path = changedPath(record);
+  return path === undefined ? undefined : lstat(resolve(scope, path)).catch(() => undefined);
+}
 
 export async function readStatus(scope: string): Promise<StatusRead> {
   const status = await run(scope, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"], GIT_READ_TIMEOUT_MS);
@@ -29,7 +41,9 @@ export async function readStatus(scope: string): Promise<StatusRead> {
   const fingerprint = createHash("sha256");
   const state: Omit<LocalGitState, "revision"> = { changed: 0, ahead: 0, behind: 0, upstream: false };
   const files: GitFile[] = [];
-  for (const record of records) {
+  let stats: (Stats | undefined)[] = [];
+  for (const [index, record] of records.entries()) {
+    if (index % STAT_BATCH === 0) stats = await Promise.all(records.slice(index, index + STAT_BATCH).map(item => statOf(scope, item)));
     revision.update(`${record}\0`);
     if (!/^# branch\.(head|upstream|ab) /.test(record)) fingerprint.update(`${record}\0`);
     const counts = /^# branch\.ab \+(\d+) -(\d+)$/.exec(record);
@@ -38,12 +52,11 @@ export async function readStatus(scope: string): Promise<StatusRead> {
     if (branch && branch !== "(detached)") state.branch = branch;
     const oid = /^# branch\.oid ([0-9a-f]+)$/.exec(record)?.[1];
     if (oid) state.head = oid;
-    const offset = pathOffsets[record[0] ?? ""];
-    if (offset === undefined || record[1] !== " ") continue;
-    const path = record.split(" ").slice(offset).join(" ");
+    const path = changedPath(record);
+    if (path === undefined) continue;
     state.changed += 1;
     files.push({ status: record[0] === "?" ? "??" : record.slice(2, 4).replaceAll(".", " "), path });
-    const stat = await lstat(resolve(scope, path)).catch(() => undefined);
+    const stat = stats[index % STAT_BATCH];
     revision.update(`\0${stat?.mtimeMs}\0${stat?.size}`);
     fingerprint.update(`\0${stat?.mtimeMs}\0${stat?.size}`);
   }
