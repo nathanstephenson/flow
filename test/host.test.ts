@@ -1939,6 +1939,46 @@ if (args[0] === "api") out({ data: { repository: pulls, b0: pulls } });
     });
   }
 
+  it("guards a Scope until every Backend Session in it has stopped, including one that fails to", async () => {
+    const root = mkdtempSync(join(tmpdir(), "flow-host-git-"));
+    const host = new SessionHost({ retention: 0 });
+    const backend = new FakeBackend();
+    const failures: Array<() => void> = [];
+    host.registerBackend({ name: "fake", create: (options) => {
+      failures.push(() => options.onFailure!(new Error("worker lost")));
+      return backend.create(options);
+    } });
+    const scope = repository(root, "repo");
+    const settled = await host.create({ scope, backend: "fake" });
+    const first = await host.create({ scope, backend: "fake" });
+    const second = await host.create({ scope, backend: "fake" });
+    await host.settle(settled);
+    const stops = [deferred(), deferred()];
+    stops.forEach((stop, index) => { backend.sessions[index + 1]!.dispose = () => stop.promise; });
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const commit = () => host.commit(first, { fingerprint: "x", paths: ["a"], message: "Add" });
+    try {
+      failures[1]!();
+      failures[2]!();
+      stops[0]!.reject(new Error("stop failed"));
+      await flush();
+      await assert.rejects(host.revive(second), /stopping/);
+      await assert.rejects(commit(), /stopping/);
+      assert.deepEqual(await host.reap(Date.now() + 1_000), []);
+
+      stops[1]!.resolve();
+      await flush();
+      await assert.rejects(commit(), (error: Error) => !/stopping/.test(error.message));
+      assert.deepEqual(await host.reap(Date.now() + 1_000), [settled]);
+      await host.revive(second);
+      assert.equal(backend.sessions.length, 4);
+    } finally {
+      for (const stop of stops) stop.resolve();
+      await host.shutdown();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses Git pane commands in a Scope that is not a repository root", async () => {
     const { scope, host, cleanup } = await gitHost();
     try {
