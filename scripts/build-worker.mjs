@@ -5,7 +5,7 @@ const root = resolve(import.meta.dirname, '..');
 const out = resolve(root, 'build');
 const temporary = join(out, `.backend-worker-${process.pid}`);
 await build({ entryPoints: { 'backend-worker': resolve(root, 'src/backend/worker/entry.ts') }, outdir: temporary, chunkNames: 'backend-worker-chunks/[name]-[hash]',
-  outExtension: { '.js': '.mjs' }, platform: 'node', target: 'node22', format: 'esm', bundle: true, splitting: true, external: ['@earendil-works/*'],
+  outExtension: { '.js': '.mjs' }, platform: 'node', target: 'node24', format: 'esm', bundle: true, splitting: true, external: ['@earendil-works/*'],
   banner: { js: `import { createRequire as __flowCreateRequire } from 'node:module'; const require = __flowCreateRequire(import.meta.url);` } });
 const chunks = join(out, 'backend-worker-chunks');
 const fresh = readdirSync(join(temporary, 'backend-worker-chunks'));

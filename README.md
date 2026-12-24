@@ -21,7 +21,7 @@ Flow runs coding-agent sessions. You can watch and control them from a browser, 
 
 ## Requirements
 
-- Node.js 22.19.0 or later, and npm. CI checks installs on Linux and macOS.
+- Node.js 24 or later, and npm. CI checks installs on Linux and macOS.
 - A user-owned npm prefix, for example from a Node version manager. Do not use sudo or a shared
   system prefix.
 - For filesystem isolation on Linux: Bubblewrap. See [docs/isolation.md](docs/isolation.md).

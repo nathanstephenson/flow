@@ -185,6 +185,16 @@ test('ordinary system-global startup skips update registration; self-update refu
   }
 });
 
+test('startup on Node older than 24 refuses with the required version', async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.slot, 'dist/cli/bootstrap.js'), `Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '22.24.0' } });\n` + bundle.outputFiles[0]!.text.replace(/^#!.*\n/, ''));
+    const refused = await f.start(['--version']).done;
+    assert.equal(refused.code, 1, refused.output);
+    assert.equal(refused.output.trim(), 'Flow requires Node.js 24 or later; this is 22.24.0');
+  } finally { await f.close(); }
+});
+
 test('npm-link startup uses the source entry without an installation lease', async () => {
   const f = fixture();
   try {

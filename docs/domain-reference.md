@@ -339,7 +339,7 @@ stdio MCP servers can read, write or delete elsewhere with the host user's autho
 credentials and host state. Process-group cleanup still operates, but detached descendants lack
 PID-namespace containment. The TypeScript closed compiler, QuickJS guest and scoped filesystem API
 still restrict direct guest access; they do not OS-enforce restrictions on Shell or the trusted Node
-supervisor's host authority. Local Workflow Shell and TypeScript work requires host Node 22 or
+supervisor's host authority. Local Workflow Shell and TypeScript work requires host Node 24 or
 later. When isolation is enabled, one boundary covers the supervisor, QuickJS worker and all Shell
 descendants, with inherited PID namespace cleanup. Neither mode changes HTTP MCP or network access,
 or protects against damage inside Scope or pre-existing hard-link/data aliases; see ADR 0028.

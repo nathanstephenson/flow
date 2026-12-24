@@ -213,7 +213,7 @@ test('unrestricted Node readiness is absolute, version checked, asynchronous and
   try {
     for (const nodePath of ['node', join(f.directory, 'missing-node'), old, slow]) {
       const executors = await createCodeExecutors({ runtimePath, nodePath, isolationMode: "none" as const });
-      assert.throws(() => executors.shell.check(context(f.scope).step, { sessionId: 's', scope: f.scope, backend: 'pi' }), /Host Node 22 or later/);
+      assert.throws(() => executors.shell.check(context(f.scope).step, { sessionId: 's', scope: f.scope, backend: 'pi' }), /Host Node 24 or later/);
     }
     assert.ok(ticks >= 10, 'Node probes must not block Session Host heartbeat');
   } finally { clearInterval(timer); }

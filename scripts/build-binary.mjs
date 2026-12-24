@@ -49,7 +49,7 @@ const result = await build({
   entryPoints: [join(root, "src/cli/main.ts")],
   bundle: true,
   platform: "node",
-  target: "node22",
+  target: "node24",
   format: "cjs",
   // Bundled dependencies call createRequire(import.meta.url), which esbuild lowers to undefined in
   // a CommonJS build. Point it at a real file URL for this bundle instead.

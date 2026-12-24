@@ -50,7 +50,7 @@ export async function createCodeExecutors(options: CodeExecutorOptions): Promise
   if (options.scope) canonicalScope(options.scope);
   let boundaryError: string | undefined;
   async function probeNode(): Promise<boolean> {
-    const args = ['-e', 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)'];
+    const args = ['-e', 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'];
     if (!isolationEnabled) return probe(options.nodePath, args);
     if (isolationMode === 'sandbox') { if (options.sandbox) return true; boundaryError = sandboxUnavailable().message; return false; }
     const scope = mkdtempSync(join(realpathSync('/tmp'), 'flow-runtime-probe-'));
@@ -71,7 +71,7 @@ export async function createCodeExecutors(options: CodeExecutorOptions): Promise
     if (!['shell', 'typescript'].includes(step.kind)) throw new Error('Unsupported executor kind');
     if (process.platform === 'win32') throw new Error('Code executors require POSIX');
     if (!isAbsolute(options.runtimePath) || !existsSync(options.runtimePath) || !statSync(options.runtimePath).isFile()) throw new Error('Workflow runtime bundle is unavailable; run build:workflow-runtime');
-    if (!nodeAvailable) throw new Error(boundaryError ?? 'Host Node 22 or later runtime is unavailable');
+    if (!nodeAvailable) throw new Error(boundaryError ?? 'Host Node 24 or later runtime is unavailable');
     if (step.kind === 'typescript' && isolationMode !== 'sandbox' && !hostCompiler) throw new Error('TypeScript compiler is unavailable');
     if (step.secrets && Object.keys(step.secrets).length && !options.resolveSecret) throw new Error('Secret resolver is unavailable');
     if (step.kind === 'shell' && Object.keys(step.secrets ?? {}).some(name => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || /^(PATH|OUTPUT|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|LD_.*|DYLD_.*|NODE_.*)$/.test(name))) throw new Error('Unsafe Shell secret environment name');
