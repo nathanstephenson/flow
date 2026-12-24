@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -7,7 +7,11 @@ import type { SandboxSupport } from "../../src/isolation/sandbox.ts";
 /** A provider whose exec runs the command on this machine and logs every provider call. */
 export function fakeProvider(t: TestContext, createScript = 'cp "$1" "$LOG/spec.json"; echo create >> "$LOG/calls"', removeScript = 'echo "remove $1" >> "$LOG/calls"') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "flow-sandbox-worker-")));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => {
+    const unreachable = `${root}-removed`;
+    renameSync(root, unreachable);
+    rmSync(unreachable, { recursive: true, force: true });
+  });
   const scope = join(root, "scope"), state = join(root, "state", "sessions", "s1", "backend"), log = join(root, "log");
   for (const dir of [scope, state, log]) mkdirSync(dir, { recursive: true });
   const script = (name: string, body: string) => {
