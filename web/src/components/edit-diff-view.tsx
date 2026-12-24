@@ -5,6 +5,7 @@ import { lineDiff, toolDiffs, textDiff, type DiffLineKind, type EditDiff } from 
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { Highlighted } from "@/components/highlighted.tsx";
 import { DiffText, diffLineClass } from "@/components/diff-text.tsx";
+import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import { cn } from "@/lib/utils.ts";
 import { Clamp } from "@/components/clamp.tsx";
 import { toolHead } from "@/presentation/tool-display.ts";
@@ -108,10 +109,7 @@ export function ToolPayloadView({ entry, query }: { entry: Extract<Entry, { kind
       {hasDiff ? null : head === undefined ? <Payload label="input" value={entry.input} query={query} /> : (
         <>
           <ClampedPre><DiffText text={head} query={query} /></ClampedPre>
-          <details className="mt-1.5">
-            <summary className="w-fit cursor-default text-xs text-muted-foreground select-none hover:text-foreground">Raw input</summary>
-            <Payload label="input" value={entry.input} query={query} />
-          </details>
+          <RawInput value={entry.input} query={query} />
         </>
       )}
       {texts.map((text, index) => <Payload key={index} label="content" value={text} query={query} />)}
@@ -133,6 +131,16 @@ export function ToolPayloadView({ entry, query }: { entry: Extract<Entry, { kind
       <Payload label="update" value={entry.update} query={query} />
       <Payload label="result" value={entry.result} query={query} />
     </>
+  );
+}
+
+function RawInput({ value, query }: { value: unknown; query: string }) {
+  const [mounted, mount] = useMountOnOpen();
+  return (
+    <details onClick={mount} onToggle={mount} className="mt-1.5">
+      <summary className="w-fit cursor-default text-xs text-muted-foreground select-none hover:text-foreground">Raw input</summary>
+      {mounted ? <Payload label="input" value={value} query={query} /> : null}
+    </details>
   );
 }
 

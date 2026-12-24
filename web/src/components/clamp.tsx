@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/utils.ts";
 
 /**
- * Long content, cut to `collapsed` height with a fade and a button to show the rest. The content
- * stays in the DOM either way, so find-in-page still reaches it; only the box is shorter.
+ * Long content, cut to `collapsed` height with a fade and a button to show the rest. The content is
+ * all in the DOM either way; only the box is shorter.
  */
 export function Clamp({
   collapsed,
