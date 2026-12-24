@@ -76,6 +76,7 @@ export class McpSession {
   private readonly hostToken: ((connectionId: string, refresh: boolean) => Promise<string>) | undefined;
   /** Sandbox workers start local servers from host paths over the VM's shared file system. */
   connectTimeoutMs = 10_000;
+  onSettled: ((status: McpStatus) => void) | undefined;
   constructor(
     connections: readonly McpConnection[],
     scope: string,
@@ -102,7 +103,7 @@ export class McpSession {
     this.expectedScopeIdentity = expectedScopeIdentity;
   }
   registrationFailed(): void {
-    for (const [id] of this.states) this.states.set(id, { id, state: "failed", tools: 0 });
+    for (const [id, { state }] of this.states) if (state !== "connecting") this.states.set(id, { id, state: "failed", tools: 0 });
   }
   tools(): McpTool[] {
     return [...this.entries.values()].flat();
@@ -124,9 +125,10 @@ export class McpSession {
     if (pending) return pending;
     const connection = this.connections.find((entry) => entry.id === id);
     if (!connection) return Promise.reject(new Error("Unknown MCP connection"));
-    const promise = this.connect(connection).finally(() =>
-      this.pending.delete(id),
-    );
+    const promise = this.connect(connection).finally(() => {
+      this.pending.delete(id);
+      this.onSettled?.({ ...this.states.get(id)! });
+    });
     this.pending.set(id, promise);
     return promise;
   }

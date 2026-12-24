@@ -114,3 +114,22 @@ test("sandbox MCP servers start while the backend is created and the first open 
   assert.deepEqual(mcp.status(), [{ id: "fixture", state: "connected", tools: 2 }]);
   assert.equal(readFileSync(starts, "utf8"), "start\n");
 });
+
+test("a sandbox reports a connected MCP server while another still hangs", { timeout: 30_000 }, async (t) => {
+  const f = fakeProvider(t);
+  const base = { transport: "stdio" as const, enabledByDefault: true, command: process.execPath };
+  const mcp = new SandboxMcpSession([
+    { ...base, id: "healthy", name: "Healthy", args: ["--experimental-strip-types", resolve("test/fixtures/mcp-server.ts")] },
+    { ...base, id: "hanging", name: "Hanging", args: ["-e", "setInterval(() => {}, 1000)"] },
+  ], f.scope);
+  const settled = new Promise((done) => { mcp.onSettled = done; });
+  const events: BackendEvent[] = [];
+  const backend = new WorkerBackend({ backendModule, stateRoot: f.stateRoot, isolationMode: () => "sandbox" as const, sandbox: () => f.support });
+  const session = await backend.create({ scope: f.scope, stateDir: f.state, mcp, emit: (event) => events.push(event) });
+  t.after(() => session.dispose());
+  void mcp.open().catch(() => {});
+  assert.deepEqual(await settled, { id: "healthy", state: "connected", tools: 2 });
+  assert.deepEqual(mcp.status().map(({ state }) => state), ["connected", "connecting"]);
+  await session.refreshMcp!();
+  assert.ok(events.some((event) => event.type === "message" && event.id === "tools" && event.text.includes("mcp__healthy__echo")));
+});

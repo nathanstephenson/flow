@@ -98,12 +98,24 @@ export class PiSession implements BackendSession {
   private readonly recreate: ((current: AgentSession) => Promise<AgentSession>) | undefined;
   async refreshMcp(): Promise<void> {
     if (!this.recreate) return;
-    const current = this.session;
-    this.unsubscribe();
-    current.dispose();
-    this.session = await this.recreate(current);
-    this.unsubscribe = this.bindSession();
+    this.refreshing = true;
+    try {
+      // Replacing the pi session aborts its run, and finished background work can start one unasked.
+      if (this.turnId || this.compactionTurnId) await new Promise<void>((resolve) => { this.turnOver = resolve; });
+      const current = this.session;
+      await current.waitForIdle();
+      if (this.disposed) return;
+      this.unsubscribe();
+      current.dispose();
+      this.session = await this.recreate(current);
+      this.unsubscribe = this.bindSession();
+    } finally {
+      this.refreshing = false;
+      this.scheduleCompletions();
+    }
   }
+  private refreshing = false;
+  private turnOver: (() => void) | undefined;
   private readonly standingAuthorisations: readonly string[];
   private readonly agentPermissions: PiAgentPermissions | undefined;
   private readonly permissionProducer?: { subagentId: string };
@@ -266,6 +278,7 @@ export class PiSession implements BackendSession {
     const turnId = this.compactionTurnId;
     if (!turnId) return;
     this.compactionTurnId = undefined;
+    this.turnOver?.();
     this.emit({ type: "turn_ended", turnId, reason });
     this.scheduleCompletions();
   }
@@ -369,7 +382,7 @@ export class PiSession implements BackendSession {
 
   private scheduleCompletions(): void {
     queueMicrotask(() => {
-      if (this.disposed || this.turnId || this.compactionTurnId || this.session.isStreaming || !this.completions.length) return;
+      if (this.disposed || this.refreshing || this.turnId || this.compactionTurnId || this.session.isStreaming || !this.completions.length) return;
       const completed = this.completions.splice(0).map(({ brief, state, result }) => ({ ...brief, state, output: resultText(result) }));
       const turnId = `turn-${++this.messageSeq}`;
       this.turnId = turnId;
@@ -390,6 +403,7 @@ export class PiSession implements BackendSession {
     this.aborting = false;
     this.turnReason = "complete";
     this.reportContextUsage();
+    this.turnOver?.();
     this.emit({ type: "turn_ended", turnId, reason });
     this.scheduleCompletions();
   }

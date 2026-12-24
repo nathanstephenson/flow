@@ -125,6 +125,7 @@ const backend: AgentBackend = {
         handles.add(handle);
         void handle.done.finally(() => handles.delete(handle)).catch(() => {});
         workflow.emit({ subagentId: workflow.id, event: { type: "notice", level: "info", text: "started" } });
+        if (workflow.instructions === "tools") queueMicrotask(() => resolve(options.mcp!.tools().map((tool) => tool.name).join(",")));
         if (workflow.instructions === "finish") queueMicrotask(() => resolve("finished"));
         return handle;
       },

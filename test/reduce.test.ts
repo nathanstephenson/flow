@@ -194,6 +194,26 @@ describe("reduce", () => {
   });
 });
 
+describe("a turn that waits for MCP servers", () => {
+  const waiting: AgentEvent = { type: "mcp_waiting", servers: ["Slow"] };
+
+  it("occupies the Agent Session until the turn starts", () => {
+    const state = reduceAll(transcript(waiting).since(0));
+    assert.deepEqual([state.status, state.waitingForMcp], ["running", ["Slow"]]);
+    const started = reduceAll(transcript(waiting, { type: "turn_started", turnId: "t1" }).since(0));
+    assert.deepEqual([started.status, started.waitingForMcp], ["running", undefined]);
+  });
+
+  it("stops waiting when the turn never starts", () => {
+    const ends: AgentEvent[] = [{ type: "mcp_waiting", servers: [] }, { type: "session_dormant", reason: "restart" }, { type: "session_settled" }, { type: "session_ended", reason: "disposed" }];
+    for (const end of ends) {
+      const state = reduceAll(transcript(waiting, end).since(0));
+      assert.equal(state.waitingForMcp, undefined);
+      assert.notEqual(state.status, "running");
+    }
+  });
+});
+
 describe("the branch a Scope is on", () => {
   it("lands on the view state, and is replaced rather than accumulated", () => {
     const state = reduceAll(

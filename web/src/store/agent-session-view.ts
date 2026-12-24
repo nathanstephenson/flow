@@ -356,6 +356,7 @@ function chromeOf(view: ViewState, link: LinkState): Chrome {
     worktree: view.worktree,
     contextUsage: view.contextUsage,
     compacting: view.compacting === true,
+    waitingForMcp: view.waitingForMcp,
     spoken: view.spoken === true,
     endedReason: view.endedReason,
     // No lastSeq: it is stamped from the event's own seq on every event, so carrying it here would

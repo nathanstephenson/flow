@@ -97,6 +97,8 @@ export type Chrome = {
   todoList: ViewState["todoList"];
   /** Set while the backend is summarising the Conversation Context. A boolean, so it compares. */
   compacting: boolean;
+  /** The MCP servers a turn waits for before it starts. */
+  waitingForMcp: ViewState["waitingForMcp"];
   /**
    * Whether anybody has said anything yet — what the overflow menu hides Rename on, since a Summary
    * Model has nothing to name in an empty Agent Session. A boolean, so it compares.

@@ -22,6 +22,7 @@ const chrome = (over: Partial<Chrome>): Chrome => ({
   authorising: undefined,
   todoList: undefined,
   compacting: false,
+  waitingForMcp: undefined,
   spoken: false,
   link: "live",
   ...over,
@@ -51,6 +52,10 @@ describe("what the composer promises about the next message", () => {
 
     assert.match(composerPlaceholder(compacting), /Compacting the Conversation Context/);
     assert.equal(composerPlaceholder({ ...compacting, queueDepth: 2 }), "Compacting the Conversation Context…");
+  });
+
+  it("names the MCP servers a turn waits for", () => {
+    assert.equal(composerPlaceholder(chrome({ status: "running", waitingForMcp: ["Linear", "GitHub"] })), "Waiting for MCP servers: Linear, GitHub…");
   });
 
   // A compaction Revives first (ADR 0003), so this is the state a session is really in when someone

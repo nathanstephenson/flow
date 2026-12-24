@@ -32,6 +32,7 @@ import {
   MAX_ATTACHMENT_BASE64_BYTES,
   type IncomingAttachment,
 } from "../protocol/attachments.ts";
+import { McpRegistration, RETRY_REFUSED } from "./mcp-registration.ts";
 import { deriveStatus, railGroupRank } from "../client/status.ts";
 import type {
   Command,
@@ -113,7 +114,7 @@ type Tour = { id: string; view: TourView; handle?: WorkflowSubagentHandle; runni
 type SessionRecord = {
   mcpConnectionIds?: string[];
   mcp?: import("../backend/mcp.ts").McpSession;
-  mcpReady?: Promise<void>;
+  mcpRegistration?: McpRegistration;
   mcpWorkflows?: number;
   id: string;
   scope: string;
@@ -3267,24 +3268,8 @@ export class SessionHost {
 
   async retryMcp(id: string, connectionId: string): Promise<void> {
     const record = this.sessions.get(id);
-    if (!record?.session || !record.mcp || record.turnInFlight || record.openSubagentIds.size || record.openBackgroundCallIds.size || record.mcpWorkflows) throw new Error("Retry requires an Idle Agent Session without background work");
-    const session = record.session;
-    const mcp = record.mcp;
-    const retry = (record.mcpReady ?? Promise.resolve()).then(async () => {
-      if (record.session !== session) return;
-      await mcp.retry(connectionId);
-      if (record.session === session) await session.refreshMcp?.();
-    });
-    this.trackMcpReadiness(record, retry.catch(() => { mcp.registrationFailed(); }));
-    await retry;
-  }
-
-  private trackMcpReadiness(record: SessionRecord, ready?: Promise<void>): void {
-    if (ready) record.mcpReady = ready;
-    else delete record.mcpReady;
-    void ready?.then(() => {
-      if (record.mcpReady === ready) delete record.mcpReady;
-    });
+    if (!record?.session || !record.mcp || record.turnInFlight || record.openSubagentIds.size || record.openBackgroundCallIds.size || record.mcpWorkflows) throw new Error(RETRY_REFUSED);
+    await record.mcpRegistration!.retry(connectionId);
   }
 
   private async backendFailed(record: SessionRecord, session: BackendSession): Promise<void> {
@@ -3480,6 +3465,14 @@ export class SessionHost {
       ? new SandboxMcpSession(selected, record.scope, oauth, this.resolveSecret)
       : new McpSession(selected, record.scope, oauth, false, this.resolveSecret, undefined, this.filesystemStateRoot(), isolationMode, undefined, undefined, record.readOnly === true);
     record.mcp = mcp;
+    const registration: McpRegistration = new McpRegistration(mcp, {
+      quiet: () => !(record.turnInFlight && registration.turnRunning) && !record.openSubagentIds.size && !record.openBackgroundCallIds.size,
+      refresh: async () => { if (!disposed && record.session === session) await session.refreshMcp?.(); },
+      waiting: (servers) => { if (!disposed && record.session === session) record.log.append({ type: "mcp_waiting", servers }); },
+      failed: () => {
+        if (!disposed) this.onBackendEvent(record.id, { type: "notice", level: "warn", text: "MCP tools could not be updated. Retry the connection." });
+      },
+    });
     const openingMcp = mcp.open();
     const autoCompaction = this.autoCompaction?.(backend.name);
     const compactionModelId = this.compactionModel?.(backend.name);
@@ -3526,30 +3519,31 @@ export class SessionHost {
     session.dispose = async () => { disposed = true; try { await dispose(); } finally { await mcp.dispose(); } };
     record.session = session;
     record.capabilities = session.capabilities;
-    const ready = openingMcp.then(async () => {
-      if (!disposed && mcp.connections.length && record.session === session) await session.refreshMcp?.();
-    }).catch(() => {
-      mcp.registrationFailed();
-      if (!disposed) this.onBackendEvent(record.id, { type: "notice", level: "warn", text: "MCP tools could not be updated. Retry the connection." });
-    });
-    this.trackMcpReadiness(record, mcp.connections.length ? ready : undefined);
+    record.mcpRegistration = registration;
+    registration.open(openingMcp);
     let cancelPendingTurn: (() => void) | undefined;
     let pendingTurn: Promise<void> | undefined;
     const waitForMcp = async (run: () => Promise<void>): Promise<void> => {
-      if (disposed) return;
-      if (!record.mcpReady) return run();
       let cancel!: () => void;
       let stopped = false;
-      const cancelled = new Promise<false>((resolve) => { cancel = () => { stopped = true; resolve(false); }; });
-      cancelPendingTurn = cancel;
-      const ready = await Promise.race([record.mcpReady!.then(() => true), cancelled]);
+      const cancelled = new Promise<void>((resolve) => { cancel = () => { stopped = true; resolve(); }; });
+      for (let ready; !disposed && !stopped && (ready = registration.ready());) {
+        cancelPendingTurn = cancel;
+        await Promise.race([ready, cancelled]);
+      }
       if (cancelPendingTurn === cancel) cancelPendingTurn = undefined;
-      if ((!ready || stopped) && !disposed) {
+      if (disposed) return;
+      if (stopped) {
         const turnId = randomUUID();
         this.onBackendEvent(record.id, { type: "turn_started", turnId });
         this.onBackendEvent(record.id, { type: "turn_ended", turnId, reason: "aborted" });
+        return;
       }
-      if (ready && !stopped && !disposed) await run();
+      const missing = registration.missing();
+      if (missing.length) this.onBackendEvent(record.id, { type: "notice", level: "warn",
+        text: `Started without MCP tools from ${missing.join(", ")}: still connecting. Flow adds them after this turn if the connection succeeds.` });
+      registration.turnRunning = true;
+      await run();
     };
     const abort = session.abort.bind(session);
     session.abort = async () => {
@@ -3578,7 +3572,8 @@ export class SessionHost {
         let stopped = false;
         const cancelled = new Promise<false>((resolve) => { cancel = () => { stopped = true; resolve(false); }; });
         const handle = (async () => {
-          const ready = record.mcpReady ? await Promise.race([record.mcpReady.then(() => true), cancelled]) : true;
+          const settled = registration.settled();
+          const ready = settled ? await Promise.race([settled.then(() => true), cancelled]) : true;
           if (disposed || stopped || !ready) throw new Error("Workflow Step stopped");
           return start(options);
         })();
@@ -3872,6 +3867,7 @@ export class SessionHost {
     if (event.type === "turn_started") {
       if (!record.turnInFlight) record.turnGeneration = (record.turnGeneration ?? 0) + 1;
       record.turnInFlight = true;
+      record.mcpRegistration?.turnStarted();
     }
 
     if (event.type === "tool_ended" && record.turnInFlight) this.gitStates.touch(record.scope);
@@ -3883,6 +3879,7 @@ export class SessionHost {
       for (const pending of this.workflowEnquiryRelays.values()) if (pending.sessionId === sessionId) pending.cancel();
       for (const pending of this.workflowPermissionRelays.values()) if (pending.sessionId === sessionId) pending.cancel();
       record.turnInFlight = false;
+      record.mcpRegistration?.turnEnded();
       this.captureResumeToken(record);
       // Tools are pre-approved (ADR 0004), so the model can have run `git checkout` during the turn
       // it just finished. Off the critical path, and announces only on a difference.
@@ -3990,6 +3987,7 @@ export class SessionHost {
       return;
     }
     record.turnInFlight = false;
+    record.mcpRegistration?.turnEnded();
     this.markAttention(record, "Failed", `dispatch-failure:${failure.seq}`, failure.at);
     this.noteResting(record, before);
     this.touch(record);

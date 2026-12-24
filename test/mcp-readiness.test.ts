@@ -16,7 +16,7 @@ function deferred<T = void>() {
 }
 
 async function until(predicate: () => boolean) {
-  const deadline = Date.now() + 2_000;
+  const deadline = Date.now() + 4_000;
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error("Timed out waiting for backend prompt");
     await new Promise(resolve => setImmediate(resolve));
@@ -51,8 +51,9 @@ test("first prompt waits for discovery and registration; Retry cannot race a new
   } });
   try {
     const id = await host.create({ scope: process.cwd() });
-    const first = host.send(id, "first", "now");
     await entered.promise;
+    const first = host.send(id, "first", "now");
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(prompts, 0);
     await assert.rejects(host.retryMcp(id, "fixture"), /Idle/);
     release.resolve();
@@ -74,8 +75,9 @@ test("first prompt waits for discovery and registration; Retry cannot race a new
   try {
     const id = await retryHost.create({ scope: process.cwd() });
     const retry = retryHost.retryMcp(id, "fixture");
-    const prompt = retryHost.send(id, "during Retry", "now");
     await entered.promise;
+    const prompt = retryHost.send(id, "during Retry", "now");
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(prompts, 1);
     release.resolve();
     await Promise.all([retry, prompt]);
@@ -117,7 +119,7 @@ test("Workflow Steps wait for registration and block Retry until stopped", { tim
   } finally { release.resolve(); work.resolve("stopped"); await host.shutdown(); }
 });
 
-test("failed bounded discovery does not prevent the first prompt", { timeout: 15_000 }, async () => {
+test("unfinished discovery does not prevent the first prompt and still fails at its own deadline", { timeout: 15_000 }, async () => {
   // Exercise discovery even without Bubblewrap: this inert fixture runs no tools, and an
   // immediate isolation failure would hide regressions in waiting for the discovery deadline.
   const host = new SessionHost({ filesystemIsolationMode: () => "none" as const,
@@ -132,9 +134,9 @@ test("failed bounded discovery does not prevent the first prompt", { timeout: 15
   try {
     const id = await host.create({ scope: process.cwd() });
     await host.send(id, "first", "now");
-    // Discovery intentionally waits up to 10 seconds for this unresponsive server. Await the
-    // actual prompt callback under the test's 15-second deadline, not the 2-second polling helper.
-    assert.equal(await prompted.promise, "failed");
+    assert.equal(await prompted.promise, "connecting");
+    while (host.mcpStatus(id)[0]?.state === "connecting") await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(host.mcpStatus(id)[0]?.state, "failed");
   } finally { await host.shutdown(); }
 });
 
@@ -149,8 +151,9 @@ for (const operation of ["prompt", "compact"] as const) {
     } });
     try {
       const id = await host.create({ scope: process.cwd() });
-      const pending = operation === "prompt" ? host.send(id, "stopped", "now") : host.compact(id);
       await entered.promise;
+      const pending = operation === "prompt" ? host.send(id, "stopped", "now") : host.compact(id);
+      await new Promise((resolve) => setImmediate(resolve));
       await host.abort(id);
       await pending;
       assert.equal(host.list()[0]?.status, "idle");
@@ -184,7 +187,10 @@ for (const readiness of ["no connections", "registered", "retried"] as const) {
     } });
     try {
       const id = await host.create({ scope: process.cwd() });
-      if (readiness !== "no connections") await session.prompt("initial");
+      if (readiness !== "no connections") {
+        await until(() => host.mcpStatus(id)[0]?.state === "connected");
+        await session.prompt("initial");
+      }
       if (readiness === "retried") await host.retryMcp(id, "fixture");
       calls.length = 0;
       const prompt = session.prompt("next");

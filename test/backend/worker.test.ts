@@ -106,6 +106,9 @@ test("MCP stays host-owned and metadata refresh reaches the worker", isolationIn
   tools.push({ ...tools[0]!, name: "mcp__fixture__new" });
   await session.refreshMcp!();
   assert.ok(events.some((event) => event.type === "message" && event.text.includes("mcp__fixture__new")));
+  tools.push({ ...tools[0]!, name: "mcp__fixture__late" });
+  const step = session.startWorkflowSubagent!({ id: "late", name: "Late", instructions: "tools", input: null, modelId: "fixture", effort: "low", permissionMode: "ask", emit: () => {} });
+  assert.match(await step.done, /mcp__fixture__late/);
 });
 
 test("Claude MCP bridges retain selected connections across delayed discovery and refresh", { timeout: 20_000 }, async (t) => {

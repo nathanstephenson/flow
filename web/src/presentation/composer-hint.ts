@@ -71,6 +71,7 @@ export function composerPlaceholder(chrome: Chrome, answering?: Answering): stri
    * a compaction had no visible indicator: it had one, a pulsing bar, and a pulsing bar does not say
    * what is happening.
    */
+  if (chrome.waitingForMcp) return `Waiting for MCP servers: ${chrome.waitingForMcp.join(", ")}…`;
   if (chrome.compacting) return "Compacting the Conversation Context…";
   if (canRevive(chrome.status)) return "Send a message to revive this Agent Session";
   return "Message…";
