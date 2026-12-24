@@ -140,6 +140,26 @@ test("Stop during the wait ends the turn, and the queued message still runs", { 
   assert.equal(f.notices().length, 1);
 });
 
+test("Stop during the wait cancels every message that waits, and the next message still runs", { timeout: 15_000 }, async (t) => {
+  const f = await fixture(t, [await server(t, "hanging", never)]);
+  await f.host.send(f.id, "first", "now");
+  await f.host.send(f.id, "second", "now");
+  await f.host.send(f.id, "queued", "after_turn");
+  await until(() => f.view().waitingForMcp !== undefined);
+  await f.host.abort(f.id);
+  assert.equal(f.view().waitingForMcp, undefined);
+  assert.equal(f.view().status, "idle");
+  assert.equal(f.host.statusOf(f.id), "idle");
+  assert.deepEqual(f.view().queue, []);
+  assert.deepEqual(f.events().flatMap((event) => event.type === "user_message" ? [event.text] : []), ["first", "second"]);
+  assert.deepEqual(f.events().flatMap((event) => event.type === "turn_ended" ? [event.reason] : []), ["aborted"]);
+  await f.host.send(f.id, "next", "now");
+  await until(() => f.fake().prompts.length > 0);
+  await pause(50);
+  assert.deepEqual(f.fake().prompts, ["next"]);
+  assert.equal(f.host.statusOf(f.id), "running");
+});
+
 test("a prompt the backend rejects does not leave the Agent Session waiting", { timeout: 15_000 }, async (t) => {
   const f = await fixture(t, [await server(t, "hanging", never)], true);
   await f.host.send(f.id, "first", "now");

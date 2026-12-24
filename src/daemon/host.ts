@@ -3575,24 +3575,17 @@ export class SessionHost {
     record.capabilities = session.capabilities;
     record.mcpRegistration = registration;
     registration.open(openingMcp);
-    let cancelPendingTurn: (() => void) | undefined;
-    let pendingTurn: Promise<void> | undefined;
+    const waiting = new Set<() => void>();
     const waitForMcp = async (run: () => Promise<void>): Promise<void> => {
       let cancel!: () => void;
       let stopped = false;
       const cancelled = new Promise<void>((resolve) => { cancel = () => { stopped = true; resolve(); }; });
       for (let ready; !disposed && !stopped && (ready = registration.ready());) {
-        cancelPendingTurn = cancel;
+        waiting.add(cancel);
         await Promise.race([ready, cancelled]);
       }
-      if (cancelPendingTurn === cancel) cancelPendingTurn = undefined;
-      if (disposed) return;
-      if (stopped) {
-        const turnId = randomUUID();
-        this.onBackendEvent(record.id, { type: "turn_started", turnId });
-        this.onBackendEvent(record.id, { type: "turn_ended", turnId, reason: "aborted" });
-        return;
-      }
+      waiting.delete(cancel);
+      if (disposed || stopped) return;
       const missing = registration.missing();
       if (missing.length) this.onBackendEvent(record.id, { type: "notice", level: "warn",
         text: `Started without MCP tools from ${missing.join(", ")}: still connecting. Flow adds them after this turn if the connection succeeds.` });
@@ -3601,22 +3594,18 @@ export class SessionHost {
     };
     const abort = session.abort.bind(session);
     session.abort = async () => {
-      if (cancelPendingTurn) {
-        cancelPendingTurn();
-        await pendingTurn;
-      } else await abort();
+      if (!waiting.size) return await abort();
+      for (const cancel of waiting) cancel();
+      waiting.clear();
+      const turnId = randomUUID();
+      this.onBackendEvent(record.id, { type: "turn_started", turnId });
+      this.onBackendEvent(record.id, { type: "turn_ended", turnId, reason: "aborted" });
     };
     const prompt = session.prompt.bind(session);
-    session.prompt = (text, attachments, messageId) => {
-      pendingTurn = waitForMcp(() => prompt(text, attachments, messageId));
-      return pendingTurn;
-    };
+    session.prompt = (text, attachments, messageId) => waitForMcp(() => prompt(text, attachments, messageId));
     if (session.compact) {
       const compact = session.compact.bind(session);
-      session.compact = (instructions) => {
-        pendingTurn = waitForMcp(() => compact(instructions));
-        return pendingTurn;
-      };
+      session.compact = (instructions) => waitForMcp(() => compact(instructions));
     }
     if (session.startWorkflowSubagent) {
       const start = session.startWorkflowSubagent.bind(session);
