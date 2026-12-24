@@ -17,7 +17,7 @@ import type { PlanLimitWindows } from "../../protocol/plan-limits.ts";
 import type { AgentPermissionMode, BackendEvent, Capabilities, EffortLevel, PermissionDecision, Skill, Spend } from "../../protocol/events.ts";
 import { launchWorker, workerCommand, type WorkerLaunchOptions } from "./launcher.ts";
 import { seaSdkExecutionAssets } from './assets.ts';
-import { WorkerRpc } from "./rpc.ts";
+import { waitForAbort, WorkerRpc } from "./rpc.ts";
 import { SandboxMcpSession } from "./sandbox-mcp.ts";
 import { mcpMetadata, type SessionSnapshot } from "./protocol.ts";
 import { workflowInspectInput, workflowRecoverInput, workflowRelayInput } from "../workflow-tools.ts";
@@ -54,6 +54,7 @@ export class WorkerBackend implements AgentBackend {
   private readonly options: WorkerBackendOptions;
   private piAuth?: PiModelAuth;
   private stopped = false;
+  private readonly removals = new Map<string, { sandbox: Sandbox; removed: Promise<unknown> }>();
   constructor(options: WorkerBackendOptions = {}) { this.options = options; this.name = options.backend ?? "pi"; }
   async shutdown(): Promise<void> {
     this.stopped = true;
@@ -193,10 +194,18 @@ export class WorkerBackend implements AgentBackend {
         ({ sandbox, startup } = acquired);
         cleanups.push(acquired.release);
       } else {
-        sandbox = await createSandbox(support.provider, { name: `flow-${createHash("sha256").update(stateDir).digest("hex").slice(0, 16)}`,
+        const name = `flow-${createHash("sha256").update(stateDir).digest("hex").slice(0, 16)}`;
+        const previous = this.removals.get(name);
+        previous?.sandbox.dropHolds();
+        await waitForAbort(Promise.resolve(previous?.removed), options.signal);
+        sandbox = await createSandbox(support.provider, { name,
           workspace: readOnly ? realpathSync(stateDir) : scope, mounts, env: {} }, join(stateDir, "sandbox.json"), options.signal);
         ({ startup } = sandbox);
-        cleanups.push(() => { removed = sandbox.close().catch((error: unknown) => console.error(`Sandbox ${sandbox.name} removal failed: ${(error as Error).message}`)); });
+        cleanups.push(() => {
+          removed = sandbox.close().catch((error: unknown) => console.error(`Sandbox ${name} removal failed: ${(error as Error).message}`))
+            .finally(() => this.removals.delete(name));
+          this.removals.set(name, { sandbox, removed });
+        });
       }
       this.assertRunning();
       const launch = sandbox.command(scope, [support.provider.nodePath, ...plan.args], env);
