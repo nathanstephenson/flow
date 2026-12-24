@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -142,10 +142,27 @@ export function defaultStateRoot(): string {
   return process.env["FLOW_STATE_DIR"] ?? join(homedir(), ".flow");
 }
 
+/** Splits a line that an earlier host made by appending to a torn one. */
+const EVENT_START = /(?=\{"seq":\d+,"sessionId":"[^"]*","at":")/;
+
+function parseEvent(text: string): LoggedEvent | undefined {
+  try {
+    return JSON.parse(text) as LoggedEvent;
+  } catch {
+    return undefined;
+  }
+}
+
+function endsMidLine(fd: number): boolean {
+  const { size } = fstatSync(fd);
+  const last = Buffer.alloc(1);
+  return size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last.toString() !== "\n";
+}
+
 export class TranscriptStore {
   readonly root: string;
   onSessionDeleted?: (sessionId: string) => void;
-  /** Transcripts with a damaged line. What was appended after it can be lost when the file is read again. */
+  /** Transcripts with a damaged line or a failed append, which are never indexed (ADR 0057). */
   private readonly torn = new Set<string>();
 
   constructor(root: string = defaultStateRoot()) {
@@ -230,7 +247,12 @@ export class TranscriptStore {
   append(entry: LoggedEvent): void {
     mkdirSync(this.sessionDir(entry.sessionId), { recursive: true });
     try {
-      appendFileSync(join(this.sessionDir(entry.sessionId), "transcript.jsonl"), `${JSON.stringify(entry)}\n`);
+      const fd = openSync(join(this.sessionDir(entry.sessionId), "transcript.jsonl"), "a+");
+      try {
+        appendFileSync(fd, `${endsMidLine(fd) ? "\n" : ""}${JSON.stringify(entry)}\n`);
+      } finally {
+        closeSync(fd);
+      }
     } catch (error) {
       this.torn.add(entry.sessionId);
       throw error;
@@ -249,12 +271,11 @@ export class TranscriptStore {
     const entries: LoggedEvent[] = [];
     for (const line of raw.split("\n")) {
       if (!line.trim()) continue;
-      try {
-        entries.push(JSON.parse(line) as LoggedEvent);
-      } catch {
-        // A torn final line is expected after an unclean shutdown: stop at the last good entry.
-        this.torn.add(sessionId);
-        break;
+      const whole = parseEvent(line);
+      if (!whole) this.torn.add(sessionId);
+      for (const entry of whole ? [whole] : line.split(EVENT_START).flatMap((part) => parseEvent(part) ?? [])) {
+        entry.seq = entries.length + 1;
+        entries.push(entry);
       }
     }
     return entries;
