@@ -86,6 +86,14 @@ describe("readLocal", () => {
     assert.notEqual((await readStatus(path)).fingerprint, first.fingerprint);
   });
 
+  it("counts changed files when git prints more than 1 MB", async () => {
+    const path = scope("large");
+    const folder = join(path, ...Array<string>(3).fill("x".repeat(200)));
+    mkdirSync(folder, { recursive: true });
+    for (let index = 0; index < 1_400; index += 1) writeFileSync(join(folder, `${"x".repeat(200)}${index}`), "");
+    assert.equal((await readLocal(path))?.changed, 1_400);
+  });
+
   it("reports ahead and behind against the upstream", async () => {
     const remote = repository(root, "remote");
     const path = join(root, "clone");

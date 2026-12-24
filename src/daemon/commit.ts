@@ -40,7 +40,8 @@ export async function commit(scope: string, input: CommitInput, github: Gh = gh)
   const changed = "The changes changed after the list was read. Read the list again.";
   if (reviewed.fingerprint !== input.fingerprint) throw new Error(changed);
   const paths = new Set(input.paths);
-  if ([...paths].some(path => !reviewed.files.some(file => file.path === path))) throw new Error("A selected file is not in the list of changes. Read the list again.");
+  const listed = new Set(reviewed.files.map(file => file.path));
+  if ([...paths].some(path => !listed.has(path))) throw new Error("A selected file is not in the list of changes. Read the list again.");
   const branch = reviewed.local.branch;
   const repository = await localRepository(scope, branch);
   if (repository?.github && repository.defaultBranches.length === 0) throw new Error(`The default branch of ${repository.remote} is not known. Refresh when GitHub answers, or run git remote set-head ${repository.remote} --auto.`);

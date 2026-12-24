@@ -85,7 +85,7 @@ export async function run(
   try {
     const { stdout } = await exec("git", directory === undefined ? args : ["-C", directory, ...args], {
       timeout,
-      maxBuffer: 1 << 20,
+      maxBuffer: 32 << 20,
       encoding: "utf8",
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
     });
