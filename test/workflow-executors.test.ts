@@ -242,12 +242,12 @@ test('Node readiness probes do not disturb another Agent Session Shell heartbeat
 
 test('missing or old Node fails preflight without launching Workflow code', localIntegration, async () => {
   const oldNode = join(runtimeDirectory, 'old-node');
-  // Emulate an older Node failing the >=22 version probe, without a hidden host interpreter.
+  // Emulate an older Node failing the >=24 version probe, without a hidden host interpreter.
   writeFileSync(oldNode, '#!/bin/sh\ncase "$*" in *process.versions.node*) exit 1;; *) exit 0;; esac\n', { mode: 0o700 });
   const marker = join(scope, 'failed-node-preflight');
   for (const { nodePath, refusal } of [
     { nodePath: join(runtimeDirectory, 'missing-node'), refusal: /Executable not found/ },
-    { nodePath: oldNode, refusal: /Host Node 22 or later runtime is unavailable/ },
+    { nodePath: oldNode, refusal: /Host Node 24 or later runtime is unavailable/ },
   ]) {
     const executor = await createCodeExecutors({ runtimePath, nodePath });
     const ctx = context('return 7;');
@@ -342,7 +342,7 @@ test('cancellation drains an active fetch and ignores late results', { ...localI
   finally { controller.abort(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test('SEA extracts a complete runtime and runs without source-relative assets', { skip: localUnavailable || (process.platform !== 'linux' || process.versions.node.split('.')[0] !== '22' ? 'SEA packaging requires the supported Linux Node 22 toolchain' : false), timeout: 30000 }, () => {
+test('SEA extracts a complete runtime and runs without source-relative assets', { skip: localUnavailable || (process.platform !== 'linux' || process.versions.node.split('.')[0] !== '24' ? 'SEA packaging requires the supported Linux Node 24 toolchain' : false), timeout: 30000 }, () => {
   const entry = join(runtimeDirectory, 'sea-entry.cjs');
   const binary = join(runtimeDirectory, 'sea-flow');
   const blob = join(runtimeDirectory, 'sea.blob');
@@ -352,7 +352,7 @@ test('SEA extracts a complete runtime and runs without source-relative assets', 
   writeFileSync(libraries, JSON.stringify(Object.fromEntries(readdirSync(compiler).filter(name => name.endsWith('.d.ts')).map(name => [name, readFileSync(join(compiler, name), 'utf8')]))));
   const executors = fileURLToPath(new URL('../src/workflows/executors.ts', import.meta.url));
   const asset = fileURLToPath(new URL('../src/workflows/runtime-asset.ts', import.meta.url));
-  buildSync({ stdin: { contents: `import { createCodeExecutors } from ${JSON.stringify(executors)}; import { embeddedWorkflowRuntime } from ${JSON.stringify(asset)}; const ctx = ${JSON.stringify(context('return input.value * 3;'))}; ctx.signal = new AbortController().signal; createCodeExecutors({runtimePath: embeddedWorkflowRuntime(), nodePath: ${JSON.stringify(process.execPath)}}).then(executors => executors.typescript.execute(ctx)).then(value => console.log(value), error => { console.error(error); process.exitCode = 1; });`, resolveDir: process.cwd() }, outfile: entry, bundle: true, platform: 'node', format: 'cjs', target: 'node22' });
+  buildSync({ stdin: { contents: `import { createCodeExecutors } from ${JSON.stringify(executors)}; import { embeddedWorkflowRuntime } from ${JSON.stringify(asset)}; const ctx = ${JSON.stringify(context('return input.value * 3;'))}; ctx.signal = new AbortController().signal; createCodeExecutors({runtimePath: embeddedWorkflowRuntime(), nodePath: ${JSON.stringify(process.execPath)}}).then(executors => executors.typescript.execute(ctx)).then(value => console.log(value), error => { console.error(error); process.exitCode = 1; });`, resolveDir: process.cwd() }, outfile: entry, bundle: true, platform: 'node', format: 'cjs', target: 'node24' });
   writeFileSync(config, JSON.stringify({ main: entry, output: blob, disableExperimentalSEAWarning: true, assets: { 'workflow-runtime.cjs': runtimePath, tsc: join(compiler, 'tsc'), 'tsc-libraries.json': libraries } }));
   execFileSync(process.execPath, ['--experimental-sea-config', config], { stdio: 'pipe' });
   copyFileSync(process.execPath, binary);

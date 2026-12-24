@@ -9,6 +9,7 @@ import { systemdUpdate, launchSystemdUpdate, readSystemdRequest, clearSystemdReq
 
 declare const FLOW_BUILD_ID: string;
 async function bootstrap() {
+  if (Number(process.versions.node.split('.')[0]) < 24) throw new Error(`Flow requires Node.js 24 or later; this is ${process.versions.node}`);
   const slot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
   const args = process.argv.slice(2);
   const root = canonicalRoot(process.env.FLOW_STATE_DIR ?? join(homedir(), '.flow'));

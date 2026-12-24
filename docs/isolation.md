@@ -62,7 +62,7 @@ Flow mounts the installed Pi package read-only, when it uses one. Claude Code ca
 in the boundary, so Flow sets `DISABLE_AUTOUPDATER=1` for it in Bubblewrap and sandbox modes. Update
 it from Settings > Providers. In unrestricted mode, Claude Code updates itself.
 
-Local code steps need host Node 22 or later. The `workflowRuntime` Settings contain only an
+Local code steps need host Node 24 or later. The `workflowRuntime` Settings contain only an
 optional absolute `nodePath` override.
 
 ### Install Bubblewrap

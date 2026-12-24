@@ -124,7 +124,7 @@ Network access remains available for inference.
 When isolation is enabled, local Workflow Shell and TypeScript execution receives this policy.
 One boundary covers the local supervisor, TypeScript compiler/QuickJS worker and all Shell
 descendants. The inherited PID namespace enforces cleanup even when descendants detach or create
-new sessions. Host Node 22 or later is required in both modes; enabled mode also requires available
+new sessions. Host Node 24 or later is required in both modes; enabled mode also requires available
 enforcement. Node readiness probes use the captured policy too. `workflowRuntime` Settings contain
 only an optional absolute `nodePath` override; isolation is the separate machine-wide setting.
 Local stdio MCP servers also receive the captured policy, since executing them outside an enabled
