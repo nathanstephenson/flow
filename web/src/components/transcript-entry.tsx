@@ -17,6 +17,7 @@ import { entryKey } from "@/presentation/entry-key.ts";
 import { backgroundTiming } from "@/presentation/activity.ts";
 import { useMountOnOpen } from "@/lib/use-mount-on-open.ts";
 import { useNow } from "@/lib/use-now.ts";
+import { useToolCall } from "@/tool-call.ts";
 import { EditDiffView, ToolPayloadView } from "@/components/edit-diff-view.tsx";
 import { Markdown } from "@/components/markdown.tsx";
 import { TextWithReferences } from "@/components/draft-reference-card.tsx";
@@ -28,8 +29,8 @@ import { ToolName } from "@/components/tool-name.tsx";
 import { ExpandableImage } from "@/components/expandable-image.tsx";
 import { ToolIcon } from "@/components/tool-icon.tsx";
 import { InToolChain } from "@/components/tool-chain.tsx";
-import { toolOutcome } from "@/presentation/tool-display.ts";
-import { sentMessage, type SentMessage } from "@/presentation/sent-message.ts";
+import { toolOutcome } from "@client/tool-display.ts";
+import { sentMessage, type SentMessage } from "@client/sent-message.ts";
 import { todoChanges, todoPrecis } from "@/presentation/todo-list.ts";
 import { TodoChecklist } from "@/components/todo-list.tsx";
 import { messageTime } from "@/presentation/message-time.ts";
@@ -81,7 +82,7 @@ function entryView({ entry, query, sessionId, background, previousTodos }: Trans
         ? <ShownImageEntryView entry={entry} shown={entry.shown} query={query} sessionId={sessionId} />
         : message
         ? <SentMessageEntryView message={message} query={query} />
-        : <ToolCallEntryView entry={entry} query={query} background={background} previousTodos={previousTodos} />;
+        : <ToolCallEntryView entry={entry} query={query} sessionId={sessionId} background={background} previousTodos={previousTodos} />;
     }
     case "subagent":
       return <SubagentEntryView entry={entry} query={query} />;
@@ -413,11 +414,13 @@ function ThinkingEntryView({ entry, query }: { entry: Of<"thinking">; query: str
 function ToolCallEntryView({
   entry,
   query,
+  sessionId,
   background,
   previousTodos,
 }: {
   entry: Of<"tool">;
   query: string;
+  sessionId: string;
   background: Of<"background_call"> | undefined;
   previousTodos: readonly TodoItem[] | undefined;
 }) {
@@ -503,15 +506,37 @@ function ToolCallEntryView({
             entry.todos.length === 0
               ? <p className="text-xs text-muted-foreground">The Todo List was cleared.</p>
               : <TodoChecklist items={todoChanges(previousTodos, entry.todos)} query={query} />
-          ) : (
-            <>
-              <EditDiffView entry={entry} query={query} />
-              <ToolPayloadView entry={entry} query={query} />
-            </>
-          )}
+          ) : <ToolBody entry={entry} query={query} sessionId={sessionId} open={open} />}
         </div>
       ) : null}
     </details>
+  );
+}
+
+/** A call's diff and payload, read from the Session Host first where the transcript left them out (ADR 0029). */
+function ToolBody({ entry, query, sessionId, open }: { entry: Of<"tool">; query: string; sessionId: string; open: boolean }) {
+  const body = useRef<HTMLDivElement>(null);
+  const { call, error, retry } = useToolCall(sessionId, entry, open, body);
+  return (
+    <div ref={body}>
+      {call ? (
+        <>
+          <EditDiffView entry={call} query={query} />
+          <ToolPayloadView entry={call} query={query} />
+        </>
+      ) : error === undefined ? (
+        <p role="status" className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <LoaderCircle aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />
+          Loading…
+        </p>
+      ) : null}
+      {error === undefined ? null : (
+        <p role="alert" className="m-0 text-xs text-destructive">
+          Could not load this call: {error}{" "}
+          <Button variant="ghost" size="xs" className="text-foreground" onClick={retry}>Retry</Button>
+        </p>
+      )}
+    </div>
   );
 }
 

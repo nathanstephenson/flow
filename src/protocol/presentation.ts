@@ -39,6 +39,25 @@ export type PresentationPage = {
   total: number;
 };
 
+export type PresentationSearch = {
+  seq: number;
+  /** Ordinals of the latest matching rows of the main transcript, in transcript order. */
+  matches: number[];
+  /** The matching entries before the client's loaded suffix. */
+  entries: IndexedEntry[];
+  /** Matches before the first of `matches`. */
+  earlier: number;
+};
+
+export type PresentationSearchRange = {
+  /** First ordinal to search. */
+  from?: number | undefined;
+  /** Exclusive last ordinal to search. */
+  before?: number | undefined;
+  /** Start of the client's loaded suffix, whose entries are not sent again. */
+  loaded?: number | undefined;
+};
+
 /**
  * Derived alongside the full reducer, never from a bounded tail. One latest boundary per row keeps
  * proof bounded by the reduced transcript. Shared with raw-replay clients so both transports agree.

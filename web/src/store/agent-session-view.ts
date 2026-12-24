@@ -2,9 +2,11 @@ import type { Connection, LinkState, SubscribeOptions } from "../../../src/clien
 import type { Entry, ViewState } from "../../../src/client/reduce.ts";
 import { initialState, reduce } from "../../../src/client/reduce.ts";
 import type { LoggedEvent } from "../../../src/protocol/events.ts";
-import { OutcomeProvenance, type IndexedEntry, type PresentationSnapshot, type PresentationUpdate } from "../../../src/protocol/presentation.ts";
+import { OutcomeProvenance, type IndexedEntry, type PresentationSnapshot, type PresentationSearchRange, type PresentationUpdate } from "../../../src/protocol/presentation.ts";
+import { createHaystackCache } from "../../../src/client/search.ts";
+import { producerKey } from "../../../src/client/subagent-tree.ts";
 import { entryKey } from "../presentation/entry-key.ts";
-import type { AgentSessionView, Chrome, TranscriptHistory } from "./contract.ts";
+import type { AgentSessionView, Chrome, TranscriptHistory, TranscriptMatches } from "./contract.ts";
 import { coalesce, scheduleFrame, type FrameScheduler } from "./frame-scheduler.ts";
 
 /**
@@ -16,8 +18,11 @@ import { coalesce, scheduleFrame, type FrameScheduler } from "./frame-scheduler.
  * synchronously.
  */
 
+/** Between searches for the payloads that arrive while a query is open. */
+const SEARCH_AGAIN_MS = 250;
+
 /** All this needs of a Connection. Narrow, so a test's fake is three lines rather than four methods. */
-export type TranscriptTransport = Pick<Connection, "subscribe"> & Partial<Pick<Connection, "subscribePresentation" | "readPresentation">>;
+export type TranscriptTransport = Pick<Connection, "subscribe"> & Partial<Pick<Connection, "subscribePresentation" | "readPresentation" | "searchPresentation">>;
 
 export type AgentSessionViewOptions = {
   /** Injected so a test can drive frames synchronously. Defaults to one per animation frame. */
@@ -68,6 +73,15 @@ export function createAgentSessionView(
   let olderRequest: AbortController | undefined;
   let olderPromise: Promise<void> | undefined;
 
+  const haystacks = createHaystackCache();
+  let query = "";
+  let matches: TranscriptMatches = noMatches(0, false);
+  let matchesStale = false;
+  // The host's answer for each loaded row, and the seq it was current at.
+  const judged = new Map<number, { seq: number; match: boolean }>();
+  let searchRequest: AbortController | undefined;
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
   const notify = coalesce(() => {
     const chromeChanged = chromeDirty;
     const transcriptChanged = transcriptDirty;
@@ -111,15 +125,96 @@ export function createAgentSessionView(
 
   function publishPositioned(): void {
     index = undefined;
+    matchesStale = true;
     transcriptDirty = true;
     notify();
+  }
+
+  function publishMatches(next: Partial<TranscriptMatches>): void {
+    matches = { ...matches, ...next };
+    matchesStale = true;
+    transcriptDirty = true;
+    notify();
+  }
+
+  /** The browser judges what it holds in full, as it streams; only the host can judge an omitted payload. */
+  function refreshMatches(): void {
+    if (!matchesStale || query === "") return;
+    matchesStale = false;
+    const rows: [number, Entry][] = transport.subscribePresentation
+      ? [...positioned].map(([ordinal, { entry }]): [number, Entry] => [ordinal, entry]).sort(([a], [b]) => a - b)
+      : view.entries.map((entry, ordinal) => [ordinal, entry]);
+    const next = rows.filter(([ordinal, entry]) => ordinal >= matches.start &&
+      (omittedFrom(entry) ? judged.get(ordinal)?.match === true : haystacks.matches(entry, query)))
+      .map(([, entry]) => entryKey(entry));
+    if (!sameKeys(matches.keys, next)) matches = { ...matches, keys: next };
+  }
+
+  function cancelSearch(): void {
+    searchRequest?.abort();
+    searchRequest = undefined;
+    clearTimeout(searchTimer);
+    searchTimer = undefined;
+  }
+
+  function search(range: PresentationSearchRange = {}): void {
+    if (!transport.searchPresentation) return;
+    cancelSearch();
+    const controller = new AbortController();
+    searchRequest = controller;
+    const { from = 0, before = Infinity } = range;
+    transport.searchPresentation(sessionId, query, { ...range, loaded: windowStart }, controller.signal).then(found => {
+      if (controller.signal.aborted) return;
+      searchRequest = undefined;
+      // More new matches than one answer holds: start again from the latest.
+      if (from > 0 && found.earlier > 0) return search();
+      const start = found.earlier > 0 ? found.matches[0]! : from;
+      if (start < matches.start) for (const listener of [...beforeTranscriptListeners]) listener(start);
+      mergePositioned(found.entries, found.seq);
+      const matching = new Set(found.matches);
+      for (const ordinal of positioned.keys()) {
+        if (ordinal >= start && ordinal < before) judged.set(ordinal, { seq: found.seq, match: matching.has(ordinal) });
+      }
+      publishPositioned();
+      publishMatches({
+        ...(from === 0 ? { start, earlier: found.earlier } : {}),
+        searching: false, loadingEarlier: false, error: undefined,
+      });
+      searchNewPayloads();
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      searchRequest = undefined;
+      publishMatches({ searching: false, loadingEarlier: false, error: error instanceof Error ? error.message : String(error) });
+    });
+  }
+
+  function searchNewPayloads(): void {
+    if (query === "" || searchRequest || searchTimer || matches.error) return;
+    const pending = (): number[] => [...positioned].flatMap(([ordinal, { entry, seq }]) =>
+      ordinal >= matches.start && omittedFrom(entry) && !entry.rewound && producerKey(entry) === undefined &&
+        (judged.get(ordinal)?.seq ?? 0) < seq ? [ordinal] : []);
+    if (pending().length === 0) return;
+    searchTimer = setTimeout(() => {
+      searchTimer = undefined;
+      const ordinals = pending();
+      if (ordinals.length > 0) search({ from: Math.min(...ordinals) });
+    }, SEARCH_AGAIN_MS);
+  }
+
+  function startSearch(): void {
+    judged.clear();
+    const remote = query !== "" && transport.searchPresentation !== undefined;
+    matches = noMatches(windowStart ?? 0, remote);
+    publishMatches({});
+    if (remote && windowStart !== undefined) search();
   }
 
   function snapshot(incoming: PresentationSnapshot): void {
     if (incoming.start < (windowStart ?? 0)) {
       for (const listener of [...beforeTranscriptListeners]) listener(incoming.start);
     }
-    positioned.clear();
+    // Matches before the loaded suffix stay on screen until the new search replaces them.
+    if (query === "") positioned.clear();
     positionedKeysStale = true;
     windowStart = incoming.start;
     mergePositioned(incoming.related, incoming.seq);
@@ -128,6 +223,7 @@ export function createAgentSessionView(
     publishPositioned();
     publishHistory({ ...history, earlier: incoming.start, loading: false, error: undefined });
     publishChrome();
+    if (query !== "") search();
   }
 
   function update(incoming: PresentationUpdate): void {
@@ -136,6 +232,7 @@ export function createAgentSessionView(
     view = { ...(incoming.state ?? view), entries: [], lastSeq: incoming.seq };
     publishPositioned();
     publishChrome();
+    searchNewPayloads();
   }
 
   function cancelOlder(): void {
@@ -205,6 +302,7 @@ export function createAgentSessionView(
       // Collapsing a Subagent does not: it filters the *key* list in TranscriptView and leaves
       // `entries` alone, which is exactly why ADR 0015 requires it to work that way.
       if (next.entries.length !== keys.length) keysStale = true;
+      matchesStale = true;
       transcriptDirty = true;
       notify();
     }
@@ -289,6 +387,25 @@ export function createAgentSessionView(
     getHistory: () => history,
     loadOlder,
 
+    setQuery(next): void {
+      if (next === query) return;
+      query = next;
+      cancelSearch();
+      startSearch();
+    },
+    getMatches(): TranscriptMatches {
+      refreshMatches();
+      return matches;
+    },
+    loadEarlierMatches(): void {
+      publishMatches({ loadingEarlier: true, error: undefined });
+      search({ before: matches.start });
+    },
+    retrySearch(): void {
+      publishMatches({ searching: true, error: undefined });
+      search();
+    },
+
     getEntry: (key) => currentIndex().get(key),
     getLastSeq: () => view.lastSeq,
     canObserveThrough(requiredOutcomeSeq, renderedKeys): boolean {
@@ -333,10 +450,19 @@ export function createAgentSessionView(
 
     stop(): void {
       cancelOlder();
+      cancelSearch();
       unsubscribe?.();
       unsubscribe = undefined;
     },
   };
+}
+
+function noMatches(start: number, searching: boolean): TranscriptMatches {
+  return { keys: [], start, earlier: 0, searching, loadingEarlier: false, error: undefined };
+}
+
+function omittedFrom(entry: Entry): boolean {
+  return entry.kind === "tool" && entry.omitted !== undefined;
 }
 
 function sameKeys(previous: readonly string[], next: readonly string[]): boolean {

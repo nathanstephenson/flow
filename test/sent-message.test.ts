@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Entry } from "../../../src/client/reduce.ts";
-import { namedReceipts } from "./sent-message.ts";
+import type { Entry } from "../src/client/reduce.ts";
+import { namedReceipts } from "../src/client/sent-message.ts";
 
 const receipt = (sessionId: string): Entry => ({ kind: "notice", id: "n", level: "info", text: `Created Agent Session ${sessionId}`, sessionId });
 const create = (result?: unknown): Entry => ({ kind: "tool", id: "t", name: "mcp__flow_sessions__session_create", input: { text: "Go" }, status: result ? "complete" : "running", result });

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Entry } from "../../../src/client/reduce.ts";
-import { chainSummary, resultText, toolHead, toolKind, toolOutcome } from "./tool-display.ts";
+import type { Entry } from "../src/client/reduce.ts";
+import { chainSummary, resultText, toolHead, toolKind, toolOutcome } from "../src/client/tool-display.ts";
 
 type Tool = Extract<Entry, { kind: "tool" }>;
 const tool = (patch: Partial<Tool>): Tool => ({ kind: "tool", id: "t", name: "Bash", input: {}, status: "complete", ...patch });

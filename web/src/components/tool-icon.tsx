@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 import type { ToolCallContent, ToolCallKind } from "../../../src/protocol/events.ts";
-import { toolKind, type ToolKind } from "@/presentation/tool-display.ts";
+import { toolKind, type ToolKind } from "@client/tool-display.ts";
 import { cn } from "@/lib/utils.ts";
 
 const ICONS: Record<ToolKind, LucideIcon> = {

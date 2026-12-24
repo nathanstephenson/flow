@@ -47,14 +47,11 @@ events. Authenticated pages and streams are marked `no-store`.
 ## Missing rows stay explicit
 
 Mounting a transcript does not automatically fetch the rest of it. Reading earlier entries is an
-explicit backward-page operation. Search also explicitly loads missing pages when asked to search
-beyond the loaded portion, and reports the boundary honestly: a match count over loaded rows is
-not a claim that the whole Presentation Transcript has been searched. A page failure stops the
-search without automatic retries; a successful explicit retry resumes the remaining pages of the
-same query. Before exposing a backward extension to React, and again before notifying either
-reactive surface if it remains uncommitted, the store exposes a measurement phase. Backward
-loading from any pane preserves the main transcript's visible row, without accumulating fractional
-scroll rounding over successive search pages or overriding subsequent reader movement.
+explicit backward-page operation. Search never loads pages (see the amendment below). Before
+exposing a backward extension to React, and again before notifying either reactive surface if it
+remains uncommitted, the store exposes a measurement phase. Backward loading from any pane preserves
+the main transcript's visible row, without accumulating fractional scroll rounding over successive
+pages or overriding subsequent reader movement.
 
 A snapshot's event cursor proves delivery, not observation of a qualifying outcome. Indexed rows
 carry an optional `outcomeSeq`, derived alongside the full reducer, for the exact outcome boundary
@@ -80,13 +77,40 @@ An Idle parent can still have running Subagents or Background Calls (ADR 0016 an
 
 This bounds the initial transcript suffix by entry count, not bytes. Related activity cards and
 unresolved controls are retained separately and can grow with the number of delegated jobs. A
-single reduced entry, tool result or metadata field can still be large. Reconnect deliberately refreshes the loaded suffix, which can
+single message or metadata field can still be large. Reconnect deliberately refreshes the loaded suffix, which can
 grow as the reader requests more pages. The cache retains the complete reduced result in Session
 Host memory, and the existing reducer still does O(n) work; this is not an incremental-reducer
 complexity improvement. First-cache construction remains a full server-side replay.
 
 This decision adds neither virtualization nor destruction of previously loaded rows. Explicit
-backward reading and search can still grow browser memory and DOM work toward the complete reduced
+backward reading can still grow browser memory and DOM work toward the complete reduced
 transcript. Those are separate problems; tail-first loading removes mandatory full browser replay
 from opening an Agent Session without sacrificing the durable Presentation Transcript or hiding
 its unloaded boundary.
+
+## Amendment: large tool payloads are read when a section opens, and the host searches
+
+Measured on real transcripts, tool payloads were most of a snapshot's bytes: a screenshot in a tool
+result was sent inline, on every open and reconnect, for a section that is usually never opened.
+
+A client that asks with `payloads=omit` receives a tool call whose JSON is over 2 KB without its
+`result`, `update` and `content`, and with the strings of its `input` cut. The Entry then carries
+`omitted`: the outcome its closed row prints, and a hash of the whole Entry. Snapshots, updates and
+pages all do this. The stub is made when an Entry is sent. The stored transcript and the reduced
+cache keep everything (ADR 0001), so old transcripts gain too. Three kinds of call stay whole,
+because their payload is on screen without being opened: a failed call, a sent message, and a call
+that is awaiting a Permission Prompt.
+
+`GET /api/sessions/:id/presentation/tool?call=ID` returns one call in full. The web reads it when a
+human opens the section, keeps it, and reads it again only if the hash changes while the section is
+open. A client that does not send `payloads=omit`, such as a tab opened before a host update, gets
+every payload inline as before.
+
+The browser cannot search what it does not hold, so
+`GET /api/sessions/:id/presentation/search?q=…` runs the shared matcher over the whole record. It
+returns the ordinals of the latest matching rows of the main transcript, the entries among them that
+the client has not loaded, and a count of earlier matches, which are read on request with `before`.
+The browser still matches the entries it holds in full, so streamed text appears at once. When an
+omitted payload changes, it asks the host again from that ordinal. A failed search says that it covers
+loaded entries only, and does not retry by itself. There is no index: a scan takes a few tens of
+milliseconds at most on the largest real transcripts.

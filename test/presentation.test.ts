@@ -8,7 +8,7 @@ import { SessionHost } from "../src/daemon/host.ts";
 import { SessionLog } from "../src/daemon/log.ts";
 import { serve, type RunningServer } from "../src/daemon/server.ts";
 import type { AgentEvent, LoggedEvent } from "../src/protocol/events.ts";
-import type { PresentationPage, PresentationSnapshot, PresentationState, PresentationUpdate } from "../src/protocol/presentation.ts";
+import type { PresentationPage, PresentationSearch, PresentationSnapshot, PresentationState, PresentationUpdate } from "../src/protocol/presentation.ts";
 
 const CAPS = { providers: ["fake"], models: [], compaction: false, fork: false, subagents: false, enquiries: false, permissions: false };
 const AT = "2026-01-01T00:00:00.000Z";
@@ -702,6 +702,46 @@ describe("presentation HTTP transport", () => {
     assert.equal(one.entries.length, 1);
     const sse = await stream(url("/events?limit=1"));
     assert.equal((await sse.next<PresentationSnapshot>()).entries.length, 1);
+  });
+
+  it("leaves large payloads out only for a client that asks, live and in pages, and serves the call in full", async () => {
+    log.append({ type: "tool_started", callId: "big call?", name: "Read", input: { file_path: "/a" } }, AT);
+    const old = await stream(url("/events"));
+    const sse = await stream(url("/events?payloads=omit"));
+    await old.next(); await sse.next();
+    const result = "line\n".repeat(1_000);
+    log.append({ type: "tool_ended", callId: "big call?", result, isError: false }, AT);
+    const full = (await old.next<PresentationUpdate>()).entries[0]!.entry;
+    assert.ok(full.kind === "tool" && full.result === result && full.omitted === undefined);
+    const live = (await sse.next<PresentationUpdate>()).entries[0]!.entry;
+    assert.ok(live.kind === "tool" && live.result === undefined && live.omitted?.outcome === "1000 lines");
+    const snapshot = await (await stream(url("/events?payloads=omit"))).next<PresentationSnapshot>();
+    assert.deepEqual(snapshot.entries.at(-1)!.entry, live);
+    assert.deepEqual((await (await get(url("?payloads=omit"))).json() as PresentationPage).entries.at(-1)!.entry, live);
+    assert.deepEqual((await (await get(url())).json() as PresentationPage).entries.at(-1)!.entry, full);
+    const call = await get(url(`/tool?call=${encodeURIComponent("big call?")}`));
+    assert.equal(call.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await call.json(), full);
+  });
+
+  it("searches the whole record over HTTP without sending what the client has loaded", async () => {
+    const search = async (query: string) => await (await get(url(`/search?${query}`))).json() as PresentationSearch;
+    const found = await search("q=row%2044&loaded=50");
+    assert.deepEqual(found.matches, [44, ...Array.from({ length: 10 }, (_, index) => 440 + index)]);
+    assert.deepEqual(found.entries.map(({ index }) => index), [44]);
+    assert.deepEqual((await search("q=row%2044&from=445")).matches, [445, 446, 447, 448, 449]);
+    assert.deepEqual(await search("q=row&limit=2&before=5"), { ...found, matches: [3, 4], entries: [], earlier: 3 });
+  });
+
+  it("applies the neighbouring checks to tool calls and search", async () => {
+    for (const suffix of ["/tool?call=x", "/search?q=x"]) {
+      assert.equal((await get(url(suffix), false)).status, 401);
+      assert.equal((await get(`/api/sessions/missing/presentation${suffix}`)).status, 404);
+    }
+    assert.equal((await get(url("/tool?call=x"))).status, 404);
+    for (const bad of ["limit=0", "from=-1", "before=9999", "loaded=x"]) {
+      assert.equal((await get(url(`/search?q=x&${bad}`))).status, 400, bad);
+    }
   });
 
   it("registers browser SSE with the OIDC lifetime gate and detaches on close", async () => {

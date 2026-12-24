@@ -123,6 +123,19 @@ export type TranscriptHistory = {
   error: string | undefined;
 };
 
+/** What the current query found. The Session Host searches the whole record; only the matches are loaded. */
+export type TranscriptMatches = {
+  keys: readonly string[];
+  /** Ordinal of the first row `keys` covers. */
+  start: number;
+  /** Matches before `start`. */
+  earlier: number;
+  /** Until the whole record has been searched. */
+  searching: boolean;
+  loadingEarlier: boolean;
+  error: string | undefined;
+};
+
 export type AgentSessionView = {
   readonly sessionId: string;
 
@@ -145,6 +158,13 @@ export type AgentSessionView = {
   getHistory(): TranscriptHistory;
   /** Load one backward page. Concurrent readers share the same request. */
   loadOlder(): Promise<void>;
+
+  /** Lowercased; empty for none. A new query cancels the requests of the one before it. */
+  setQuery(query: string): void;
+  /** Identity-stable while the matches do not change. */
+  getMatches(): TranscriptMatches;
+  loadEarlierMatches(): void;
+  retrySearch(): void;
 
   /** Keyed by `entryKey(entry)` — kind and id, because an id is only unique within a kind. */
   getEntry(key: string): Entry | undefined;

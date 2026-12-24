@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import type { Entry } from "@client/reduce.ts";
-import type { AgentSessionView, AgentSessionViewRegistry, Chrome, TranscriptHistory } from "@/store/contract.ts";
+import type { AgentSessionView, AgentSessionViewRegistry, Chrome, TranscriptHistory, TranscriptMatches } from "@/store/contract.ts";
 import { agentSessionViews } from "@/store/registry.ts";
 
 /**
@@ -86,6 +86,19 @@ export function useTranscriptKeys(view: AgentSessionView): readonly string[] {
 export function useTranscriptHistory(view: AgentSessionView): TranscriptHistory {
   const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
   const snapshot = useCallback(() => view.getHistory(), [view]);
+  return useSyncExternalStore(subscribe, snapshot);
+}
+
+export function useTranscriptMatches(view: AgentSessionView, query: string): TranscriptMatches {
+  const [, setApplied] = useState(query);
+  useLayoutEffect(() => {
+    view.setQuery(query);
+    // Renders again before the paint, so the previous query's rows are never shown for this one.
+    setApplied(query);
+  }, [view, query]);
+  useLayoutEffect(() => () => view.setQuery(""), [view]);
+  const subscribe = useCallback((listener: () => void) => view.subscribeTranscript(listener), [view]);
+  const snapshot = useCallback(() => view.getMatches(), [view]);
   return useSyncExternalStore(subscribe, snapshot);
 }
 

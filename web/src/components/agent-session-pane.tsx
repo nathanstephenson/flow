@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { projectName } from "@client/project-name.ts";
 import { sessionLabel } from "@client/session-label.ts";
 import { toolPrecis } from "@client/tool-summary.ts";
-import { toolHead } from "@/presentation/tool-display.ts";
+import { toolHead } from "@client/tool-display.ts";
 import { useAgentSession, useChrome, useTranscriptKeys } from "@/agent-session-view.tsx";
 import { useAgentSessions, useCommand } from "@/agent-sessions.tsx";
 import { useSessionActions } from "@/composer-actions.ts";

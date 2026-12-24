@@ -15,6 +15,7 @@ const bundle = await build({
       import { createRoot } from 'react-dom/client';
       import { flushSync } from 'react-dom';
       import { initialState, reduce } from './src/client/reduce.ts';
+      import { entryMatches } from './src/client/search.ts';
       import { HostProvider } from './web/src/host.tsx';
       import { SessionsProvider } from './web/src/agent-sessions.tsx';
       import { TooltipProvider } from './web/src/components/ui/tooltip.tsx';
@@ -70,6 +71,10 @@ const bundle = await build({
         async readPresentation(_, before) {
           const start = Math.max(0, before - PAGE);
           return { seq, entries: indexed(start, before), start, total: state.entries.length };
+        },
+        async searchPresentation(_, query) {
+          const entries = indexed(0).filter(({ entry }) => entryMatches(entry, query));
+          return { seq, matches: entries.map(({ index }) => index), entries, earlier: 0 };
         },
       });
       view.start();

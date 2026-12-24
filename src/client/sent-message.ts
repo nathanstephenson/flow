@@ -1,4 +1,4 @@
-import type { Entry } from "../../../src/client/reduce.ts";
+import type { Entry } from "./reduce.ts";
 import { resultText } from "./tool-display.ts";
 
 export type SentMessage = { sessionId: string | undefined; text: string; failed: boolean };

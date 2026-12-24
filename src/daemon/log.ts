@@ -1,7 +1,9 @@
 import type { AgentEvent, LoggedEvent } from "../protocol/events.ts";
 import { initialState, reduce, type Entry, type ViewState } from "../client/reduce.ts";
+import { entryMatches } from "../client/search.ts";
+import { producerKey } from "../client/subagent-tree.ts";
 import { OutcomeProvenance } from "../protocol/presentation.ts";
-import type { IndexedEntry, PresentationPage, PresentationSnapshot, PresentationState, PresentationUpdate } from "../protocol/presentation.ts";
+import type { IndexedEntry, PresentationPage, PresentationSearch, PresentationSearchRange, PresentationSnapshot, PresentationState, PresentationUpdate } from "../protocol/presentation.ts";
 
 export type LogListener = (entry: LoggedEvent) => void;
 export type PresentationListener = (update: PresentationUpdate) => void;
@@ -122,6 +124,31 @@ export class SessionLog {
     validateOrdinal(end, total);
     const start = Math.max(0, end - limit);
     return { seq: this.lastSeq, entries: this.indexedRange(view.entries, start, end), start, total };
+  }
+
+  /** One tool call in full, for a client that was sent it without its payload. */
+  presentationTool(callId: string): Entry | undefined {
+    return this.presentationView().entries.find((entry) => entry.kind === "tool" && entry.id === callId);
+  }
+
+  /** The latest matching rows of the main transcript. Subagent and rewound rows are not in it. */
+  searchPresentation(query: string, { from = 0, before, loaded = 0 }: PresentationSearchRange = {}, limit = 400): PresentationSearch {
+    validateLimit(limit);
+    const { entries } = this.presentationView();
+    const end = before ?? entries.length;
+    for (const ordinal of [from, end, loaded]) validateOrdinal(ordinal, entries.length);
+    const matches: number[] = [];
+    let earlier = 0;
+    for (let index = end - 1; index >= from; index--) {
+      const entry = entries[index]!;
+      if (entry.rewound || producerKey(entry) !== undefined || !entryMatches(entry, query)) continue;
+      if (matches.length < limit) matches.unshift(index);
+      else earlier++;
+    }
+    return {
+      seq: this.lastSeq, matches, earlier,
+      entries: matches.filter((index) => index < loaded).map((index) => this.indexed(index, entries[index]!)),
+    };
   }
 
   get watched(): boolean {
