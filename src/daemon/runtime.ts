@@ -108,7 +108,6 @@ export async function startRuntime(options: {
     cleanup = stop;
     registerBackends(host);
     trimTimings(root);
-    void host.models(config.projectRoot() ?? process.cwd());
     const workflows = new WorkflowStore(root);
     store.onSessionDeleted = sessionId => workflows.deleteOwner({ kind: 'session', sessionId });
     workflowExecutions = new WorkflowExecutionService(host, workflows, secrets, config, options.workflowRuntime());
@@ -178,6 +177,7 @@ export async function startRuntime(options: {
     const url = running.url.replace(`//${options.address ?? '127.0.0.1'}:`, '//127.0.0.1:');
     identity.url = url;
     ownership.publish(identity);
+    void host.models(config.projectRoot() ?? process.cwd());
     return { running, daemon: { url, token }, stop };
   } catch (error) {
     await cleanup();

@@ -83,7 +83,7 @@ import { ScheduleValidationError } from "../workflows/schedule-errors.ts";
 import { probePlanLimits, probeSkills, type HeldSession } from "./skills.ts";
 import type { PlanLimits, PlanLimitWindows } from "../protocol/plan-limits.ts";
 import { recordTiming } from "./timings.ts";
-import type { SessionMeta, TitleSource, TranscriptStore } from "./store.ts";
+import type { SessionMeta, TitleSource, TranscriptFacts, TranscriptStore } from "./store.ts";
 import { SharedSandbox } from "../isolation/shared-sandbox.ts";
 import { nameInput, suggestGitText, SummaryModelSpare } from "./summariser.ts";
 import { SpendLedger } from "./spend-ledger.ts";
@@ -120,6 +120,8 @@ type SessionRecord = {
   scope: string;
   backendName: string;
   log: SessionLog;
+  /** `log.lastSeq` when the transcript's index was last written or read. */
+  indexedSeq?: number;
   session: BackendSession | undefined;
   /**
    * The revive in flight, held so concurrent callers join it instead of starting a second one.
@@ -255,6 +257,8 @@ type SessionRecord = {
    * to that — the bill appearing to reset itself.
    */
   spend: Spend | undefined;
+  /** The last Spend of each Workflow Execution in the transcript, by its id. */
+  workflowSpend: Record<string, Spend>;
   resumeToken: string | undefined;
   /** The conversation this Agent Session was imported from (ADR 0047), or absent for one made here. */
   imported: { conversationId: string } | undefined;
@@ -1147,13 +1151,17 @@ export class SessionHost {
       const meta = this.store.readMeta(id);
       if (!meta || this.sessions.has(id)) continue;
 
-      const entries = this.store.readEntries(id);
+      const index = this.spendLedger?.needsBackfill || !meta.permissionMode || meta.id !== id ? undefined : this.store.readIndex(id);
+      const indexed = index && (lifecycleFrom(meta) !== "dormant" || index.lastEvent === "session_dormant") ? index : undefined;
+      const entries = indexed ? [] : this.store.readEntries(id);
+      const facts = indexed ?? transcriptFacts(entries);
       if (this.spendLedger?.needsBackfill) this.backfillSpend(id, scopeKey(meta.worktree?.repo ?? meta.scope), entries);
       const record: SessionRecord = {
         id: meta.id,
         scope: meta.scope,
         backendName: meta.backend,
-        log: this.newLog(meta.id, entries),
+        log: indexed ? this.storedLog(id, facts.lastSeq) : this.newLog(meta.id, entries),
+        ...(indexed ? { indexedSeq: facts.lastSeq } : {}),
         session: undefined,
         reviving: undefined,
         lifecycle: lifecycleFrom(meta),
@@ -1163,14 +1171,14 @@ export class SessionHost {
         // A meta written before the split has neither, and `updatedAt` is what both used to be.
         restingAt: meta.restingAt ?? meta.updatedAt,
         settledAt: meta.settledAt ?? (lifecycleFrom(meta) === "settled" ? meta.updatedAt : undefined),
-        backendEpoch: backendEpoch(entries),
+        backendEpoch: facts.backendEpoch,
         // No metadata means a legacy record starts read. Open requests are still indexed below and
         // therefore remain Needs input for as long as they are genuinely answerable.
         latestAttention: meta.latestAttention,
         latestOutcome: meta.latestOutcome ?? (meta.latestAttention?.reason !== "Input needed" ? meta.latestAttention : undefined),
         seenAttentionKeys: new Set((meta.seenAttentionKeys ?? (meta.latestAttention ? [meta.latestAttention.key] : [])).slice(-256)),
         readAttentionVersion: meta.readAttentionVersion ?? meta.latestAttention?.version ?? 0,
-        outputPreview: meta.outputPreview ?? latestParentOutputPreview(entries),
+        outputPreview: meta.outputPreview ?? facts.outputPreview,
         openPermissionAttention: openInputAttention(entries, "permission"),
         openEnquiryAttention: openInputAttention(entries, "enquiry"),
         buffered: undefined,
@@ -1185,15 +1193,16 @@ export class SessionHost {
         // Recovered from the transcript rather than by asking git, for the reason capabilities are:
         // a daemon holding fifty Agent Sessions would otherwise spawn fifty processes on the way up,
         // to answer a question the next Revive or turn re-asks anyway.
-        branch: branchFrom(entries),
+        branch: facts.branch,
         branchGeneration: 0,
         worktree: meta.worktree,
         ...(meta.readOnly ? { readOnly: true as const } : {}),
         ...(meta.scheduledOccurrenceId ? { scheduledOccurrenceId: meta.scheduledOccurrenceId } : {}),
         parentId: meta.parentId,
         pendingBranchNote: undefined,
-        capabilities: capabilitiesFrom(entries),
-        spend: spendFrom(entries),
+        capabilities: facts.capabilities,
+        spend: facts.spend,
+        workflowSpend: facts.workflowSpend,
         mcpConnectionIds: meta.mcpConnectionIds ?? [],
         resumeToken: meta.resumeToken,
         imported: meta.imported,
@@ -1206,14 +1215,17 @@ export class SessionHost {
         updatedAt: meta.updatedAt,
       };
       this.sessions.set(id, record);
-      // Empties all three sets seeded above: a torn turn's prompts and Subagents are closed here,
-      // and nothing can be open on an Agent Session with no Backend Session attached.
-      this.closeTornTurn(record, entries);
-      if (!meta.permissionMode) record.log.append({ type: "permission_mode_changed", mode: record.permissionMode });
-      // Dormancy has to be visible to a client reducing the transcript, or a session with nothing
-      // running still looks ready to type at. A clean shutdown already recorded it.
-      if (record.lifecycle === "dormant" && lastEventType(record.log.since(0)) !== "session_dormant") {
-        record.log.append({ type: "session_dormant", reason: "host restarted" });
+      if (!indexed) {
+        // Empties all three sets seeded above: a torn turn's prompts and Subagents are closed here,
+        // and nothing can be open on an Agent Session with no Backend Session attached.
+        this.closeTornTurn(record, entries);
+        if (!meta.permissionMode) record.log.append({ type: "permission_mode_changed", mode: record.permissionMode });
+        // Dormancy has to be visible to a client reducing the transcript, or a session with nothing
+        // running still looks ready to type at. A clean shutdown already recorded it.
+        if (record.lifecycle === "dormant" && lastEventType(record.log.since(0)) !== "session_dormant") {
+          record.log.append({ type: "session_dormant", reason: "host restarted" });
+        }
+        if (this.writeIndex(record)) record.log = this.storedLog(id, record.log.lastSeq);
       }
       this.persist(record);
     }
@@ -1349,6 +1361,7 @@ export class SessionHost {
       pendingBranchNote: undefined,
       capabilities: undefined,
       spend: undefined,
+      workflowSpend: {},
       mcpConnectionIds,
       resumeToken: undefined,
       imported: undefined,
@@ -1500,6 +1513,7 @@ export class SessionHost {
       pendingBranchNote: undefined,
       capabilities: IMPORTED_CAPABILITIES,
       spend: undefined,
+      workflowSpend: {},
       mcpConnectionIds: (this.mcpConnections?.() ?? []).filter((connection) => connection.enabledByDefault).map((connection) => connection.id),
       resumeToken,
       imported: { conversationId: options.conversationId },
@@ -2682,9 +2696,9 @@ export class SessionHost {
 
   workflowSpend(sessionId: string, executionId: string, spend: Spend): void {
     const record = this.record(sessionId);
-    const previous = record.log.since(0).findLast(({ event }) => event.type === 'workflow_spend' && event.executionId === executionId);
-    if (previous?.event.type === 'workflow_spend' && JSON.stringify(previous.event.spend) === JSON.stringify(spend)) return;
+    if (JSON.stringify(record.workflowSpend[executionId]) === JSON.stringify(spend)) return;
     record.log.append({ type: 'workflow_spend', executionId, spend });
+    record.workflowSpend[executionId] = spend;
     this.recordSpend("workflow", JSON.stringify([sessionId, executionId]), this.spendScope(record), spend);
   }
 
@@ -2969,6 +2983,7 @@ export class SessionHost {
       record.log.append({ type: "session_dormant", reason: "host shutdown" });
       this.persist(record);
     }
+    for (const record of this.sessions.values()) this.writeIndex(record);
     await this.shared?.close().catch((error: unknown) => console.error(`Shared sandbox removal failed: ${(error as Error).message}`));
     const stopped = await Promise.allSettled([...this.backends.values()].map(async backend => backend.shutdown?.()));
     const failures = stopped.filter(result => result.status === "rejected").map(result => result.reason);
@@ -4018,6 +4033,23 @@ export class SessionHost {
     });
   }
 
+  /** A log whose events stay on disk until something asks for them. */
+  private storedLog(sessionId: string, lastSeq: number): SessionLog {
+    const store = this.storeOrThrow();
+    return new SessionLog(sessionId, {
+      stored: { lastSeq, read: () => store.readEntries(sessionId) },
+      sink: (entry) => store.append(entry),
+    });
+  }
+
+  private writeIndex(record: SessionRecord): boolean {
+    if (!this.store || this.sessions.get(record.id) !== record || !record.log.inMemory || record.indexedSeq === record.log.lastSeq) return false;
+    const entries = record.log.since(0);
+    if (!atRest(entries) || !this.store.writeIndex(record.id, transcriptFacts(entries))) return false;
+    record.indexedSeq = entries.length;
+    return true;
+  }
+
   workflowBuilderModels(backend: string, scope: string): Promise<BackendModels> {
     return probeModels(this.backendFor(backend), scope, true);
   }
@@ -4104,6 +4136,24 @@ function openTurnId(entries: LoggedEvent[]): string | undefined {
     if (entry.event.type === "turn_ended") openTurn = undefined;
   }
   return openTurn;
+}
+
+function atRest(entries: LoggedEvent[]): boolean {
+  return openTurnId(entries) === undefined
+    && [openSubagents, openBackgroundCalls, openEnquiries, openPermissions].every((open) => open(entries).length === 0);
+}
+
+function transcriptFacts(entries: LoggedEvent[]): TranscriptFacts {
+  return {
+    lastSeq: entries.length,
+    lastEvent: lastEventType(entries),
+    backendEpoch: backendEpoch(entries),
+    outputPreview: latestParentOutputPreview(entries),
+    branch: branchFrom(entries),
+    capabilities: capabilitiesFrom(entries),
+    spend: spendFrom(entries),
+    workflowSpend: Object.fromEntries(entries.flatMap(({ event }) => event.type === "workflow_spend" ? [[event.executionId, event.spend]] : [])),
+  };
 }
 
 function lastEventType(entries: LoggedEvent[]): string | undefined {
