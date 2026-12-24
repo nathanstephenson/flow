@@ -48,7 +48,6 @@ test("a start of another session does not wait for a removal", { timeout: 20_000
   mkdirSync(stateDir, { recursive: true });
   await f.start({ stateDir });
   assert.equal(f.calls().some((call) => call.startsWith("removed")), false);
-  f.finishRemoval();
 });
 
 test("a Revive removes a VM that a Shell still holds, and the Shell's exit does not remove the new VM", { timeout: 20_000 }, async (t) => {
