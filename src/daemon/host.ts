@@ -384,7 +384,7 @@ export class SessionHost {
   private readonly stackReviews = new Map<string, { review: StackReview; fingerprint: string; expires: number }>();
   private readonly gitOperations = new Set<string>();
   private readonly gitStates = new GitStates();
-  private readonly closingScopes = new Set<string>();
+  private readonly closingScopes = new Map<string, number>();
   private readonly tours = new Map<string, Tour>();
   private readonly pullRequestTours = new Map<string, Tour>();
 
@@ -395,12 +395,14 @@ export class SessionHost {
 
   private async stopBackendSession(scope: string, session: BackendSession | undefined, sessionId: string): Promise<void> {
     const key = scopeKey(scope);
-    this.closingScopes.add(key);
+    this.closingScopes.set(key, (this.closingScopes.get(key) ?? 0) + 1);
     try {
       if (this.workflowOwner) await this.workflowOwner.stop(sessionId);
       await session?.dispose();
     } finally {
-      this.closingScopes.delete(key);
+      const remaining = this.closingScopes.get(key)! - 1;
+      if (remaining) this.closingScopes.set(key, remaining);
+      else this.closingScopes.delete(key);
     }
   }
 
