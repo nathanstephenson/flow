@@ -103,6 +103,8 @@ export type Sandbox = {
   shellCommand(cwd: string): { command: string; args: string[] } | undefined;
   /** Keeps the VM while other owned work runs; the VM is removed when the owner closes and no hold remains. */
   hold(): () => void;
+  /** Lets a pending close remove the VM although work still holds it. */
+  dropHolds(): void;
   close(): Promise<void>;
   /** Provider remove and create durations in ms for this start. */
   startup: { remove: number; create: number };
@@ -166,7 +168,7 @@ export async function createSandbox(provider: SandboxProvider, spec: SandboxSpec
   catch (error) { await remove().catch(() => {}); throw error; }
   startup.create = performance.now() - start;
   let holds = 0, closed = false;
-  let unheld!: () => void;
+  let unheld = () => {};
   let drained = Promise.resolve();
   let removal: Promise<void> | undefined;
   return {
@@ -180,6 +182,7 @@ export async function createSandbox(provider: SandboxProvider, spec: SandboxSpec
       let released = false;
       return () => { if (!released) { released = true; if (!--holds) unheld(); } };
     },
+    dropHolds: () => unheld(),
     close: () => {
       closed = true;
       return removal ??= (async () => {
