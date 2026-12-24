@@ -50,6 +50,15 @@ export function noChanges(view: ChangesView): string {
   return view === "branch" ? "No changes on this branch." : "No uncommitted changes.";
 }
 
+export const SHOWN_FILES = 500;
+
+export function moreFiles(hidden: number, committed?: number): string {
+  const text = `${hidden.toLocaleString()} more ${hidden === 1 ? "file" : "files"}`;
+  if (committed === undefined) return text;
+  if (committed === 0) return `${text}, not included in the commit`;
+  return `${text}, ${committed === hidden ? "" : `${committed.toLocaleString()} `}included in the commit`;
+}
+
 export function failureText(failure: unknown): string {
   return (failure instanceof Error ? failure.message : String(failure)).replace(/^\d{3}(?: [^:]*)?: /, "");
 }

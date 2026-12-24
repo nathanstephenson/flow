@@ -22,6 +22,7 @@ function component(file: string, command: (input: any) => Promise<any>) {
   runInNewContext(code, { window, module, exports: module.exports, require: (name: string) => {
     if (name === "react") return {
       useState: (initial: any) => { const slot = index++; if (!(slot in states)) states[slot] = initial; return [states[slot], (value: any) => { states[slot] = typeof value === "function" ? value(states[slot]) : value; }]; },
+      memo: (render: unknown) => render,
       useEffect: (effect: () => void) => { effects.push(effect); },
       useRef: (initial: any) => { const slot = index++; if (!(slot in states)) states[slot] = { current: initial }; return states[slot]; },
     };
@@ -239,4 +240,21 @@ it("shows only Uncommitted in Changes and opens branch Diff Excerpts in the pull
 it("hides the Change views without a branch view", () => {
   const pane = component("git-changes", async () => ({ files: [], commits: [] }));
   assert.throws(() => find(pane.render("GitChanges", { sessionId: "session", revision: "r", view: "uncommitted", branch: false, onViewChange() {}, onCommitted() {} }), "TabsList", node => node.props["aria-label"] === "Change views"));
+});
+
+it("draws the first 500 changed files and counts the rest", () => {
+  const files = Array.from({ length: 2_000 }, (_, index) => ({ path: `file-${index}`, status: "??" }));
+  const list = (props: object) => {
+    const rendered = component("changed-files", async () => ({})).render("ChangedFiles", { files, readDiff: async () => ({ text: "" }), ...props });
+    return { rows: [...find(rendered, "Accordion").props.children].map((row: Element) => row.props["data-path"]), text: textContent(rendered) };
+  };
+  assert.deepEqual(list({}).rows, files.slice(0, 500).map(file => file.path));
+  assert.match(list({}).text, /1,500 more files$/);
+  assert.match(list({ committed: () => true }).text, /1,500 more files, included in the commit$/);
+  assert.match(list({ committed: (file: { path: string }) => file.path !== "file-1999" }).text, /1,500 more files, 1,499 included in the commit$/);
+  assert.match(list({ committed: () => false }).text, /1,500 more files, not included in the commit$/);
+  const target = { path: "file-1999", hunks: [], line: 1, head: "abc" };
+  assert.equal(list({ target }).rows.at(-1), "file-1999");
+  assert.match(list({ target }).text, /1,499 more files$/);
+  assert.doesNotMatch(list({ files: files.slice(0, 500) }).text, /more/);
 });

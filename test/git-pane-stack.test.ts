@@ -25,6 +25,7 @@ function component(file: string, command: (input: any) => Promise<any>, globals:
   const code = transformSync(readFileSync(new URL(`../web/src/components/${file}.tsx`, import.meta.url), "utf8"), { loader: "tsx", format: "cjs", jsx: "automatic" }).code;
   runInNewContext(code, { ...globals, module, exports, require: (name: string) => {
     if (name === "react") return {
+      memo: (render: (props: any) => Element) => function Memo(props: any) { return render(props); },
       useState: (initial: any) => { const slot = index++; if (!(slot in states)) states[slot] = initial; return [states[slot], (value: any) => { states[slot] = typeof value === "function" ? value(states[slot]) : value; }]; },
       useEffect: (effect: () => void, deps?: unknown[]) => { effects.push(Object.assign(effect, { deps })); },
       useRef: (initial: any) => { const slot = index++; if (!(slot in states)) states[slot] = { current: initial }; return states[slot]; },
@@ -1143,7 +1144,7 @@ it("sends the selected files as paths", async () => {
   pane.render("GitChanges", props);
   pane.effects.at(-1)!();
   await flush();
-  const checkbox = (path: string) => find(pane.render("GitChanges", props), "Checkbox", node => node.props["aria-label"] === `Commit ${path}`);
+  const checkbox = (path: string) => commitCheckbox(pane.render("GitChanges", props), path);
   assert.equal(checkbox("a.ts").props.checked, true);
   assert.equal(checkbox("b.ts").props.checked, true);
   checkbox("b.ts").props.onCheckedChange(false);
@@ -1513,7 +1514,7 @@ it("keeps an unchecked file unchecked across a revision change and the Branch vi
   const render = () => pane.render("GitChanges", props);
   const reread = async () => { render(); pane.effects.at(-1)!(); await flush(); };
   await reread();
-  const box = (path: string) => find(render(), "Checkbox", node => node.props["aria-label"] === `Commit ${path}`);
+  const box = (path: string) => commitCheckbox(render(), path);
   box("b.ts").props.onCheckedChange(false);
   props.revision = "b";
   await reread();
@@ -1537,7 +1538,7 @@ it("keeps the commit text across a view switch and shows no stale list after a v
   find(render(), "GitCommitForm").props.onMessage("Keep this");
   find(render(), "GitCommitForm").props.onBranchName("feat/keep");
   props.view = "branch";
-  assert.throws(() => find(render(), "Checkbox"));
+  assert.equal(findNamed(render(), "Memo"), undefined);
   assert.throws(() => find(render(), "GitCommitForm"));
   render(); pane.effects.at(-1)!(); await flush();
   props.view = "uncommitted";
@@ -1669,7 +1670,7 @@ it("selects all remaining files again after a commit", async () => {
   pane.render("GitChanges", props);
   pane.effects.at(-1)!();
   await flush();
-  const checkbox = (path: string) => find(pane.render("GitChanges", props), "Checkbox", node => node.props["aria-label"] === `Commit ${path}`);
+  const checkbox = (path: string) => commitCheckbox(pane.render("GitChanges", props), path);
   checkbox("b.ts").props.onCheckedChange(false);
   find(pane.render("GitChanges", props), "GitCommitForm").props.onCommitted("d".repeat(40));
   list([{ status: "??", path: "b.ts" }]);
@@ -1798,6 +1799,10 @@ function findNamed(element: any, name: string, matches: (element: Element) => bo
     const found = child && typeof child === "object" ? findNamed(child, name, matches) : undefined;
     if (found) return found;
   }
+}
+function commitCheckbox(tree: Element, path: string): Element {
+  const { type, props } = findNamed(tree, "Memo", node => node.props.path === path);
+  return type(props);
 }
 function listPage(command: (input: any) => unknown) {
   const opened: unknown[] = [];

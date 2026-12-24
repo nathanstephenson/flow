@@ -3,7 +3,7 @@ import type { DiffExcerpt, GitDiff, GitFile } from "../../../src/protocol/git.ts
 import { hunksUnchanged, numberedDiff } from "@client/diff.ts";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion.tsx";
 import { NumberedDiff } from "@/components/numbered-diff.tsx";
-import { diffNotice, failureText, fileStatus, splitPath, type FileStatusTone } from "@/presentation/git.ts";
+import { diffNotice, failureText, fileStatus, moreFiles, SHOWN_FILES, splitPath, type FileStatusTone } from "@/presentation/git.ts";
 
 type Diffs = Record<string, GitDiff | { error: string }>;
 
@@ -13,10 +13,11 @@ type Props = {
   files: GitFile[];
   readDiff: (path: string) => Promise<GitDiff>;
   leading?: (file: GitFile) => ReactNode;
+  committed?: (file: GitFile) => boolean;
   target?: DiffExcerpt | undefined;
 };
 
-export function ChangedFiles({ files, readDiff, leading, target }: Props) {
+export function ChangedFiles({ files, readDiff, leading, committed, target }: Props) {
   const [open, setOpen] = useState<string[]>([]);
   const [diffs, setDiffs] = useState<Diffs>({});
   const requests = useRef<Record<string, number>>({});
@@ -24,6 +25,10 @@ export function ChangedFiles({ files, readDiff, leading, target }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const scrolled = useRef<DiffExcerpt>(undefined);
   const targetListed = Boolean(target && files.some(file => file.path === target.path));
+  const beyond = files.slice(SHOWN_FILES);
+  const targetBeyond = target && beyond.find(file => file.path === target.path);
+  const shown = [...files.slice(0, SHOWN_FILES), ...(targetBeyond ? [targetBeyond] : [])];
+  const hidden = beyond.filter(file => file !== targetBeyond);
   const targetDiff = target && diffs[target.path];
   const outdated = target && (!targetListed || (targetDiff && "text" in targetDiff && !hunksUnchanged(target.hunks, numberedDiff(targetDiff.text).hunks)));
 
@@ -66,7 +71,7 @@ export function ChangedFiles({ files, readDiff, leading, target }: Props) {
         setOpen(value);
       }}
     >
-      {files.map(file => (
+      {shown.map(file => (
         <AccordionItem key={file.path} value={file.path} data-path={file.path} className="border-b last:border-b-0">
           <div className="flex min-w-0 items-center gap-2">
             {leading?.(file)}
@@ -82,6 +87,7 @@ export function ChangedFiles({ files, readDiff, leading, target }: Props) {
         </AccordionItem>
       ))}
     </Accordion>
+    {hidden.length > 0 ? <p className="pt-2 text-xs text-muted-foreground">{moreFiles(hidden.length, committed && hidden.filter(committed).length)}</p> : null}
     </div>
   );
 }
