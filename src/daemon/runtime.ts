@@ -145,7 +145,10 @@ export async function startRuntime(options: {
       });
     }, 60 * 60 * 1000);
     sweep.unref();
-    gitPoll = setInterval(() => { void host.pollGitState(); }, 30_000);
+    gitPoll = setInterval(() => {
+      void host.pollGitState();
+      void host.settleMergedStacks();
+    }, 30_000);
     gitPoll.unref();
     host.onSessionClosed(sessionId => shells.killFor(sessionId));
     const token = readOrCreateToken(root);

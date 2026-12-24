@@ -125,7 +125,8 @@ Switch selects only local stack branches. Numeric branch names are included.
 
 ### Submit and Sync
 
-Submit and Sync need a fresh review of the affected branches and PRs.
+Submit and Sync need a fresh review of the affected branches and PRs. A dialog shows the review and
+asks first.
 
 - Submit uses `gh stack submit --auto`. New PRs are drafts. The draft state of existing PRs does
   not change.
@@ -139,7 +140,7 @@ Submit and Sync need a fresh review of the affected branches and PRs.
 
 ### Merge
 
-Merge stack needs a fresh review, like Submit and Sync.
+Merge stack needs a fresh review in a dialog, like Submit and Sync.
 
 - Merge stack uses `gh stack merge --yes` with the chosen merge method. GitHub merges all PRs of
   the Stack into the trunk in one operation. If one PR cannot merge, no PR merges. If the trunk
@@ -148,6 +149,11 @@ Merge stack needs a fresh review, like Submit and Sync.
 - The review shows only the merge methods that the repository permits for you.
 - GitHub merges the PR heads on GitHub. Local commits that are not pushed are not merged. Use the
   ahead and behind counts to find them, then Submit first.
+- Merge and settle also settles the Agent Session that you merge from, after the whole Stack is
+  merged. Other Agent Sessions on the Stack do not change.
+- If the Stack is in the merge queue, Flow checks it every 30 seconds and settles the Agent Session
+  when the queue finishes, also after a restart. A new message to the Agent Session cancels this. If a
+  PR is closed or leaves the queue without a merge, the Agent Session stays open.
 - Flow does not Sync after the merge.
 
 ### Rebase conflicts

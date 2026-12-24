@@ -8,6 +8,7 @@ import { ATTACHMENT_MEDIA_TYPES, type AttachmentMediaType } from "../protocol/at
 import type { AgentPermissionMode, Capabilities, EffortLevel, LoggedEvent, Spend } from "../protocol/events.ts";
 import type { Branch } from "../protocol/git.ts";
 import type { SessionAttention, SessionLifecycle, SessionStatus } from "../protocol/commands.ts";
+import type { SettleAfterMerge } from "./stack.ts";
 
 /**
  * On-disk home of Presentation Transcripts.
@@ -87,6 +88,7 @@ export type SessionMeta = {
   restingAt?: string;
   /** When this Agent Session was Settled, and so what ADR 0006's retention window runs from. */
   settledAt?: string;
+  settleAfterMerge?: SettleAfterMerge;
   /**
    * The newest qualifying inbox event. Optional is the migration: records written before attention
    * existed start read rather than flooding the inbox after an upgrade.

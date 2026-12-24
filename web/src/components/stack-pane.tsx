@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Plus, X } from "lucide-react";
 import { stackMergeBlock, type StackCreate, type StackInput, type StackReview, type StackStatus, type StackView } from "../../../src/protocol/stack.ts";
-import type { MergeMethod } from "../../../src/protocol/pull-request.ts";
 import type { GitState } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
 import { gitPaneMemory } from "@/git-pane-memory.ts";
@@ -9,8 +8,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
 import { StackBranches } from "@/components/pull-request-stack.tsx";
+import { StackConfirm } from "@/components/stack-confirm.tsx";
 import { failureText } from "@/presentation/git.ts";
-import { methodLabels } from "@/presentation/pull-request.ts";
 
 type Form = { current: string; trunk?: string; branches: string[] };
 type Branch = StackView["branches"][number];
@@ -43,7 +42,6 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
   const [readError, setReadError] = useState("");
   const [form, setForm] = useState<Form>();
   const [review, setReview] = useState<StackReview>();
-  const [method, setMethod] = useState<MergeMethod>();
   const [names, setNames] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -89,7 +87,6 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
     try {
       if ((action === "submit" || action === "sync" || action === "merge") && !input.token) {
         const prepared = await connection.command<StackReview>({ type: "prepare_stack", sessionId, action });
-        setMethod(prepared.mergeMethods?.[0]);
         setReview(prepared);
       } else {
         setReview(undefined);
@@ -205,24 +202,7 @@ export function StackPane({ sessionId, git, refresh = 0, disabled = false, onCha
       </div><p>Abort restores the branches to their state before Rebase.</p>
     </> : null}
     {syncFailed ? <p role="status">Sync was not confirmed. On conflicts, gh stack sync restores all branches. Use Rebase to resolve conflicts locally, then review and confirm Sync again. Flow will not retry or push automatically.</p> : null}
-    {review ? <section aria-label="Confirm Stack operation" className="space-y-3 border p-3">
-      <h3>Confirm {{ submit: "Submit", sync: "Sync", merge: "Merge" }[review.action]}</h3>
-      <p>{{
-        submit: "Push stack branches and create or update PRs and their bases. New PRs are drafts with automatic titles. Existing draft states stay unchanged.",
-        sync: "Fetch, rebase, and push stack branches. This changes local and remote branches. Conflicts restore all branches; resolve them with Rebase before a separately confirmed retry.",
-        merge: `Merge all PRs of this stack into ${review.view.trunk} on GitHub in one operation. If one PR cannot merge, none merge. Local commits that are not pushed are not merged.`,
-      }[review.action]}</p>
-      <ul>{review.view.branches.map(branch => <li key={branch.name}>{branch.name} · {branch.pr ? `#${branch.pr.number} ${branch.pr.state}` : "new draft PR on Submit"}{branch.isMerged || branch.isQueued ? " (merged or queued; gh stack may skip)" : ""}</li>)}</ul>
-      {review.mergeMethods && method ? <div className="flex flex-wrap items-center gap-2">
-        <span>Merge method</span>
-        <Select value={method} disabled={blocked} onValueChange={(next: MergeMethod | null) => { if (next) setMethod(next); }}>
-          <SelectTrigger size="sm" aria-label="Merge method"><SelectValue>{methodLabels[method]}</SelectValue></SelectTrigger>
-          <SelectContent>{review.mergeMethods.map(option => <SelectItem key={option} value={option}>{methodLabels[option]}</SelectItem>)}</SelectContent>
-        </Select>
-      </div> : null}
-      <Button variant="outline" disabled={blocked} onClick={() => setReview(undefined)}>Cancel</Button>{" "}
-      <Button disabled={blocked} onClick={() => void run(review.action, { token: review.token, ...(review.action === "merge" && method ? { method } : {}) })}>Confirm and {review.action}</Button>
-    </section> : null}
+    <StackConfirm review={review} disabled={blocked || changed} onCancel={() => setReview(undefined)} onConfirm={({ method, settle }) => void run(review!.action, { token: review!.token, ...(method ? { method } : {}), ...(settle ? { settle } : {}) })} />
   </section>;
 }
 

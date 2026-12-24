@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:
 import { isAbsolute, join, resolve } from "node:path";
 import { validateFilesystemScope } from "../isolation/filesystem.ts";
 import { pullRequest, commentPullRequest, resolvePullRequestThread, pullBranch, changePullRequest, createPullRequest, editPullRequest, setPullRequestDraft, rerunPullRequestChecks, checkLog, dropUnchangedBranch, fetchBranch, listPullRequests, projectPullRequest, projectTarget, pullRequestDiffRange, pullRequestRange, remoteUrl, submitReview, commentPullRequestLine, discardPendingReview, type Find } from "./pull-request.ts";
-import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods, pullRequestStack } from "./stack.ts";
+import { otherWorktreeRebase, stackStatus, stackTitles, cleanStack, stackFingerprint, changeStack, stackConflictMessage, mergeableStack, stackMergeMethods, pullRequestStack, settleAfterMerge, stackMergeProgress, type SettleAfterMerge } from "./stack.ts";
 import type { StackInput, StackReview, StackReviewAction, StackStatus } from "../protocol/stack.ts";
 import { changes, changesText, commitContext, diff, fileDiff, rangeChanges, withLineCounts } from "./changes.ts";
 import { gh } from "./github.ts";
@@ -178,6 +178,8 @@ type SessionRecord = {
   restingAt: string;
   /** Set while Settled. What ADR 0006's retention window is measured from. */
   settledAt: string | undefined;
+  /** Set by Merge and settle until the Stack is merged. A new message cancels it. */
+  settleAfterMerge?: SettleAfterMerge | undefined;
   /** Backend-session generation namespaces adapter IDs that may restart from one after a Revive. */
   backendEpoch: number;
   /** Durable, machine-wide inbox state. Activity and Lifecycle never read these fields. */
@@ -444,7 +446,8 @@ export class SessionHost {
 
   async changeStack(sessionId: string, input: StackInput): Promise<string> {
     const record = this.record(sessionId);
-    return this.withGitOperation(record.scope, async () => {
+    const output = await this.withGitOperation(record.scope, async () => {
+      let settle: SettleAfterMerge | undefined;
       if (input.action === "submit" || input.action === "sync" || input.action === "merge") {
         const saved = this.stackReviews.get(sessionId);
         this.stackReviews.delete(sessionId);
@@ -453,9 +456,15 @@ export class SessionHost {
         await cleanStack(record.scope);
         const status = await stackStatus(record.scope);
         if (!status.view || await stackFingerprint(record.scope, status.view, input.action === "sync") !== saved.fingerprint) throw new Error("The reviewed stack changed. Review again.");
+        if (input.action === "merge" && input.settle) settle = await settleAfterMerge(record.scope, status.view);
       }
       try {
-        return await this.afterPullRequestWrite(record.scope, changeStack(record.scope, input));
+        const changed = await this.afterPullRequestWrite(record.scope, changeStack(record.scope, input));
+        if (settle) {
+          record.settleAfterMerge = settle;
+          this.persist(record);
+        }
+        return changed;
       } finally {
         for (const other of this.sessions.values()) {
           if (scopeKey(other.scope) !== scopeKey(record.scope)) continue;
@@ -465,6 +474,32 @@ export class SessionHost {
         }
       }
     });
+    if (input.action !== "merge" || !input.settle || !record.settleAfterMerge) return output;
+    const progress = await this.settleIfMerged(record).catch(() => undefined);
+    if (!record.settleAfterMerge) return output;
+    return `${progress === "queued" ? "The stack is in the merge queue. " : ""}The Agent Session settles when the stack is merged.`;
+  }
+
+  async settleMergedStacks(): Promise<void> {
+    for (const record of [...this.sessions.values()]) {
+      const pending = record.settleAfterMerge;
+      if (!pending || record.lifecycle === "ended") continue;
+      const progress = await this.settleIfMerged(record).catch(() => undefined);
+      if (progress !== "stopped" || record.settleAfterMerge !== pending) continue;
+      record.settleAfterMerge = undefined;
+      this.persist(record);
+    }
+  }
+
+  private async settleIfMerged(record: SessionRecord): Promise<"merged" | "queued" | "stopped"> {
+    const pending = record.settleAfterMerge!;
+    const progress = await stackMergeProgress(record.scope, pending);
+    const busy = record.turnInFlight || record.reviving || record.openSubagentIds.size > 0 || record.openBackgroundCallIds.size > 0 || (this.workflowOwner?.active(record.id) ?? 0) > 0;
+    if (progress === "merged" && !busy && record.settleAfterMerge === pending) {
+      await this.settle(record.id);
+      this.persist(record);
+    }
+    return progress;
   }
 
   async assistStack(sessionId: string): Promise<void> {
@@ -1170,6 +1205,7 @@ export class SessionHost {
         openBackgroundCallIds: new Set(openBackgroundCalls(entries).map((open) => open.callId)),
         // A meta written before the split has neither, and `updatedAt` is what both used to be.
         restingAt: meta.restingAt ?? meta.updatedAt,
+        settleAfterMerge: meta.settleAfterMerge,
         settledAt: meta.settledAt ?? (lifecycleFrom(meta) === "settled" ? meta.updatedAt : undefined),
         backendEpoch: facts.backendEpoch,
         // No metadata means a legacy record starts read. Open requests are still indexed below and
@@ -1737,6 +1773,7 @@ export class SessionHost {
     // Un-settled, so the retention window starts again from the next Settle rather than from the
     // one this Revive just undid.
     record.settledAt = undefined;
+    record.settleAfterMerge = undefined;
     record.restingAt = new Date().toISOString();
     record.log.append({ type: "revived", fromSeq, scope: record.scope });
     this.flushBuffered(record);
@@ -1755,6 +1792,7 @@ export class SessionHost {
   async send(sessionId: string, text: string, when: SendWhen, attachments?: IncomingAttachment[], beforeAccept?: () => void, titleText?: string, fromSessionId?: string): Promise<void> {
     const record = this.record(sessionId);
     this.refuseGitOperation(record.scope);
+    record.settleAfterMerge = undefined;
     // ADR 0003: the first message revives a Dormant session, so resuming work is one action.
     if (!record.session) await this.revive(sessionId);
     if (record.permissionChanging) await this.waitForPermissionChange(record);
@@ -2746,6 +2784,7 @@ export class SessionHost {
     const record = this.record(sessionId);
     this.refuseGitOperation(record.scope);
     if (record.lifecycle === "ended") throw new Error(`Session ${sessionId} has ended`);
+    record.settleAfterMerge = undefined;
     if (record.lifecycle === "settled") return;
 
     this.dropTour(sessionId);
@@ -4095,6 +4134,7 @@ export class SessionHost {
       status: record.lifecycle === "live" ? "idle" : record.lifecycle,
       restingAt: record.restingAt,
       ...(record.settledAt === undefined ? {} : { settledAt: record.settledAt }),
+      ...(record.settleAfterMerge === undefined ? {} : { settleAfterMerge: record.settleAfterMerge }),
       ...(record.latestAttention === undefined ? {} : { latestAttention: record.latestAttention }),
       ...(record.latestOutcome === undefined ? {} : { latestOutcome: record.latestOutcome }),
       seenAttentionKeys: [...record.seenAttentionKeys],
