@@ -24,6 +24,15 @@ test('an ordinary ephemeral background host retains the dynamic-port restart req
   } finally { await runtime.stop(); rmSync(root, { recursive: true, force: true }); }
 });
 
+test('the model probe starts after the server listens', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'flow-runtime-probe-'));
+  const urls: (string | undefined)[] = [];
+  t.mock.method(SessionHost.prototype, 'models', async () => { urls.push(readHost(root)?.url); return []; });
+  const runtime = await startRuntime({ root, version: '1.0.0', mode: 'background', port: 0, assets: () => ({}), workflowRuntime: () => '/unused' });
+  try { assert.deepEqual(urls, [runtime.daemon.url]); }
+  finally { await runtime.stop(); rmSync(root, { recursive: true, force: true }); }
+});
+
 for (const failure of ['rejection', 'timeout']) {
   test(`runtime shutdown ${failure} retains ownership without repeating partial shutdown`, async t => {
     const root = mkdtempSync(join(tmpdir(), 'flow-runtime-stop-'));

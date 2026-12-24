@@ -192,6 +192,7 @@ it("asks for a fetch when the base ref is not known locally", async () => {
 });
 
 it("reads the commit context without GitHub, from the cached identity or the local remote HEAD", async () => {
+  git(repo, "remote", "set-url", "origin", "git@github.com:test/context.git");
   assert.deepEqual(await commitContext(repo, "main", () => false), { branch: "main", canRename: false });
   git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");

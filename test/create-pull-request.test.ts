@@ -54,6 +54,7 @@ it("creates a draft pull request against the default branch", async () => {
 });
 
 it("creates a ready pull request in the parent of a fork", async () => {
+  git(repo, "remote", "set-url", "origin", "git@github.com:test/fork.git");
   const mock = github({ fork: true });
   await createPullRequest(repo, input(false), mock.run);
   assert.deepEqual(mock.created, [["pr", "create", "--repo", "base/repo", "--head", "test:feature", "--base", "develop", "--title", "Add work", "--body", "Body text"]]);

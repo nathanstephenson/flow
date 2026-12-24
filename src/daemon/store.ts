@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { ATTACHMENT_MEDIA_TYPES, type AttachmentMediaType } from "../protocol/attachments.ts";
-import type { AgentPermissionMode, EffortLevel, LoggedEvent } from "../protocol/events.ts";
+import type { AgentPermissionMode, Capabilities, EffortLevel, LoggedEvent, Spend } from "../protocol/events.ts";
+import type { Branch } from "../protocol/git.ts";
 import type { SessionAttention, SessionLifecycle, SessionStatus } from "../protocol/commands.ts";
 import type { SettleAfterMerge } from "./stack.ts";
 
@@ -15,6 +16,7 @@ import type { SettleAfterMerge } from "./stack.ts";
  * Layout is one directory per Agent Session:
  *   <root>/sessions/<id>/meta.json        durable facts about the session
  *   <root>/sessions/<id>/transcript.jsonl one LoggedEvent per line, append-only
+ *   <root>/sessions/<id>/index.json       what loading needs from the transcript, derived from it (ADR 0057)
  *   <root>/sessions/<id>/attachments/<id> one Attachment's bytes, named by the id the transcript uses
  *
  * Appends are synchronous. A Presentation Transcript's whole value is that its order is the order
@@ -120,6 +122,22 @@ export type SessionMeta = {
   parentId?: string;
 };
 
+/** Increase when a field of `TranscriptFacts`, or the way it is derived, changes. */
+const INDEX_VERSION = 1;
+
+/** What `SessionHost.load` derives from a transcript with nothing left open (ADR 0057). */
+export type TranscriptFacts = {
+  lastSeq: number;
+  lastEvent: string | undefined;
+  backendEpoch: number;
+  outputPreview: string | undefined;
+  branch: Branch | undefined;
+  capabilities: Capabilities | undefined;
+  spend: Spend | undefined;
+  /** The last Spend of each Workflow Execution, by its id. */
+  workflowSpend: Record<string, Spend>;
+};
+
 export function defaultStateRoot(): string {
   return process.env["FLOW_STATE_DIR"] ?? join(homedir(), ".flow");
 }
@@ -127,6 +145,8 @@ export function defaultStateRoot(): string {
 export class TranscriptStore {
   readonly root: string;
   onSessionDeleted?: (sessionId: string) => void;
+  /** Transcripts with a damaged line. What was appended after it can be lost when the file is read again. */
+  private readonly torn = new Set<string>();
 
   constructor(root: string = defaultStateRoot()) {
     this.root = root;
@@ -209,7 +229,12 @@ export class TranscriptStore {
 
   append(entry: LoggedEvent): void {
     mkdirSync(this.sessionDir(entry.sessionId), { recursive: true });
-    appendFileSync(join(this.sessionDir(entry.sessionId), "transcript.jsonl"), `${JSON.stringify(entry)}\n`);
+    try {
+      appendFileSync(join(this.sessionDir(entry.sessionId), "transcript.jsonl"), `${JSON.stringify(entry)}\n`);
+    } catch (error) {
+      this.torn.add(entry.sessionId);
+      throw error;
+    }
   }
 
   readEntries(sessionId: string): LoggedEvent[] {
@@ -220,6 +245,7 @@ export class TranscriptStore {
     } catch {
       return [];
     }
+    if (raw && !raw.endsWith("\n")) this.torn.add(sessionId);
     const entries: LoggedEvent[] = [];
     for (const line of raw.split("\n")) {
       if (!line.trim()) continue;
@@ -227,10 +253,38 @@ export class TranscriptStore {
         entries.push(JSON.parse(line) as LoggedEvent);
       } catch {
         // A torn final line is expected after an unclean shutdown: stop at the last good entry.
+        this.torn.add(sessionId);
         break;
       }
     }
     return entries;
+  }
+
+  /** The facts written for exactly this transcript file, or `undefined` when it has to be read. */
+  readIndex(sessionId: string): TranscriptFacts | undefined {
+    try {
+      const index = JSON.parse(readFileSync(join(this.sessionDir(sessionId), "index.json"), "utf8"));
+      const { size, mtimeMs } = this.transcriptStat(sessionId);
+      return index.version === INDEX_VERSION && index.size === size && index.mtimeMs === mtimeMs ? index.facts : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Answers whether the transcript can now be read back from disk as it is in memory. */
+  writeIndex(sessionId: string, facts: TranscriptFacts): boolean {
+    if (this.torn.has(sessionId)) return false;
+    try {
+      const { size, mtimeMs } = this.transcriptStat(sessionId);
+      writeFileSync(join(this.sessionDir(sessionId), "index.json"), `${JSON.stringify({ version: INDEX_VERSION, size, mtimeMs, facts })}\n`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private transcriptStat(sessionId: string): { size: number; mtimeMs: number } {
+    return statSync(join(this.sessionDir(sessionId), "transcript.jsonl"));
   }
 
   readMeta(sessionId: string): SessionMeta | undefined {

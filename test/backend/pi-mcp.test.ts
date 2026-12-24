@@ -4,9 +4,10 @@ import { join, resolve } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { prepareFilesystemIsolation } from "../../src/isolation/filesystem.ts";
-import { McpSession } from "../../src/backend/mcp.ts";
+import { McpSession, type McpTool } from "../../src/backend/mcp.ts";
+import type { PiSession } from "../../src/backend/pi/index.ts";
 import type { WorkflowSubagentOptions } from "../../src/backend/types.ts";
-import { piFixture, until, userText } from "./pi-fixture.ts";
+import { gate, piFixture, until, userText } from "./pi-fixture.ts";
 
 it(
   "Pi parent, Subagents, and Workflow Steps inherit MCP tools and workflow permission rules",
@@ -108,3 +109,30 @@ it(
     assert.equal(await handle.done, '{"ok":true}');
   },
 );
+
+it("a refresh requested during a turn waits for it, and background work that finished resumes after the refresh", { timeout: 15_000 }, async (t) => {
+  const release = gate();
+  const tools: McpTool[] = [];
+  const fixture = await piFixture(t, async (request) => {
+    if (userText(request) === "first") await release.promise;
+    return { text: "done" };
+  });
+  const session = await fixture.create({ mcp: { connections: [{ id: "late" }], tools: () => tools } as unknown as McpSession });
+  const first = session.prompt("first");
+  await until(() => fixture.requests.length === 1);
+  tools.push({ name: "mcp__late__tool", connectionId: "late", definition: { name: "tool", inputSchema: { type: "object" } },
+    serverIdentity: "identity", call: async () => ({ content: [] }) });
+  let refreshed = false;
+  const refresh = session.refreshMcp!().then(() => { refreshed = true; });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(refreshed, false);
+  (session as PiSession).completed({ brief: { name: "Background", description: "Background" }, state: "complete", result: { content: [{ type: "text", text: "finished" }], details: {} } } as unknown as Parameters<PiSession["completed"]>[0]);
+  release.release();
+  await first;
+  await refresh;
+  await until(() => fixture.events.filter((event) => event.type === "turn_ended").length === 2);
+  assert.deepEqual(fixture.events.flatMap((event) => event.type === "turn_ended" ? [event.reason] : []), ["complete", "complete"]);
+  assert.equal(fixture.requests.length, 2);
+  assert.ok(JSON.stringify(fixture.requests[1]!.messages).includes("finished"));
+  assert.ok(fixture.requests[1]!.tools?.some((tool) => tool.function.name === "mcp__late__tool"));
+});

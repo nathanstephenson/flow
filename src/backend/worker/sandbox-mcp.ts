@@ -52,13 +52,23 @@ export class SandboxMcpSession extends McpSession {
 
   override async open(): Promise<void> {
     await this.attached;
-    this.cached = await this.worker!("mcp.open", []) as McpStatus[];
+    this.update(await this.worker!("mcp.open", []) as McpStatus[]);
   }
 
   override async retry(id: string): Promise<void> {
     await this.attached;
-    this.cached = await this.worker!("mcp.retry", [id]) as McpStatus[];
+    this.set({ id, state: "connecting", tools: 0 });
+    try { this.update(await this.worker!("mcp.retry", [id]) as McpStatus[]); }
+    catch (error) { this.set({ id, state: "failed", tools: 0 }); throw error; }
   }
+
+  update(statuses: McpStatus[]): void {
+    const settled = statuses.filter(({ id, state }) => state !== "connecting" && this.cached.find((status) => status.id === id)?.state !== state);
+    this.cached = statuses;
+    for (const status of settled) this.onSettled?.(status);
+  }
+
+  private set(status: McpStatus): void { this.cached = this.cached.map((state) => state.id === status.id ? status : state); }
 
   async directView(connectionId: string, signal?: AbortSignal): Promise<McpSession> {
     signal?.throwIfAborted();
@@ -71,7 +81,7 @@ export class SandboxMcpSession extends McpSession {
 
   override status(): McpStatus[] { return this.cached.map((state) => ({ ...state })); }
   override tools(): McpTool[] { return []; }
-  override registrationFailed(): void { this.cached = this.cached.map((state) => ({ ...state, state: "failed", tools: 0 })); }
+  override registrationFailed(): void { this.cached = this.cached.map((status) => status.state === "connecting" ? status : { ...status, state: "failed", tools: 0 }); }
   override async dispose(): Promise<void> {}
 }
 

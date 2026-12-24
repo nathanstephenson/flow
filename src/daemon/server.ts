@@ -1175,6 +1175,7 @@ function streamEvents(
     return;
   }
 
+  const replay = log.since(since);
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -1189,7 +1190,7 @@ function streamEvents(
     response.write(`id: ${entry.seq}\ndata: ${JSON.stringify(entry)}\n\n`);
   };
 
-  for (const entry of log.since(since)) write(entry);
+  for (const entry of replay) write(entry);
   const unsubscribe = log.subscribe(write);
   const detachAuth = oidc && browserSessionId
     ? oidc.registerConnection(browserSessionId, () => response.end())

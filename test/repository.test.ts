@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock as clock } from "node:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, repository } from "./git-fixture.ts";
-import { resolvePullRequest, resolveRepository } from "../src/daemon/repository.ts";
+import { resolvePullRequest, resolvePullRequests, resolveRepository } from "../src/daemon/repository.ts";
 import { gh, type Gh } from "../src/daemon/github.ts";
 
 const repositories: Record<string, unknown> = {
@@ -38,7 +38,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "flow-repository-"));
   repo = repository(root, "repo");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => { clock.timers.reset(); rmSync(root, { recursive: true, force: true }); });
 
 describe("resolveRepository", () => {
   it("chooses the push remote in the documented order", async () => {
@@ -84,15 +84,46 @@ describe("resolveRepository", () => {
     await assert.rejects(resolveRepository(repo, "main", github().run), /not a supported github.com/);
   });
 
-  it("caches repository identity per Scope, remote and push URL", async () => {
-    git(repo, "remote", "add", "origin", "git@github.com:fork/repo.git");
+  const identity = (id: string, defaultBranch: string) => ({ id, defaultBranchRef: { name: defaultBranch }, isFork: false });
+
+  it("shares one identity lookup between Scopes and looks up a changed remote", async () => {
+    repositories["test/shared"] = identity("R_shared", "main");
+    repositories["test/moved"] = identity("R_moved", "main");
+    const second = repository(root, "second");
+    git(repo, "remote", "add", "origin", "git@github.com:test/shared.git");
+    git(second, "remote", "add", "upstream", "https://github.com/test/shared");
+    const mock = github();
+    const [one, two] = await Promise.all([resolveRepository(repo, "main", mock.run), resolveRepository(second, "main", mock.run)]);
+    assert.deepEqual(one.head, two.head);
+    assert.equal(two.remote, "upstream");
+    await resolveRepository(second, "main", mock.run);
+    assert.equal(mock.calls.length, 2);
+    git(repo, "remote", "set-url", "origin", "git@github.com:test/moved.git");
+    assert.equal((await resolveRepository(repo, "main", mock.run)).head.id, "R_moved");
+    assert.equal(mock.calls.length, 4);
+  });
+
+  it("does not keep a failed identity lookup", async () => {
+    repositories["test/failed"] = identity("R_failed", "main");
+    git(repo, "remote", "add", "origin", "git@github.com:test/failed.git");
+    await assert.rejects(resolveRepository(repo, "main", async () => { throw new Error("signed out"); }), /signed out/);
+    assert.equal((await resolveRepository(repo, "main", github().run)).head.id, "R_failed");
+  });
+
+  it("reads the identity again after 10 minutes and keeps the last one when that fails", async () => {
+    clock.timers.enable({ apis: ["Date"], now: 0 });
+    repositories["test/aged"] = identity("R_old", "main");
+    git(repo, "remote", "add", "origin", "git@github.com:test/aged.git");
     const mock = github();
     await resolveRepository(repo, "main", mock.run);
-    await resolveRepository(repo, "main", mock.run);
-    assert.equal(mock.calls.filter(args => args[0] === "repo").length, 2);
-    git(repo, "remote", "set-url", "origin", "git@github.com:test/origin.git");
-    await resolveRepository(repo, "main", mock.run);
-    assert.equal(mock.calls.filter(args => args[0] === "repo").length, 3);
+    repositories["test/aged"] = identity("R_new", "trunk");
+    clock.timers.tick(10 * 60_000 - 1);
+    assert.equal((await resolveRepository(repo, "main", mock.run)).base.defaultBranch, "main");
+    assert.equal(mock.calls.length, 2);
+    clock.timers.tick(1);
+    assert.equal((await resolveRepository(repo, "main", async () => { throw new Error("offline"); })).base.defaultBranch, "main");
+    assert.deepEqual((await resolveRepository(repo, "main", mock.run)).base, { repo: "test/aged", id: "R_new", defaultBranch: "trunk" });
+    assert.equal(mock.calls.length, 4);
   });
 });
 
@@ -140,6 +171,48 @@ describe("resolvePullRequest", () => {
     const contexts = { checkRunCountsByState: [{ state: "SUCCESS", count: 2 }, { state: "IN_PROGRESS", count: 1 }, { state: "QUEUED", count: 3 }, { state: "FAILURE", count: 1 }, { state: "WAITING", count: 1 }, { state: "PENDING", count: 1 }], statusContextCountsByState: [{ state: "PENDING", count: 1 }, { state: "EXPECTED", count: 2 }, { state: "ERROR", count: 1 }] };
     const completed = await resolvePullRequest(repo, resolved, "feature", github([pull({ commits: { nodes: [{ commit: { statusCheckRollup: { state: "PENDING", contexts } } }] } })]).run);
     assert.equal(completed?.checksCompleted, 4);
+  });
+});
+
+describe("resolvePullRequests", () => {
+  const fork = { head: { repo: "fork/repo", id: "R_fork" }, base: { repo: "base/repo", id: "R_base", defaultBranch: "develop" } };
+  const answers: Record<string, unknown[]> = {
+    open: [pull({ id: "foreign", headRepository: { id: "R_other" } }), pull({ id: "closed", state: "CLOSED", closedAt: "2026-01-02" }), pull({ id: "open", reviewThreads: { nodes: [{ isResolved: false }] } })],
+    merged: [pull({ id: "older", state: "CLOSED", closedAt: "2024-01-01" }), pull({ id: "merged", state: "MERGED", closedAt: "2026-01-02" })],
+    none: [],
+    'quote"d': [pull({ id: "quoted" })],
+  };
+  const answer = (branch: string) => ({ pullRequests: { nodes: answers[branch] } });
+
+  it("answers each branch of one query as a single query does", async () => {
+    const calls: string[][] = [];
+    const branches = Object.keys(answers);
+    const found = await resolvePullRequests(repo, fork, branches, async (_scope, args) => {
+      calls.push(args);
+      return JSON.stringify({ data: Object.fromEntries(branches.map((branch, index) => [`b${index}`, answer(branch)])) });
+    });
+    assert.equal(calls.length, 1);
+    assert.ok(['owner=base', 'name=repo', 'b0=open', 'b3=quote"d'].every(value => calls[0]!.includes(value)));
+    const single = async (branch: string) => ({ pr: await resolvePullRequest(repo, { remote: "origin", url: "", ...fork }, branch, async () => JSON.stringify({ data: { repository: answer(branch) } })) });
+    assert.deepEqual(found, await Promise.all(branches.map(single)));
+    assert.deepEqual(found.map(item => item?.pr?.id), ["open", "merged", undefined, "quoted"]);
+  });
+
+  it("keeps the other branches when gh exits with an error for one", async () => {
+    const path = process.env.PATH;
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const fake = (body: unknown) => { writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat <<'BODY'\n${JSON.stringify(body)}\nBODY\necho 'gh: failed' >&2\nexit 1\n`); chmodSync(join(bin, "gh"), 0o755); };
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      const data = { b0: answer("open"), b1: null, b2: answer("merged") };
+      fake({ data, errors: [{ message: "failed", path: ["b1"] }, { message: "failed", path: ["b2", "pullRequests", "nodes", 0] }] });
+      const found = await resolvePullRequests(repo, fork, ["open", "none", "merged"], gh);
+      assert.deepEqual(found.map(item => item?.pr?.id), ["open", undefined, undefined]);
+      assert.deepEqual(found.slice(1), [undefined, undefined]);
+      fake({ data, errors: [{ message: "failed" }] });
+      assert.deepEqual(await resolvePullRequests(repo, fork, ["open", "none", "merged"], gh), [undefined, undefined, undefined]);
+    } finally { process.env.PATH = path; }
   });
 });
 

@@ -85,7 +85,6 @@ export async function startRuntime(options: {
     let oidc: OidcGate | undefined;
     let sweep: ReturnType<typeof setInterval> | undefined;
     let gitPoll: ReturnType<typeof setInterval> | undefined;
-    let gitPolling: Promise<void> | undefined;
     let reaping = Promise.resolve();
     let stopping: Promise<void> | undefined;
     const stop = (): Promise<void> => stopping ??= (async () => {
@@ -109,7 +108,6 @@ export async function startRuntime(options: {
     cleanup = stop;
     registerBackends(host);
     trimTimings(root);
-    void host.models(config.projectRoot() ?? process.cwd());
     const workflows = new WorkflowStore(root);
     store.onSessionDeleted = sessionId => workflows.deleteOwner({ kind: 'session', sessionId });
     workflowExecutions = new WorkflowExecutionService(host, workflows, secrets, config, options.workflowRuntime());
@@ -148,7 +146,8 @@ export async function startRuntime(options: {
     }, 60 * 60 * 1000);
     sweep.unref();
     gitPoll = setInterval(() => {
-      gitPolling ??= host.pollGitState().then(() => host.settleMergedStacks()).finally(() => { gitPolling = undefined; });
+      void host.pollGitState();
+      void host.settleMergedStacks();
     }, 30_000);
     gitPoll.unref();
     host.onSessionClosed(sessionId => shells.killFor(sessionId));
@@ -181,6 +180,7 @@ export async function startRuntime(options: {
     const url = running.url.replace(`//${options.address ?? '127.0.0.1'}:`, '//127.0.0.1:');
     identity.url = url;
     ownership.publish(identity);
+    void host.models(config.projectRoot() ?? process.cwd());
     return { running, daemon: { url, token }, stop };
   } catch (error) {
     await cleanup();

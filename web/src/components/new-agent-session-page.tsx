@@ -201,6 +201,7 @@ export function NewAgentSessionPage({
       authorising: undefined,
       todoList: undefined,
       compacting: false,
+      waitingForMcp: undefined,
       spoken: false,
       link: "live",
     }),

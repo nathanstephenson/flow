@@ -1848,7 +1848,8 @@ const args = process.argv.slice(2);
 const out = value => process.stdout.write(typeof value === "string" ? value : JSON.stringify(value));
 if (args[0] === "repo") out({ id: "R_repo", defaultBranchRef: { name: "main" }, isFork: false, parent: null });
 if (args[0] === "pr" && args[1] === "create") { writeFileSync(${JSON.stringify(created)}, ""); out(${JSON.stringify(pull.url)} + "\\n"); }
-if (args[0] === "api") out({ data: { repository: { pullRequests: { nodes: existsSync(${JSON.stringify(created)}) ? [${JSON.stringify(pull)}] : [] } } } });
+const pulls = { pullRequests: { nodes: existsSync(${JSON.stringify(created)}) ? [${JSON.stringify(pull)}] : [] } };
+if (args[0] === "api") out({ data: { repository: pulls, b0: pulls } });
 `);
     chmodSync(join(bin, "gh"), 0o755);
     process.env.PATH = `${bin}:${process.env.PATH}`;
