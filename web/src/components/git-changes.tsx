@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import type { ChangesView, DiffExcerpt, GitChanges as Changes, GitDiff, TourView } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
@@ -106,12 +106,9 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
             target={target?.view === view ? target : undefined}
             readDiff={(path) => connection.command<GitDiff>({ type: "git_diff", sessionId, view, path })}
             leading={view === "uncommitted" ? (file) => (
-              <Checkbox
-                aria-label={`Commit ${file.path}`}
-                checked={!excluded.includes(file.path)}
-                onCheckedChange={(checked: boolean) => setExcluded(current => checked ? current.filter(path => path !== file.path) : [...current, file.path])}
-              />
+              <CommitCheckbox path={file.path} checked={!excluded.includes(file.path)} setExcluded={setExcluded} />
             ) : undefined}
+            committed={view === "uncommitted" ? (file) => !excluded.includes(file.path) : undefined}
           />
         )}
         {view === "uncommitted" && changes.fingerprint && changes.files.length > 0 && footer ? createPortal(
@@ -134,6 +131,16 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
     </section>
   );
 }
+
+const CommitCheckbox = memo(function CommitCheckbox({ path, checked, setExcluded }: { path: string; checked: boolean; setExcluded: Dispatch<SetStateAction<string[]>> }) {
+  return (
+    <Checkbox
+      aria-label={`Commit ${path}`}
+      checked={checked}
+      onCheckedChange={(next: boolean) => setExcluded(current => next ? current.filter(item => item !== path) : [...current, path])}
+    />
+  );
+});
 
 function Count({ value }: { value: number }) {
   return <span className="text-muted-foreground tabular-nums">{value}</span>;
