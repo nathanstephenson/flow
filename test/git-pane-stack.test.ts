@@ -1530,6 +1530,55 @@ it("keeps an unchecked file unchecked across a revision change and the Branch vi
   assert.deepEqual(find(render(), "GitCommitForm").props.paths, ["a.ts", "c.ts"]);
 });
 
+it("selects and deselects every file, including those not shown", async () => {
+  const { pane, flush, list } = changesPane();
+  const files = Array.from({ length: 600 }, (_, index) => ({ status: "??", path: `file-${index}` }));
+  list(files);
+  const props = changesProps("a");
+  const render = () => pane.render("GitChanges", props);
+  const reread = async () => { render(); pane.effects.at(-1)!(); await flush(); };
+  const all = () => find(render(), "Checkbox").props;
+  const box = (path: string) => commitCheckbox(render(), path).props;
+  const paths = () => [...find(render(), "GitCommitForm").props.paths];
+  const more = () => textContent(findAll(render(), "p").at(-1));
+  await reread();
+  assert.deepEqual([all().checked, all().indeterminate], [true, false]);
+
+  all().onCheckedChange(false);
+  assert.deepEqual([all().checked, all().indeterminate], [false, false]);
+  assert.deepEqual(paths(), []);
+  assert.equal(more(), "100 more files, not included in the commit");
+
+  box("file-3").onCheckedChange(true);
+  assert.deepEqual([all().checked, all().indeterminate], [false, true]);
+  assert.deepEqual(paths(), ["file-3"]);
+
+  list([{ status: "??", path: "added" }, ...files]);
+  props.revision = "b";
+  await reread();
+  assert.equal(box("added").checked, false);
+  assert.deepEqual(paths(), ["file-3"]);
+
+  all().onCheckedChange(true);
+  assert.deepEqual([all().checked, all().indeterminate], [true, false]);
+  assert.equal(paths().length, 601);
+  assert.equal(more(), "101 more files, included in the commit");
+
+  list([]);
+  props.revision = "c";
+  await reread();
+  assert.equal(findAll(render(), "Checkbox").length, 0);
+});
+
+it("has no select all in the Branch view", async () => {
+  const { pane, flush } = changesPane();
+  const props = { ...changesProps("a"), view: "branch" };
+  pane.render("GitChanges", props);
+  pane.effects.at(-1)!();
+  await flush();
+  assert.equal(findAll(pane.render("GitChanges", props), "Checkbox").length, 0);
+});
+
 it("keeps the commit text across a view switch and shows no stale list after a view change", async () => {
   const { pane, flush } = changesPane();
   const props = changesProps("a");

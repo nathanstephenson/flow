@@ -1,6 +1,6 @@
 import { memo, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import type { ChangesView, DiffExcerpt, GitChanges as Changes, GitDiff, TourView } from "../../../src/protocol/git.ts";
+import type { ChangesView, DiffExcerpt, GitChanges as Changes, GitDiff, GitFile, TourView } from "../../../src/protocol/git.ts";
 import { useHost } from "@/host.tsx";
 import { Checkbox } from "@/components/ui/checkbox.tsx";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
@@ -10,6 +10,10 @@ import { TourPane } from "@/components/tour-pane.tsx";
 import { failureText, noChanges } from "@/presentation/git.ts";
 
 type BranchView = "diff" | "tour";
+type Selection = { all: boolean; except: Set<string> };
+
+const everyFile: Selection = { all: true, except: new Set() };
+const noFile: Selection = { all: false, except: new Set() };
 
 const BRANCH_VIEW_KEY = "flow.git-branch-view";
 
@@ -29,13 +33,15 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
   const { connection } = useHost();
   const [read, setRead] = useState<{ view: ChangesView; changes: Changes }>();
   const changes = read?.view === view ? read.changes : undefined;
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [selection, setSelection] = useState(everyFile);
   const [message, setMessage] = useState("");
   const [branchName, setBranchName] = useState("");
   const [error, setError] = useState("");
   const [branchView, setBranchView] = useState<BranchView>("diff");
   const [target, setTarget] = useState<DiffExcerpt>();
   const [branchFiles, setBranchFiles] = useState<number>();
+  const selected = (file: GitFile) => selection.all !== selection.except.has(file.path);
+  const paths = view === "uncommitted" && changes ? changes.files.filter(selected).map(file => file.path) : [];
 
   function showBranchView(value: BranchView, excerpt?: DiffExcerpt) {
     setTarget(excerpt);
@@ -62,11 +68,13 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
     void connection.command<Changes>({ type: "git_changes", sessionId, view }).then(
       (value) => {
         if (cancelled) return;
-        const listed = (path: string) => value.files.some(file => file.path === path);
         setRead({ view, changes: value });
         if (view === "branch") setBranchFiles(value.files.length);
         setError("");
-        if (view === "uncommitted") setExcluded(current => current.filter(listed));
+        if (view === "uncommitted") {
+          const listed = new Set(value.files.map(file => file.path));
+          setSelection(current => ({ ...current, except: new Set([...current.except].filter(path => listed.has(path))) }));
+        }
       },
       (failure: unknown) => { if (!cancelled) setError(failureText(failure)); },
     );
@@ -100,21 +108,31 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
       {view === "branch" && branchView === "tour" ? <TourPane key={sessionId} target={{ sessionId }} onOpenDiff={(excerpt) => showBranchView("diff", excerpt)} /> : error ? <p role="status" className="text-muted-foreground">{error}</p> : !changes ? <p>Reading changes…</p> : <>
         {changes.base ? <p className="text-xs text-muted-foreground">Changes since {changes.base}.</p> : null}
         {changes.commits.length > 0 ? <ul aria-label="Branch commits" className="space-y-0.5 font-mono text-xs">{changes.commits.map(commit => <li key={commit} className="truncate">{commit}</li>)}</ul> : null}
-        {changes.files.length === 0 ? <p>{noChanges(view)}</p> : (
+        {changes.files.length === 0 ? <p>{noChanges(view)}</p> : <div>
+          {view === "uncommitted" ? (
+            <label className="flex items-center gap-2 border-b py-1.5 text-xs text-muted-foreground">
+              <Checkbox
+                checked={paths.length === changes.files.length}
+                indeterminate={paths.length > 0 && paths.length < changes.files.length}
+                onCheckedChange={(next: boolean) => setSelection(next ? everyFile : noFile)}
+              />
+              Select all
+            </label>
+          ) : null}
           <ChangedFiles
             files={changes.files}
             target={target?.view === view ? target : undefined}
             readDiff={(path) => connection.command<GitDiff>({ type: "git_diff", sessionId, view, path })}
             leading={view === "uncommitted" ? (file) => (
-              <CommitCheckbox path={file.path} checked={!excluded.includes(file.path)} setExcluded={setExcluded} />
+              <CommitCheckbox path={file.path} checked={selected(file)} setSelection={setSelection} />
             ) : undefined}
-            committed={view === "uncommitted" ? (file) => !excluded.includes(file.path) : undefined}
+            committed={view === "uncommitted" ? selected : undefined}
           />
-        )}
+        </div>}
         {view === "uncommitted" && changes.fingerprint && changes.files.length > 0 && footer ? createPortal(
           <GitCommitForm
             sessionId={sessionId}
-            paths={changes.files.map(file => file.path).filter(path => !excluded.includes(path))}
+            paths={paths}
             fingerprint={changes.fingerprint}
             branch={changes.branch}
             defaultBranch={changes.defaultBranch}
@@ -123,7 +141,7 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
             branchName={branchName}
             onMessage={setMessage}
             onBranchName={setBranchName}
-            onCommitted={(commit) => { setExcluded([]); onCommitted(commit); }}
+            onCommitted={(commit) => { setSelection(everyFile); onCommitted(commit); }}
           />,
           footer,
         ) : null}
@@ -132,12 +150,16 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
   );
 }
 
-const CommitCheckbox = memo(function CommitCheckbox({ path, checked, setExcluded }: { path: string; checked: boolean; setExcluded: Dispatch<SetStateAction<string[]>> }) {
+const CommitCheckbox = memo(function CommitCheckbox({ path, checked, setSelection }: { path: string; checked: boolean; setSelection: Dispatch<SetStateAction<Selection>> }) {
   return (
     <Checkbox
       aria-label={`Commit ${path}`}
       checked={checked}
-      onCheckedChange={(next: boolean) => setExcluded(current => next ? current.filter(item => item !== path) : [...current, path])}
+      onCheckedChange={(next: boolean) => setSelection(({ all, except }) => {
+        const updated = new Set(except);
+        if (next === all) updated.delete(path); else updated.add(path);
+        return { all, except: updated };
+      })}
     />
   );
 });
