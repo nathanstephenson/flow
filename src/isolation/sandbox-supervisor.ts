@@ -31,6 +31,8 @@ export function sandboxSupervisor(): void {
   child.on("error", () => void finish(127));
   child.on("exit", (code, signal) => void finish(code ?? 128 + (signal ? constants.signals[signal] : 1)));
   child.stdin!.on("error", () => {});
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => void finish(143));
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => void finish(143));
   process.stdin.pipe(child.stdin!);
   process.stdin.on("end", () => { setTimeout(() => void finish(143), 5000).unref(); });
 }
