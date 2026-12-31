@@ -18,18 +18,21 @@ test("passes bytes and the exit code through", async () => {
   assert.ok(Buffer.concat(chunks).equals(input));
 });
 
-for (const stop of ["stdin close", "command exit"] as const) {
-  test(`stops normal, setsid and detached children on ${stop}`, { skip: process.platform !== "linux" }, async () => {
-    const tag = `${stop === "stdin close" ? 3001 : 3002}${process.pid % 1000}`;
-    const script = `sleep ${tag}1 & setsid sleep ${tag}2 & (sleep ${tag}3 &); ${stop === "stdin close" ? "cat >/dev/null" : "sleep 1"}`;
+for (const [index, stop] of (["stdin close", "command exit", "stdout close", "SIGTERM"] as const).entries()) {
+  test(`stops normal, setsid and detached children on ${stop}`, { skip: process.platform !== "linux" }, async (context) => {
+    const tag = `${3001 + index}${process.pid % 1000}`;
+    const tail = { "stdin close": "cat >/dev/null", "command exit": "sleep 1", "stdout close": "trap '' PIPE; while :; do echo x; sleep 0.1; done 2>/dev/null", SIGTERM: "cat >/dev/null" }[stop];
+    const script = `sleep ${tag}1 & setsid sleep ${tag}2 & (sleep ${tag}3 &); ${tail}`;
     const bystander = spawn("sleep", [`${tag}9`], { stdio: "ignore" });
+    context.after(() => bystander.kill());
     const child = supervised(["sh", "-c", script]);
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(running(tag).split("\n").filter(Boolean).length, 4);
     if (stop === "stdin close") child.stdin!.end();
+    if (stop === "stdout close") child.stdout!.destroy();
+    if (stop === "SIGTERM") child.kill("SIGTERM");
     await exited(child);
     assert.equal(running(`${tag}[123]`), "");
     assert.notEqual(running(`${tag}9`), "");
-    bystander.kill();
   });
 }
