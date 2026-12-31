@@ -325,6 +325,7 @@ class ClaudeSession implements BackendSession {
    * the bill resetting itself.
    */
   spend: Spend | undefined;
+  wakeupPending = false;
   private readonly priorSpend: Spend | undefined;
 
   private readonly options: BackendCreateOptions;
@@ -383,6 +384,11 @@ class ClaudeSession implements BackendSession {
         // A Subagent's own tool calls are the only place the CLI says which effort it settled on.
         hooks: [async (input) => {
           if (input.hook_event_name === "PreToolUse" && input.agent_id) this.noteSubagentEffort(input.agent_id, input.effort?.level);
+          return {};
+        }],
+      }], Stop: [{
+        hooks: [async (input) => {
+          if (input.hook_event_name === "Stop") this.wakeupPending = !!input.session_crons?.length;
           return {};
         }],
       }] } } : {}),

@@ -87,6 +87,10 @@ export class SharedSandbox {
       .map((mount) => mounts.find((own) => own.path === mount.path && own.readOnly === mount.readOnly) ?? mount);
   }
 
+  owns(sandbox: Sandbox): boolean {
+    return this.vm?.sandbox === sandbox;
+  }
+
   /** Removes the VM when the Session Host stops, after every hold is released. */
   async close(): Promise<void> {
     await this.queue;

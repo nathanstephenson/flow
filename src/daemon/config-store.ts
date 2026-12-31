@@ -116,6 +116,8 @@ export class ConfigStore {
    */
   readonly retention = (): number | "never" => this.config.retention.settled;
 
+  readonly idleTimeout = (): number | "never" | undefined => this.config.idleTimeout;
+
   /**
    * The Project Root as an absolute path, asked fresh, or undefined when none is configured.
    *
@@ -221,6 +223,7 @@ export class ConfigStore {
     // Keep automatic selection absent, including after reset or a leniently ignored disk value.
     // Persisting the resolved default here would pin the next host to today's probe result.
     if (next.filesystemIsolation === undefined) delete document["filesystemIsolation"];
+    if (next.idleTimeout === undefined) delete document["idleTimeout"];
     if (next.projects === undefined) delete document["projects"];
     if (next.permissions === undefined) delete document["permissions"];
     if (next.providers === undefined) delete document["providers"];
@@ -257,7 +260,7 @@ export class ConfigStore {
  * for `/api/config` to report a value the file does not hold.
  */
 function settingsOf(config: Config): Settings {
-  const { settled } = config.retention;
+  const { retention: { settled }, idleTimeout } = config;
   return {
     retention: { settled: settled === "never" ? "never" : formatDuration(settled) },
     fonts: config.fonts,
@@ -265,6 +268,7 @@ function settingsOf(config: Config): Settings {
     workflowRuntime: { ...DEFAULT_WORKFLOW_RUNTIME, ...config.workflowRuntime },
     ...(config.filesystemIsolation === undefined ? {} : { filesystemIsolation: config.filesystemIsolation }),
     ...(config.sandboxSharing === undefined ? {} : { sandboxSharing: config.sandboxSharing }),
+    ...(idleTimeout === undefined ? {} : { idleTimeout: idleTimeout === "never" ? idleTimeout : formatDuration(idleTimeout) }),
     ...(config.updateChannel === undefined ? {} : { updateChannel: config.updateChannel }),
     ...(config.setup === undefined ? {} : { setup: config.setup }),
     ...(config.worktrees === undefined ? {} : { worktrees: config.worktrees }),

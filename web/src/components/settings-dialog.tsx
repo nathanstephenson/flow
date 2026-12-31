@@ -20,7 +20,7 @@ import { runtimeBadge } from "@/presentation/backend-runtime.ts";
  * the section buttons say `aria-current="page"`, as the rail does.
  */
 const SECTIONS: Record<SettingsSection, { label: string; keywords: string; icon: ComponentType }> = {
-  general: { label: "General", keywords: "update version channel notifications dictation voice whisper retention about host setup", icon: Settings },
+  general: { label: "General", keywords: "update version channel notifications dictation voice whisper retention idle timeout dormant about host setup", icon: Settings },
   appearance: { label: "Appearance", keywords: "font typeface monospace", icon: Type },
   keyboard: { label: "Keyboard", keywords: "shortcut keys hotkey", icon: Keyboard },
   providers: { label: "Providers", keywords: "backend model effort claude pi compaction summary", icon: Cpu },

@@ -119,6 +119,7 @@ A one-shot prompt always uses the current directory, unless `--scope` names a di
 
 When the Session Host restarts, sessions that were running load as **Dormant**. You can read their
 transcripts. Nothing runs and nothing is spent. The next message revives a Dormant session.
+An idle session also becomes Dormant after 4 hours. See [Idle Timeout](docs/configuration.md#idle-timeout).
 
 ### Importing Claude Code and pi conversations
 

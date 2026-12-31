@@ -231,6 +231,8 @@ export class WorkflowExecutionService {
     return this.scheduler.activeFull(sessionId) ? 1 : 0;
   }
 
+  occupied(sessionId: string): boolean { return this.scheduler.occupied(sessionId); }
+
   pendingInput(sessionId: string): { at: string; version: number } | undefined {
     const newest = this.newestRelayBySession.get(sessionId);
     return newest ? { at: newest.attentionAt, version: newest.attentionVersion } : undefined;

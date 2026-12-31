@@ -66,6 +66,7 @@ export class FakeSession implements BackendSession {
   /** What this session was told the Agent Session had already spent, for asserting a Revive. */
   readonly priorSpend: Spend | undefined;
   spend: Spend | undefined;
+  wakeupPending = false;
   /** What this session was told the machine already authorises, for asserting the read-at-create. */
   readonly standingAuthorisations: readonly string[];
   /** Parent Workflow tools, exposed so relay orchestration can be driven without a model in tests. */
