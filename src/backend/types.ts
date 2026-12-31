@@ -129,6 +129,8 @@ export interface BackendSession {
   readonly capabilities: Capabilities;
   /** The running total reported on `context_usage`, current before `turn_ended`. */
   readonly spend?: Spend | undefined;
+  /** Whether the backend has scheduled itself a later turn, which would be lost with this Backend Session. */
+  readonly wakeupPending?: boolean;
   /** Opaque token allowing a later Revive to continue this Conversation Context. */
   resumeToken(): string | undefined;
   /**

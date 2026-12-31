@@ -23,6 +23,7 @@ export type SessionSnapshot = {
   capabilities: Capabilities;
   resume: string | undefined;
   spend?: Spend | undefined;
+  wakeupPending: boolean;
   methods: string[];
   /** Worker durations in ms, only in the create reply: process start to create, backend import, backend create. */
   startup?: { ready: number; import: number; create: number };
@@ -32,6 +33,7 @@ export function snapshot(session: BackendSession): SessionSnapshot {
     capabilities: session.capabilities,
     resume: session.resumeToken(),
     spend: session.spend,
+    wakeupPending: session.wakeupPending ?? false,
     methods: ["refreshMcp", "startWorkflowSubagent", "compact", "rewindFiles", "skills", "planLimits", "answerEnquiry", "answerPermission", "setPermissionMode"]
       .filter((method) => typeof (session as unknown as Record<string, unknown>)[method] === "function"),
   };

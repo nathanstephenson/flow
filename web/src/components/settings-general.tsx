@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAgentSessions } from "@/agent-sessions.tsx";
 import { useHost } from "@/host.tsx";
 import { reapableAt } from "@/presentation/reapable.ts";
+import { DEFAULT_IDLE_TIMEOUT } from "../../../src/protocol/settings.ts";
 import {
   CommitInput,
   SettingsFact,
@@ -43,6 +44,7 @@ export function GeneralSettings() {
   const [pending, setPending] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [inputKey, setInputKey] = useState(0);
+  const [idleKey, setIdleKey] = useState(0);
 
   if (current === undefined) {
     return (
@@ -75,6 +77,41 @@ export function GeneralSettings() {
       <UpdateSettings />
       <NotificationSettings />
       <DictationSettings />
+      <SettingsGroup title="Idle Timeout">
+        <SettingsRows>
+          <SettingsRow
+            label="Make idle Agent Sessions Dormant after"
+            info={
+              <>
+                <p>
+                  A duration — <code className="font-mono">90m</code>, <code className="font-mono">4h</code> — or{" "}
+                  <code className="font-mono">never</code>. Clear it to restore the default.
+                </p>
+                <p>Dormant stops the agent&apos;s processes to free memory. Your next message Revives it.</p>
+                <p>Work in progress, scheduled wake-ups, unanswered prompts and open Shells keep an Agent Session Live.</p>
+                <p>
+                  With one VM per session, going Dormant deletes the VM and everything outside the Scope. The default
+                  leaves those Agent Sessions Live. A duration you set includes them.
+                </p>
+              </>
+            }
+          >
+            <CommitInput
+              key={idleKey}
+              className="w-32 font-mono"
+              aria-label="Make idle Agent Sessions Dormant after"
+              value={config.idleTimeout ?? ""}
+              onCommit={(next) =>
+                void save({ idleTimeout: next || null }, "Idle Timeout saved.").then((saved) => {
+                  if (!saved) setIdleKey((key) => key + 1);
+                })
+              }
+              placeholder={DEFAULT_IDLE_TIMEOUT}
+              spellCheck={false}
+            />
+          </SettingsRow>
+        </SettingsRows>
+      </SettingsGroup>
       <SettingsGroup title="Retention">
         <SettingsRows>
           <SettingsRow

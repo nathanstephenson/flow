@@ -68,7 +68,7 @@ export async function startRuntime(options: {
       store, resolveSecret: name => secrets.resolve(name), retention: config.retention,
       mcpConnections: config.mcpConnections, mcpAuth,
       filesystemIsolationMode: config.filesystemIsolationMode, sandboxSupport: config.sandboxSupport, backendRuntime: name => runtimes.resolve(name),
-      sandboxSharing: config.sandboxSharing, updateSourceBranch: config.updateSourceBranch, projectRoot: config.projectRoot,
+      sandboxSharing: config.sandboxSharing, idleTimeout: config.idleTimeout, updateSourceBranch: config.updateSourceBranch, projectRoot: config.projectRoot,
       projectPaths: () => includedProjects(config.rawProjectRoot(), config.projectInclude()).map(project => project.path),
       standingAuthorisations: config.standingAuthorisations, allowTool: config.allowTool,
       defaultBackend: config.defaultBackend, defaultModel: config.defaultModel,
@@ -148,6 +148,7 @@ export async function startRuntime(options: {
     gitPoll = setInterval(() => {
       void host.pollGitState();
       void host.settleMergedStacks();
+      host.applyIdleTimeout((id) => shells.hasLiveShellsFor(id)).catch((error: unknown) => console.error(`Idle timeout failed: ${(error as Error).message}`));
     }, 30_000);
     gitPoll.unref();
     host.onSessionClosed(sessionId => shells.killFor(sessionId));

@@ -22,7 +22,7 @@ import { push, pushState } from "./push.ts";
 import { GitStates, readStatus } from "./git-state.ts";
 import { TOUR_INSTRUCTIONS, TOUR_READ_TOOLS, pullRequestTourInput, tourInput, tourText } from "./tour.ts";
 import { diffExcerpts, hasDiffReference, messageExcerpts } from "./diff-excerpts.ts";
-import { resolveDefaultBackend, type AutoCompaction } from "../protocol/settings.ts";
+import { DEFAULT_IDLE_TIMEOUT, parseDuration, resolveDefaultBackend, type AutoCompaction } from "../protocol/settings.ts";
 
 import type { AgentBackend, BackendSession, ImportedConversation, PromptAttachment, ReadOnlyScope, WorkflowSubagentHandle } from "../backend/types.ts";
 import {
@@ -285,6 +285,8 @@ export type SessionHostOptions = {
   /** The installed Claude binary or Pi package, read when a Backend Session starts. */
   backendRuntime?: (name: import("../protocol/settings.ts").BackendRuntimeName) => import("./backend-runtimes.ts").BackendRuntime;
   sandboxSharing?: () => import("../protocol/settings.ts").SandboxSharing;
+  /** Undefined means the default, which spares a Sandbox serving one Agent Session. */
+  idleTimeout?: () => number | "never" | undefined;
   /** Fast-forward the Source Branch before cutting a Worktree from it. */
   updateSourceBranch?: () => boolean;
   /** The Project Root that a Shared Sandbox mounts. */
@@ -385,6 +387,7 @@ export class SessionHost {
   private readonly gitOperations = new Set<string>();
   private readonly gitStates = new GitStates();
   private readonly closingScopes = new Map<string, number>();
+  private idleStop: { key: string; done: Promise<void> } | undefined;
   private readonly tours = new Map<string, Tour>();
   private readonly pullRequestTours = new Map<string, Tour>();
 
@@ -804,6 +807,7 @@ export class SessionHost {
   private readonly sandbox: SessionHostOptions["sandboxSupport"];
   private readonly runtime: SessionHostOptions["backendRuntime"];
   private readonly sandboxSharing: SessionHostOptions["sandboxSharing"];
+  private readonly idleTimeout: SessionHostOptions["idleTimeout"];
   private readonly updateSourceBranch: SessionHostOptions["updateSourceBranch"];
   private readonly projectRoot: SessionHostOptions["projectRoot"];
   private readonly projectPaths: SessionHostOptions["projectPaths"];
@@ -817,6 +821,7 @@ export class SessionHost {
     this.sandbox = options.sandboxSupport;
     this.runtime = options.backendRuntime;
     this.sandboxSharing = options.sandboxSharing;
+    this.idleTimeout = options.idleTimeout;
     this.updateSourceBranch = options.updateSourceBranch;
     this.projectRoot = options.projectRoot;
     this.projectPaths = options.projectPaths;
@@ -1677,6 +1682,7 @@ export class SessionHost {
   /** Attach a fresh Backend Session to a Dormant Agent Session, continuing the same transcript. */
   async revive(sessionId: string): Promise<void> {
     const record = this.record(sessionId);
+    if (this.idleStopping(record)) await this.idleStop!.done;
     if (!record.session && !existsSync(record.scope)) {
       throw new CommandRefused(`Scope ${record.scope} no longer exists. Relocate this Agent Session to revive it.`, "scope_missing");
     }
@@ -1795,6 +1801,7 @@ export class SessionHost {
    */
   async send(sessionId: string, text: string, when: SendWhen, attachments?: IncomingAttachment[], beforeAccept?: () => void, titleText?: string, fromSessionId?: string): Promise<void> {
     const record = this.record(sessionId);
+    if (this.idleStopping(record)) await this.idleStop!.done;
     this.refuseGitOperation(record.scope);
     record.settleAfterMerge = undefined;
     // ADR 0003: the first message revives a Dormant session, so resuming work is one action.
@@ -2472,6 +2479,8 @@ export class SessionHost {
     /** Durable scheduled recovery may still need this session and its worktree. */
     canForget?(sessionId: string, occurrenceId?: string): boolean;
     active(sessionId: string): number;
+    /** Also true for step tests and executions waiting for recovery. */
+    occupied?(sessionId: string): boolean;
     context(sessionId: string): string;
     parent(sessionId: string): WorkflowParent;
     takeNotification(sessionId: string, executionId: string, revision: string): string | undefined;
@@ -2823,6 +2832,49 @@ export class SessionHost {
     this.announceClosed(sessionId);
   }
 
+  /** Make Agent Sessions Dormant once they have Rested for the Idle Timeout (ADR 0058). `held` names the ones to leave alone. */
+  async applyIdleTimeout(held: (sessionId: string) => boolean = () => false, now = Date.now()): Promise<void> {
+    if (this.idleStop) return;
+    const timeout = this.idleTimeout?.();
+    if (timeout === "never") return;
+    for (const record of [...this.sessions.values()]) {
+      if (now - Date.parse(record.restingAt) < (timeout ?? parseDuration(DEFAULT_IDLE_TIMEOUT)!)) continue;
+      if (held(record.id) || !this.canTimeOut(record, timeout === undefined)) continue;
+      const done = this.makeDormant(record);
+      this.idleStop = { key: scopeKey(record.scope), done: done.catch(() => {}) };
+      try { await done; } finally { this.idleStop = undefined; }
+    }
+  }
+
+  private canTimeOut(record: SessionRecord, spareOwnSandbox: boolean): boolean {
+    const { session } = record;
+    if (!session || this.workflowShutdown || this.activityOf(record) !== "idle") return false;
+    if (record.queue.length || record.reviving || record.permissionChanging || session.wakeupPending) return false;
+    if (record.openSubagentIds.size || record.openBackgroundCallIds.size || record.openEnquiryAttention.size || record.openPermissionAttention.size) return false;
+    if (this.workflowOwner?.occupied?.(record.id) || this.gitOperations.has(scopeKey(record.scope))) return false;
+    if (spareOwnSandbox && session.sandbox && !this.shared?.owns(session.sandbox)) return false;
+    return session.resumeToken() !== undefined || !record.log.since(0).some(({ event }) => event.type === "user_message");
+  }
+
+  private async makeDormant(record: SessionRecord): Promise<void> {
+    this.captureResumeToken(record);
+    const session = record.session;
+    record.session = undefined;
+    record.lifecycle = "dormant";
+    try { await this.stopBackendSession(record.scope, session, record.id); }
+    finally {
+      if (record.lifecycle === "dormant" && !record.session) {
+        record.log.append({ type: "session_dormant", reason: "idle" });
+        this.touch(record);
+        this.writeIndex(record);
+      }
+    }
+  }
+
+  private idleStopping(record: SessionRecord): boolean {
+    return this.idleStop?.key === scopeKey(record.scope);
+  }
+
   /**
    * Delete Settled Agent Sessions whose retention window has passed. Only Settled ones: no other
    * state is deleted on a rule its owner did not opt into.
@@ -2996,6 +3048,7 @@ export class SessionHost {
   /** Stop running work without ending the Agent Sessions: they become Dormant and can be revived. */
   async shutdown(): Promise<void> {
     this.workflowShutdown = true;
+    await this.idleStop?.done;
     // Creation can still be awaiting backend startup after its caller disconnects. Drain those
     // accepted operations before walking sessions, so late children cannot escape shutdown.
     await Promise.allSettled([...this.sessionToolOperations, ...this.scheduledAttachments.values()]);
@@ -3037,6 +3090,8 @@ export class SessionHost {
     if (READ_ONLY_REFUSED.has(command.type) && "sessionId" in command && this.record(command.sessionId).readOnly) {
       throw new CommandRefused("This Agent Session has a Read-only Scope. It cannot change Git state or run a Tour.");
     }
+    const target = "sessionId" in command ? this.sessions.get(command.sessionId) : undefined;
+    if (target && this.idleStopping(target)) await this.idleStop!.done;
     switch (command.type) {
       case "create":
         return await this.create({

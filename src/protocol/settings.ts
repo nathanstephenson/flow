@@ -27,6 +27,8 @@ export type FilesystemIsolationMode = "none" | "bubblewrap" | "sandbox";
 /** One VM per Agent Session, or one Shared Sandbox for all sandbox sessions of the Session Host. */
 export type SandboxSharing = "session" | "shared";
 
+export const DEFAULT_IDLE_TIMEOUT = "4h";
+
 /** Runtime capability and resolved machine-wide policy; never persisted as a default. */
 export interface FilesystemIsolationStatus {
   mode: FilesystemIsolationMode;
@@ -92,6 +94,8 @@ export type Settings = {
   filesystemIsolation?: FilesystemIsolationMode;
   /** Omitted means "session". */
   sandboxSharing?: SandboxSharing;
+  /** A duration or `"never"`. Omitted means the default, which spares a Sandbox serving one Agent Session. */
+  idleTimeout?: string;
   /** Omitted means "stable". */
   updateChannel?: import("./update.ts").UpdateChannel;
   /** Omitted until Setup is finished or skipped. */
@@ -205,6 +209,8 @@ export type SettingsPatch = {
   /** null restores automatic selection; a restricted mode never permits an unrestricted launch fallback. */
   filesystemIsolation?: FilesystemIsolationMode | null;
   sandboxSharing?: SandboxSharing;
+  /** null restores the default. */
+  idleTimeout?: string | null;
   updateChannel?: import("./update.ts").UpdateChannel;
   setup?: SetupSettings;
   mcp?: import("./mcp.ts").McpConnection[];

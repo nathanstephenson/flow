@@ -26,6 +26,7 @@ Settings are machine-wide. They apply to every Agent Session on the machine, not
 | --- | --- | --- |
 | `filesystemIsolation` | `"bubblewrap"`, `"sandbox"` or `"none"`. See [isolation.md](isolation.md). | automatic |
 | `sandboxSharing` | `"session"` or `"shared"`. See [isolation.md](isolation.md#sharing). | `"session"` |
+| `idleTimeout` | How long an Agent Session can be idle before it becomes Dormant. A duration (`90m`, `4h`) or `never`. See [Idle Timeout](#idle-timeout). | `4h`, except with one VM per session |
 | `backendRuntimes.claude.path`, `backendRuntimes.pi.path` | Optional absolute path of the `claude` or `pi` binary that Flow uses. An empty string clears it. See [Claude Code and Pi](../README.md#backends-and-credentials). | `claude` or `pi` from `PATH`, else the bundled copy |
 | `workflowRuntime.nodePath` | Optional absolute path of Node for local Workflow code steps. | host Node |
 | `retention.settled` | How long a Settled Agent Session stays before Flow deletes it. A duration (`90m`, `36h`, `1d`) or `never`. | `1d` |
@@ -49,7 +50,17 @@ The Session Host reads the file through one owner (`src/daemon/config-store.ts`)
 values at startup. So an edit applies to the running daemon:
 
 - retention applies at the next hourly sweep,
+- the Idle Timeout applies within 30 seconds,
 - a typeface applies immediately.
+
+### Idle Timeout
+
+A Dormant Agent Session uses no processes. The next message revives it, and the first reply is slower.
+
+- An Agent Session stays Live while it has work in progress, a scheduled wake-up, an unanswered
+  prompt or an open Shell.
+- With one VM for each session, Dormant removes the VM and everything in it outside the Scope. The
+  default does not apply to these sessions. A value that you set does.
 
 ### Retention
 

@@ -222,6 +222,10 @@ export class ShellRegistry {
     }
   }
 
+  hasLiveShellsFor(sessionId: string): boolean {
+    return this.listFor(sessionId).some(({ id }) => !this.shells.get(id)!.exited);
+  }
+
   hasLiveShells(): boolean {
     return [...this.shells.values()].some(shell => !shell.exited);
   }

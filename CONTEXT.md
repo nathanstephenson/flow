@@ -159,6 +159,9 @@ _Avoid_: inbox, attention section
 **Dormant**: No Backend Session is running; the Presentation Transcript is readable and the Agent Session can be Revived.
 _Avoid_: idle, stopped, dead
 
+**Idle Timeout**: How long an Agent Session can Rest with no work in progress before the Session Host makes it Dormant. By default it spares an Agent Session with a Sandbox of its own.
+_Avoid_: expiry, retention, sleep
+
 **Settled**: Declared done by its owner, with no Backend Session running. Remains readable and can be Revived, but is eligible for Reaping. To settle an Agent Session also settles all of its descendants.
 _Avoid_: closed, archived, ended
 

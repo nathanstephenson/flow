@@ -59,6 +59,7 @@ export type Config = {
   /** Omitted means automatic; resolved runtime defaults are never written here. */
   filesystemIsolation?: FilesystemIsolationMode;
   sandboxSharing?: SandboxSharing;
+  idleTimeout?: number | "never";
   updateChannel?: UpdateChannel;
   setup?: SetupSettings;
   mcp?: McpConnection[];
@@ -177,6 +178,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
   const providers = parseProviders(parsed, warnings);
   const filesystemIsolation = readFilesystemIsolation(parsed, warnings);
   const sandboxSharing = readSandboxSharing(parsed, warnings);
+  const idleTimeout = readIdleTimeout(parsed, warnings);
   const updateChannel = readUpdateChannel(parsed, warnings);
   const setup = readSetup(parsed, warnings);
   const worktrees = readWorktrees(parsed, warnings);
@@ -189,6 +191,7 @@ export function loadConfig(stateRoot: string): LoadedConfig {
       fonts,
       ...(filesystemIsolation === undefined ? {} : { filesystemIsolation }),
       ...(sandboxSharing === undefined ? {} : { sandboxSharing }),
+      ...(idleTimeout === undefined ? {} : { idleTimeout }),
       ...(updateChannel === undefined ? {} : { updateChannel }),
       ...(setup === undefined ? {} : { setup }),
       mcp: readMcp(parsed, warnings),
@@ -282,6 +285,24 @@ function patchSandboxSharing(current: SandboxSharing | undefined, value: unknown
 }
 
 const worktreeKeys = ["always", "updateSource"] as const satisfies readonly (keyof WorktreeSettings)[];
+
+function readIdleTimeout(parsed: unknown, warnings: string[]): number | "never" | undefined {
+  try {
+    return patchIdleTimeout(undefined, (parsed as { idleTimeout?: unknown } | null)?.idleTimeout);
+  } catch (error) {
+    warnings.push(`${(error as Error).message}; using defaults`);
+    return undefined;
+  }
+}
+
+function patchIdleTimeout(current: number | "never" | undefined, value: unknown): number | "never" | undefined {
+  if (value === undefined) return current;
+  if (value === null) return undefined;
+  if (value === "never") return value;
+  const ms = typeof value === "string" ? parseDuration(value) : undefined;
+  if (!ms) throw new ConfigError('idleTimeout must be a duration longer than zero like "4h", or "never"');
+  return ms;
+}
 
 function readWorktrees(parsed: unknown, warnings: string[]): WorktreeSettings | undefined {
   try {
@@ -682,12 +703,13 @@ export function applyPatch(current: Config, patch: unknown): Config {
     throw new ConfigError("expected an object");
   }
   const body = patch as SettingsPatch;
-  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "updateChannel", "setup", "worktrees", "dictation", "backendRuntimes"], "config");
+  refuseUnknownKeys(body, ["retention", "fonts", "projects", "permissions", "providers", "workflowRuntime", "mcp", "filesystemIsolation", "sandboxSharing", "idleTimeout", "updateChannel", "setup", "worktrees", "dictation", "backendRuntimes"], "config");
   const projects = patchProjects(current.projects, body.projects);
   const permissions = patchPermissions(current.permissions, body.permissions);
   const providers = patchProviders(current.providers, body.providers);
   const filesystemIsolation = patchFilesystemIsolation(current.filesystemIsolation, body.filesystemIsolation);
   const sandboxSharing = patchSandboxSharing(current.sandboxSharing, body.sandboxSharing);
+  const idleTimeout = patchIdleTimeout(current.idleTimeout, body.idleTimeout);
   const updateChannel = patchUpdateChannel(current.updateChannel, body.updateChannel);
   const setup = patchSetup(current.setup, body.setup);
   const worktrees = patchWorktrees(current.worktrees, body.worktrees);
@@ -696,6 +718,7 @@ export function applyPatch(current: Config, patch: unknown): Config {
   return {
     ...(filesystemIsolation === undefined ? {} : { filesystemIsolation }),
     ...(sandboxSharing === undefined ? {} : { sandboxSharing }),
+    ...(idleTimeout === undefined ? {} : { idleTimeout }),
     ...(updateChannel === undefined ? {} : { updateChannel }),
     ...(setup === undefined ? {} : { setup }),
     mcp: body.mcp === undefined ? current.mcp ?? [] : parseMcp(body.mcp),

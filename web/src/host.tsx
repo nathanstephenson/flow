@@ -56,6 +56,7 @@ export type HostConfig = {
    * edit anything.
    */
   retention?: Settings["retention"];
+  idleTimeout?: Settings["idleTimeout"];
   /**
    * The Project Root, as typed. Absent where none is configured — which is not a defaulted value
    * but a real state, and the one the Projects settings section checks for.
@@ -186,6 +187,7 @@ export function HostProvider({ children }: { children: ReactNode }) {
               ...current.config,
               fonts: body.fonts,
               retention: body.retention,
+              idleTimeout: body.idleTimeout,
               mcp: body.mcp,
               // Both are authoritative, including omission after resetting to automatic. Do not
               // infer capability from the saved preference or retain a previous effective mode.

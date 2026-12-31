@@ -297,6 +297,11 @@ be Revived.
 _Avoid_: idle — which is now a Live Agent Session with no turn in flight, and the difference is
 whether reviving costs anything — and stopped, paused, dead
 
+**Idle Timeout**:
+How long an Agent Session can Rest with no work in progress before the Session Host makes it Dormant.
+The default spares an Agent Session with a Sandbox of its own, because its VM would be removed.
+_Avoid_: expiry, retention, sleep
+
 **Settled**:
 The state of an Agent Session its owner has declared themselves done with. No Backend Session runs,
 the transcript stays readable, and a Revive un-settles it — but left alone it is Reaped.

@@ -316,6 +316,7 @@ class WorkerSession implements BackendSession {
   get sandbox(): Sandbox | undefined { return this.launchOptions.sandboxed; }
   private resume: string | undefined;
   spend: Spend | undefined;
+  wakeupPending = false;
   private readonly worker: ReturnType<typeof launchWorker>;
   private readonly rpc: WorkerRpc;
   private failed: Error | undefined;
@@ -477,6 +478,7 @@ class WorkerSession implements BackendSession {
     this.capabilities = state.capabilities;
     this.resume = state.resume;
     this.spend = state.spend;
+    this.wakeupPending = state.wakeupPending;
   }
   private notify(name: string, value: unknown) {
     switch (name) {

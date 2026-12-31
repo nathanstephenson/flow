@@ -21,14 +21,17 @@ const backend: AgentBackend = {
     let resume = "initial-token";
     let activeCapabilities = capabilities;
     let finishPrompt: (() => void) | undefined;
+    let wakeupPending = false;
     let ownedProcess: ChildProcess | undefined;
     const handles = new Set<WorkflowSubagentHandle>();
     const session: BackendSession = {
       get capabilities() { return activeCapabilities; },
       resumeToken: () => resume,
+      get wakeupPending() { return wakeupPending; },
       async prompt(text) {
         options.emit({ type: "turn_started", turnId: "fixture-turn" });
         if (text === "crash") { process.exit(23); }
+        if (text === "wake-up") wakeupPending = true;
         if (text === "sandbox-lost") {
           process.emitWarning("canUseTool will not be invoked for: Read", { code: "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED" });
           setTimeout(() => closeSync(1), 50);
