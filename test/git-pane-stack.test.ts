@@ -1731,6 +1731,22 @@ it("selects all remaining files again after a commit", async () => {
   assert.deepEqual(find(pane.render("GitChanges", props), "GitCommitForm").props.paths, ["b.ts"]);
 });
 
+it("keeps the remaining files deselected after a commit that followed deselect all", async () => {
+  const { pane, flush, list } = changesPane();
+  const props = changesProps("a");
+  const render = () => pane.render("GitChanges", props);
+  const reread = async () => { render(); pane.effects.at(-1)!(); await flush(); };
+  await reread();
+  find(render(), "Checkbox").props.onCheckedChange(false);
+  commitCheckbox(render(), "a.ts").props.onCheckedChange(true);
+  find(render(), "GitCommitForm").props.onCommitted("d".repeat(40));
+  list([{ status: " M", path: "a.ts" }, { status: "??", path: "b.ts" }]);
+  props.revision = "b";
+  await reread();
+  assert.equal(find(render(), "Checkbox").props.checked, false);
+  assert.deepEqual([...find(render(), "GitCommitForm").props.paths], []);
+});
+
 it("disables Create stack and New branch while the Scope has uncommitted changes", async () => {
   const git = (changed: number) => ({ git: { revision: "a", branch: "feature", head: "h", changed, ahead: 0, behind: 0, upstream: true } });
   for (const changed of [0, 2]) {
