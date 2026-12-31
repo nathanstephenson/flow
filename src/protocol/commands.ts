@@ -46,6 +46,7 @@ export type AttentionRaised = {
   sessionId: string;
   title: string;
   reason: SessionAttention["reason"];
+  preview?: string;
   version: number;
   at: string;
 };

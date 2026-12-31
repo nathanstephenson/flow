@@ -60,6 +60,27 @@ describe("attention inbox", () => {
     assert.ok(raised[1]!.version > raised[0]!.version);
   });
 
+  it("announces the response, question or tool behind a raise", async () => {
+    const { backend, host, id } = await fixture();
+    const raised: AttentionRaised[] = [];
+    host.onAttentionRaised((event) => raised.push(event));
+
+    await host.send(id, "go", "now");
+    backend.latest.say("All\ndone");
+    backend.latest.completeTurn("complete");
+    await new Promise((resolve) => setImmediate(resolve));
+    await complete(host, backend, id);
+    backend.latest.askPermission("Bash");
+    backend.latest.ask([{ question: "Which database?", header: "DB", multiSelect: false, options: [] }]);
+
+    assert.deepEqual(raised.map(({ reason, preview }) => [reason, preview]), [
+      ["Completed", "All done"],
+      ["Completed", undefined],
+      ["Input needed", "Bash"],
+      ["Input needed", "Which database?"],
+    ]);
+  });
+
   it("qualifies parent outcomes and acknowledges only the observed version", async () => {
     const { backend, host, id } = await fixture();
     await complete(host, backend, id);
