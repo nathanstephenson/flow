@@ -141,7 +141,7 @@ export function GitChanges({ sessionId, revision, view, branch = true, changed, 
             branchName={branchName}
             onMessage={setMessage}
             onBranchName={setBranchName}
-            onCommitted={(commit) => { setSelection(everyFile); onCommitted(commit); }}
+            onCommitted={(commit) => { setSelection(({ all }) => all ? everyFile : noFile); onCommitted(commit); }}
           />,
           footer,
         ) : null}
