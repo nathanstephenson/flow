@@ -189,6 +189,7 @@ type SessionRecord = {
   seenAttentionKeys: Set<string>;
   readAttentionVersion: number;
   outputPreview: string | undefined;
+  turnOutputPreview?: string | undefined;
   /** Relevant ages for unresolved parent/Subagent requests, indexed independently of occupancy. */
   openPermissionAttention: Map<string, { at: string; version: number; independent: boolean }>;
   openEnquiryAttention: Map<string, { at: string; version: number; independent: boolean }>;
@@ -1068,6 +1069,7 @@ export class SessionHost {
     reason: SessionAttention["reason"],
     key: string,
     at = new Date().toISOString(),
+    preview?: string,
   ): { at: string; version: number } {
     if (record.seenAttentionKeys.has(key)) {
       return { at: record.latestAttention?.at ?? at, version: record.latestAttention?.version ?? record.readAttentionVersion };
@@ -1087,7 +1089,7 @@ export class SessionHost {
     };
     if (reason !== "Input needed") record.latestOutcome = record.latestAttention;
     for (const listener of this.attentionListeners) {
-      listener({ sessionId: record.id, title: record.title, reason, version, at });
+      listener({ sessionId: record.id, title: record.title, reason, ...(preview ? { preview } : {}), version, at });
     }
     return { at, version };
   }
@@ -3929,19 +3931,22 @@ export class SessionHost {
     const subagentWasOpen = event.type === "subagent" && record.openSubagentIds.has(event.subagentId);
     const backgroundWasOpen = event.type === "background_call" && record.openBackgroundCallIds.has(event.callId);
     const logged = record.log.append(event);
+    if (event.type === "turn_started") record.turnOutputPreview = undefined;
     if (event.type === "message" && event.producer === undefined) {
       const preview = event.text.replace(/\s+/g, " ").trim();
       record.outputPreview = preview ? preview.slice(0, 500) : undefined;
+      record.turnOutputPreview = record.outputPreview;
     }
     if (event.type === "message" && event.final && hasDiffReference(event.text)) void this.appendExcerpts(record, event.id, event.text);
 
     let inputAttention: { at: string; version: number } | undefined;
     if (event.type === "permission" && event.state === "asked" && !permissionWasOpen) {
-      inputAttention = this.markAttention(record, "Input needed", `backend:${record.backendEpoch}:permission:${event.callId}`, logged.at);
+      inputAttention = this.markAttention(record, "Input needed", `backend:${record.backendEpoch}:permission:${event.callId}`, logged.at, event.tool);
     } else if (event.type === "enquiry" && event.state === "asked" && !enquiryWasOpen) {
-      inputAttention = this.markAttention(record, "Input needed", `backend:${record.backendEpoch}:enquiry:${event.askId}`, logged.at);
+      inputAttention = this.markAttention(record, "Input needed", `backend:${record.backendEpoch}:enquiry:${event.askId}`, logged.at, event.questions[0]?.question);
     } else if (event.type === "turn_ended" && event.reason !== "aborted") {
-      this.markAttention(record, event.reason === "error" ? "Failed" : "Completed", `backend:${record.backendEpoch}:turn:${event.turnId}`, logged.at);
+      const failed = event.reason === "error";
+      this.markAttention(record, failed ? "Failed" : "Completed", `backend:${record.backendEpoch}:turn:${event.turnId}`, logged.at, failed ? undefined : record.turnOutputPreview);
     } else if (event.type === "subagent" && event.state === "error" && subagentWasOpen && !record.turnInFlight) {
       this.markAttention(record, "Failed", `backend:${record.backendEpoch}:subagent:${event.subagentId}`, logged.at);
     } else if (event.type === "background_call" && event.state === "error" && backgroundWasOpen && !record.turnInFlight) {

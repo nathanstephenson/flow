@@ -154,7 +154,7 @@ _Avoid_: activity, occupancy, per-client read state
 **Needs you**: Rail section that holds every Agent Session with Attention: Needs input first, then Unread.
 _Avoid_: inbox, attention section
 
-**Notification**: Browser alert for a new Attention raise. Shown only while the Flow tab is hidden, and only in a browser where the user turned it on.
+**Notification**: Browser alert for a new Attention raise. Shows the response when a turn completes, or "Input needed" with the question or tool. Shown only while the Flow tab is hidden, and only in a browser where the user turned it on.
 
 **Dormant**: No Backend Session is running; the Presentation Transcript is readable and the Agent Session can be Revived.
 _Avoid_: idle, stopped, dead

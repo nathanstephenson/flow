@@ -29,7 +29,10 @@ export function useAttentionNotifications(): void {
     if (!enabled || !notificationsSupported) return;
     return connection.subscribeAttention((raised) => {
       if (!document.hidden || Notification.permission !== "granted") return;
-      const notification = new Notification(raised.title, { body: raised.reason, tag: raised.sessionId, icon: "/apple-touch-icon.png" });
+      const body = raised.reason === "Completed"
+        ? raised.preview ?? raised.reason
+        : [raised.reason, raised.preview].filter(Boolean).join(": ");
+      const notification = new Notification(raised.title, { body, tag: raised.sessionId, icon: "/apple-touch-icon.png" });
       notification.onclick = () => {
         window.focus();
         window.location.hash = formatRoute({ sessionId: raised.sessionId });
